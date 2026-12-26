@@ -29,6 +29,15 @@ interface Scope {
 /** この file で作った object だけを持つ。複製や偽造した object は通らない */
 const scopes = new WeakMap<object, Scope>();
 
+/** db と tx ごとの、SQL の文字列を送る関数。raw.ts だけが使う */
+const senders = new WeakMap<object, Send>();
+
+export function senderOf(target: object): Send {
+  const send = senders.get(target);
+  if (!send) throw new Error('db か transaction ではありません');
+  return send;
+}
+
 /** tx ごとの、commit した後に呼ぶ処理 */
 const commitHooks = new WeakMap<object, (() => void)[]>();
 
@@ -113,12 +122,12 @@ function createScopedDb(pool: AppPool, prefix: 'tenant' | 'control', tenantId?: 
       last = next.catch(ignore);
       return next;
     };
-    const tx = Object.freeze(
-      queries(async (config, values) => {
-        if (!open) throw new Error('終了した transaction の tx は使えません');
-        return enqueue(config, values);
-      }),
-    );
+    const sendInTx: Send = async (config, values) => {
+      if (!open) throw new Error('終了した transaction の tx は使えません');
+      return enqueue(config, values);
+    };
+    const tx = Object.freeze(queries(sendInTx));
+    senders.set(tx, sendInTx);
     scopes.set(tx, { kind: `${prefix}-tx`, tenantId });
     const state = { active: true };
     try {
@@ -145,6 +154,7 @@ function createScopedDb(pool: AppPool, prefix: 'tenant' | 'control', tenantId?: 
 
   const db = Object.freeze({ ...queries(send), transaction });
   scopes.set(db, { kind: `${prefix}-db`, tenantId });
+  senders.set(db, send);
   return db;
 }
 

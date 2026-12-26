@@ -24,3 +24,23 @@ module "database" {
   skip_final_snapshot      = true
   delete_automated_backups = true
 }
+
+# modules/mail は domain の identity 用で、Floci では domain が検証されず送れないので使わない
+resource "aws_sesv2_configuration_set" "mail" {
+  configuration_set_name = "gwlab"
+}
+
+resource "aws_sesv2_email_identity" "sender" {
+  email_identity         = "no-reply@groupware.example.com"
+  configuration_set_name = aws_sesv2_configuration_set.mail.configuration_set_name
+}
+
+module "permissions" {
+  source = "../../modules/permissions"
+
+  name                       = "gwlab"
+  files_bucket_arn           = module.storage.arn
+  mail_sender_address        = aws_sesv2_email_identity.sender.email_identity
+  mail_configuration_set_arn = aws_sesv2_configuration_set.mail.arn
+  restrict_mail_sender       = false
+}

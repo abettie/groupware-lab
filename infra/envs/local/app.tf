@@ -1,4 +1,4 @@
-# AWS と同じ image を ECS と ALB で動かす。app_image がなければ作らない(npm run local -- app)
+# AWS と同じ image を、API は ECS と ALB、worker は ECS で動かす。app_image がなければ作らない(npm run local -- app)
 variable "app_image" {
   description = "ECS で動かす image。null なら ECS と ALB を作らない。"
   type        = string
@@ -15,6 +15,12 @@ variable "db_ca" {
   description = "DB の CA の証明書(PEM)。コンテナに DB_CA で渡す。公開の証明書で、秘密情報ではない。"
   type        = string
   default     = null
+}
+
+variable "app_origin" {
+  description = "worker がメールに書く URL の origin。画面の開発 server は slot ごとに port が違う。"
+  type        = string
+  default     = "http://127.0.0.1:5173"
 }
 
 data "aws_vpc" "default" {
@@ -75,4 +81,33 @@ module "api" {
   desired_count        = 1
   deregistration_delay = 5
   log_retention_days   = 7
+}
+
+module "worker" {
+  count  = var.app_image == null ? 0 : 1
+  source = "../../modules/worker"
+
+  name  = "gwlab"
+  image = var.app_image
+  environment = merge(
+    {
+      DB_HOST    = module.database.address
+      DB_PORT    = tostring(module.database.port)
+      AWS_REGION = "ap-northeast-1"
+      MAIL_FROM  = aws_sesv2_email_identity.sender.email_identity
+      APP_ORIGIN = var.app_origin
+    },
+    var.db_ca == null ? {} : { DB_CA = var.db_ca },
+  )
+
+  cluster_arn        = module.api[0].cluster_arn
+  task_policy_arn    = module.permissions.policy_arns["worker"]
+  subnet_ids         = data.aws_subnets.default[0].ids
+  security_group_ids = [data.aws_security_group.default[0].id]
+
+  cpu_architecture   = "X86_64"
+  cpu                = 256
+  memory             = 512
+  desired_count      = 1
+  log_retention_days = 7
 }

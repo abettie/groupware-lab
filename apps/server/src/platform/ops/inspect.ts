@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { inspectPgbossGrants } from './pgboss-grants.ts';
 
 /**
  * 接続中の DB の分離を調べ、違反の一覧を返す。
@@ -66,7 +67,7 @@ export async function inspect(
     `SELECT nspname AS name FROM pg_namespace
      WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
        AND (has_schema_privilege($1, oid, 'CREATE')
-         OR (nspname <> 'public' AND has_schema_privilege($1, oid, 'USAGE')))`,
+         OR (nspname NOT IN ('public', 'pgboss') AND has_schema_privilege($1, oid, 'USAGE')))`,
   );
   // 定義した user の権限で動くので、分離を迂回できる。extension のものも含める
   await add(
@@ -83,5 +84,6 @@ export async function inspect(
     'SELECT pg_get_userbyid(defaclrole) AS name FROM pg_default_acl',
     [],
   );
+  violations.push(...(await inspectPgbossGrants(client, appUser)));
   return violations;
 }

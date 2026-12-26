@@ -136,7 +136,7 @@ npm run local -- exec --ops -- npm run test:db -- test/isolation  # 分離テス
 - `setup` は、テナントごとに違う値を返す。返さないと漏えいを調べられないので、失敗にする。`setup` は 1 つの case で 4 回ずつ呼ばれるので、一意な項目の値は毎回変える。
 - `apiRoutes` のすべての API に case があり、UUID のすべての項目に値が入っている。公開とシステム管理の API は、`test/isolation/exempt.ts` に理由を書いて対象外にする。
 
-確かめないこと: 同じテナントの中の権限、ID を使わない経路（worker の job、ファイル）、一覧の cursor の改変。機能ごとのテストに書く。
+確かめないこと: 同じテナントの中の権限、ID を使わない経路（ファイル）、一覧の cursor の改変。機能ごとのテストに書く。worker の job は、`test/isolation/jobs/` の case で同じように確かめる（[非同期処理とメール送信](async-mail.md) 2.4）。
 
 DB を使うほかのテストは、`test/` に `*.test.ts` を置き、`createTestTenants(2)` でテナントを作る。
 
@@ -187,6 +187,7 @@ sequenceDiagram
 | `npm run ops -- bootstrap` | ops 用と共通 DB 用の user、共通 DB を作る | master（`PGUSER`、`PGPASSWORD`） |
 | `npm run ops -- migrate` | 共通 DB、全テナント（停止中を含む）の順に適用する | SSM の読み取り |
 | `npm run ops -- provision` | 作成待ちのテナントの DB と user を作る | SSM の読み書き |
+| `npm run ops -- jobs`、`npm run ops -- redrive-jobs` | 失敗した job の確認と戻し（[非同期処理とメール送信](async-mail.md) 5 章） | SSM の読み取り |
 | `npm run ops -- seed` | テナント `alpha` と `beta`、確認用のユーザーを作る（[認証](auth.md) 9 章）。local だけ | 同上 |
 
 local では次の順に実行する。どれも繰り返し実行できる。
@@ -206,6 +207,7 @@ flowchart TD
 ```
 
 - 途中で止まっても、再実行すれば続きから進む。
+- `migrate` は、job の queue と定期実行の定義も反映する。
 - `migrate` は失敗したテナントで止まる。失敗したテナントと未実行のテナントは、新しい version のアプリでは 503 になる。ほかのテナントは使える。
 - migration の lock 待ちは 3 秒で打ち切り、間隔を空けて 5 回まで試す。長く待つと、その間アプリの問い合わせも止まるためである。
 - 共通 DB の検査に通らなくても、アプリは共通 DB を使い続ける。`migrate` が失敗したら、deploy を必ず止める（T-47）。
@@ -244,6 +246,8 @@ flowchart TD
 | `no-module-state` | `features` と `control` の module 直下に変わる値を置くこと、module 直下の値を書き換えることを禁止する |
 | `no-schema-reexport` | `schema.ts` と `schema/` から、ほかの file の table を再 export することを禁止する（機能の `schema/index.ts` が自分の directory をまとめるのは許す） |
 | `no-raw-table` | `pgTable` と `timestamp` の代わりに、共通の部品を使う |
+| `raw-sql-jobs-only` | SQL の文字列をそのまま送る口（`db/raw.ts`）は `platform/jobs` だけが使う |
+| `no-direct-network` | `fetch` などの直接の通信を禁止する。外部の通信は `platform` の部品を使う |
 | `no-forged-context` | `as TenantContext` などの型の偽装と、`as never`、`as typeof`、`as Parameters<…>` を禁止する |
 | `no-direct-route`、`define-route-in-routes` | API は `routes.ts` の `defineRoute` だけで定義する |
 

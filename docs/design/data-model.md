@@ -295,7 +295,7 @@ erDiagram
 | `append_only` | `SELECT`、`INSERT` | 監査ログ、打刻の履歴、アンケートの回答 |
 | `read_only` | `SELECT` | `tenant_info` |
 
-pg-boss の schema は library が必要とする権限を別に与える。共通 DB の table にも同じ区分を使う。
+pg-boss の schema（`pgboss`）には、library が必要とする権限だけを別に与える（[非同期処理とメール送信](detail/async-mail.md) 6 章）。共通 DB の table にも同じ区分を使う。
 
 PostgreSQL 18.4 で、`DELETE` の権限がなくても外部キーの検査と論理削除が動くこと、`entity` の `DELETE` と `append_only` の `UPDATE` が拒否されることを確認した（2026-12-26、使い捨ての script）。
 

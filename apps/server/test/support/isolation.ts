@@ -120,12 +120,12 @@ function coverageFailures(
   return [...new Set(failures)];
 }
 
-type Keys = readonly (string | number)[];
+export type Keys = readonly (string | number)[];
 
 const isObject = (value: unknown): value is Record<string | number, unknown> =>
   typeof value === 'object' && value !== null;
 
-function valueAt(value: unknown, keys: Keys): unknown {
+export function valueAt(value: unknown, keys: Keys): unknown {
   return keys.reduce((v, key) => (isObject(v) ? v[key] : undefined), value);
 }
 
@@ -138,7 +138,7 @@ function locations(value: unknown, path: readonly string[]): Keys[] {
   return keys.flatMap((key) => locations(value[key], rest).map((tail) => [key, ...tail]));
 }
 
-function replaceAt(value: unknown, keys: Keys, replacement: unknown): unknown {
+export function replaceAt(value: unknown, keys: Keys, replacement: unknown): unknown {
   const [head, ...rest] = keys;
   if (head === undefined) return replacement;
   const copy = (
@@ -148,16 +148,16 @@ function replaceAt(value: unknown, keys: Keys, replacement: unknown): unknown {
   return copy;
 }
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 応答に現れてはいけないかを調べる値。短い文字列は偶然一致するので除く */
-function identifyingValues(value: unknown): string[] {
+export function identifyingValues(value: unknown): string[] {
   if (typeof value === 'string') return value.length >= 8 ? [value.toLowerCase()] : [];
   return isObject(value) ? Object.values(value).flatMap(identifyingValues) : [];
 }
 
 /** 値の中の、文字列などの末端とその場所 */
-function leaves(value: unknown, keys: Keys = []): [Keys, unknown][] {
+export function leaves(value: unknown, keys: Keys = []): [Keys, unknown][] {
   if (!isObject(value)) return [[keys, value]];
   return Object.entries(value).flatMap(([key, child]) =>
     leaves(child, [...keys, Array.isArray(value) ? Number(key) : key]),
@@ -165,7 +165,7 @@ function leaves(value: unknown, keys: Keys = []): [Keys, unknown][] {
 }
 
 /** public の全 table の内容の hash */
-async function snapshot(client: pg.Client): Promise<string> {
+export async function snapshot(client: pg.Client): Promise<string> {
   const tables = await client.query<{ name: string }>(
     `SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
   );

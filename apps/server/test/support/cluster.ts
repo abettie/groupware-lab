@@ -4,6 +4,7 @@ import pg from 'pg';
 import { inject } from 'vitest';
 import { openControlDb, type ControlDb } from '../../src/platform/db/control.ts';
 import { clientConfig, tenantAppUser, tenantDatabaseName } from '../../src/platform/db/internal.ts';
+import type { ControlJobHandler, TenantJobHandler } from '../../src/platform/jobs/index.ts';
 import {
   bootstrap,
   createOpsEnvironment,
@@ -61,8 +62,13 @@ export interface TestCluster {
   close(): Promise<void>;
 }
 
+export interface TestJobs {
+  tenant?: readonly TenantJobHandler[];
+  control?: readonly ControlJobHandler[];
+}
+
 /** user と DB の名前はほかの file と重ならない。消すのは global-setup の後片付け */
-export async function createTestCluster(): Promise<TestCluster> {
+export async function createTestCluster(jobs: TestJobs = {}): Promise<TestCluster> {
   const { server, master, prefix } = inject('database');
   const name = `${prefix}_${randomBytes(4).toString('hex')}`;
   const secrets = createMemorySecretStore();
@@ -71,6 +77,10 @@ export async function createTestCluster(): Promise<TestCluster> {
       server,
       secrets,
       appDirectory,
+      jobs: {
+        tenant: jobs.tenant?.map(({ job }) => job) ?? [],
+        control: jobs.control?.map(({ job }) => job) ?? [],
+      },
       names: {
         opsUser: `${name}_ops`,
         controlDatabase: `${name}_control`,
@@ -163,8 +173,9 @@ export async function createTestCluster(): Promise<TestCluster> {
 /** テナントを count 件持つ環境。使い終わったら close する */
 export async function createTestTenants(
   count: number,
+  jobs: TestJobs = {},
 ): Promise<TestCluster & { tenants: TestTenant[] }> {
-  const cluster = await createTestCluster();
+  const cluster = await createTestCluster(jobs);
   const tenants: TestTenant[] = [];
   for (let i = 0; i < count; i++) tenants.push(await cluster.addTenant());
   return { ...cluster, tenants };

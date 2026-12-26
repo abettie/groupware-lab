@@ -64,17 +64,22 @@ locals {
         Action   = ["s3:DeleteObject", "s3:AbortMultipartUpload"]
         Resource = local.tenant_files
       },
-      {
-        # sandbox では宛先の identity にも権限が要るので、identity は絞らず、送信元を条件で絞る
-        Sid    = "SendMail"
-        Effect = "Allow"
-        Action = ["ses:SendEmail"]
-        Resource = [
-          "arn:aws:ses:${local.arn_suffix}:identity/*",
-          var.mail_configuration_set_arn,
-        ]
-        Condition = { StringEquals = { "ses:FromAddress" = var.mail_sender_address } }
-      },
+      # sandbox では宛先の identity にも権限が要るので、identity は絞らず、送信元を条件で絞る
+      merge(
+        {
+          Sid    = "SendMail"
+          Effect = "Allow"
+          Action = ["ses:SendEmail"]
+          # Floci は SendEmail の resource を "*" として評価するので、ARN では許可にならない
+          Resource = var.restrict_mail_sender ? [
+            "arn:aws:ses:${local.arn_suffix}:identity/*",
+            var.mail_configuration_set_arn,
+          ] : ["*"]
+        },
+        { for key, value in { Condition = { StringEquals = { "ses:FromAddress" = var.mail_sender_address } } } :
+          key => value if var.restrict_mail_sender
+        },
+      ),
     ]
     ops = [
       {

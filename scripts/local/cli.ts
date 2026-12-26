@@ -1,6 +1,7 @@
 import { app } from './app.ts';
 import { createContext, type Context } from './context.ts';
 import { destroy, down, list, status } from './lifecycle.ts';
+import { mails } from './mails.ts';
 import { aws, exec, psql, terraform } from './passthrough.ts';
 import { up } from './up.ts';
 import { verify } from './verify.ts';
@@ -19,6 +20,7 @@ const commands = new Map<string, Command>([
   ['aws', aws],
   ['exec', exec],
   ['psql', psql],
+  ['mails', mails],
   ['verify', verify],
   ['app', app],
 ]);

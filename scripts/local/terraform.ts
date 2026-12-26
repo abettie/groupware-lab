@@ -13,8 +13,10 @@ export interface TerraformOutputs {
   db_port: number;
   db_master_user_secret_arn: string;
   db_engine_version: string;
+  mail_sender_address: string;
   /** app を起動していなければ null */
   app?: { cluster_name: string; service_name: string; target_group_arn: string } | null;
+  worker?: { cluster_name: string; service_name: string } | null;
 }
 
 function needsInit({ paths }: Context): boolean {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { loadConnectionConfig, readTextFile, type ConnectionConfig } from './connection-config.ts';
 import { parseEnv, type Env } from './parse-env.ts';
 import { loadConfig, type Config } from './server-config.ts';
+import { integer, origin, poolMax } from './values.ts';
 
 export interface ApiConfig extends Config, ConnectionConfig {
   /** 画面の origin。CSRF の対策で、Origin と比べる */
@@ -13,19 +14,6 @@ export interface ApiConfig extends Config, ConnectionConfig {
   dbLoginPoolMax: number;
   dbTenantPoolMax: number;
 }
-
-const integer = (min: number, max: number) =>
-  z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(min).max(max));
-
-/** path などを含まない、ブラウザーが Origin に入れる形 */
-const origin = z.string().refine((value) => {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
-});
-
-// DB の user の接続の上限(40)を超えない
-const poolMax = integer(1, 40);
 
 const EnvSchema = z.object({
   APP_ORIGIN: origin.optional(),

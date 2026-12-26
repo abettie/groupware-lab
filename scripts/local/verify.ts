@@ -9,6 +9,7 @@ import { inspectContainer, namespaceResources } from './docker.ts';
 import { guard } from './guard.ts';
 import { verifyDatabase } from './verify-db.ts';
 import { verifyGateway } from './verify-gateway.ts';
+import { verifyMail } from './verify-mail.ts';
 import { verifySafety } from './verify-safety.ts';
 import { verifyS3 } from './verify-s3.ts';
 
@@ -33,6 +34,7 @@ export async function verify(context: Context): Promise<number> {
     await verifyS3(awsClient(context, config), config, temporary, check);
     await verifyGateway(awsClient(context, config), config, check);
     await verifyDatabase(context, config, check);
+    await verifyMail(context, config, check);
     await check('公開している port はすべて 127.0.0.1', () => publishedOnLoopbackOnly(config));
     await verifySafety(context, config, temporary, check);
   } finally {

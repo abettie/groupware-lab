@@ -3,15 +3,18 @@ import { loadOpsConfigFromProcess, type OpsConfig } from '../platform/config/ind
 import {
   bootstrap,
   createOpsEnvironment,
+  deadJobs,
   describeOpsError,
   migrateAll,
   provisionPendingTenants,
+  redriveJobs,
   seed,
   type Failure,
   type OpsEnvironment,
 } from '../platform/ops/index.ts';
 import { createLogger } from '../platform/log/index.ts';
 import { createSsmSecretStore } from '../platform/secrets/index.ts';
+import { controlJobs, tenantJobs } from './jobs.ts';
 import { logUncaughtExceptions } from './lifecycle.ts';
 
 const log = createLogger({ service: 'ops' });
@@ -24,7 +27,7 @@ function report(failed: Failure[]) {
   if (failed.length > 0) process.exitCode = 1;
 }
 
-type Command = (env: OpsEnvironment, config: OpsConfig) => Promise<void>;
+type Command = (env: OpsEnvironment, config: OpsConfig, args: string[]) => Promise<void>;
 
 const commands = new Map<string, Command>([
   [
@@ -53,6 +56,26 @@ const commands = new Map<string, Command>([
     },
   ],
   [
+    'jobs',
+    async (env) => {
+      for (const { target, jobs } of await deadJobs(env)) {
+        // 一覧は DB ごとに新しい順の 100 件まで
+        log.info('dead_jobs', { target, listed: jobs.length });
+        for (const job of jobs) log.info('dead_job', { target, ...job });
+      }
+    },
+  ],
+  [
+    'redrive-jobs',
+    async (env, _config, [target, jobName]) => {
+      if (target === undefined) {
+        throw new Error('使い方: redrive-jobs <テナント ID | control> [job 名]');
+      }
+      const count = await redriveJobs(env, target, jobName);
+      log.info('jobs_redriven', { target, count });
+    },
+  ],
+  [
     'seed',
     async (env, config) => {
       const users = await seed(env, config.aws.target);
@@ -78,8 +101,13 @@ if (!command) {
         server: config.db,
         secrets: createSsmSecretStore(config.aws),
         appDirectory: fileURLToPath(new URL('../..', import.meta.url)),
+        jobs: {
+          tenant: tenantJobs.map(({ job }) => job),
+          control: controlJobs.map(({ job }) => job),
+        },
       }),
       config,
+      process.argv.slice(3),
     );
   } catch (error) {
     log.error('ops_failed', error, {

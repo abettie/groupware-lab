@@ -1,4 +1,5 @@
 import { appendFileSync, readdirSync, rmSync } from 'node:fs';
+import type pg from 'pg';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ import { createTestTenants, type TestCluster, type TestTenant } from '../support
 import { codeOf, unavailableReason } from '../support/errors.ts';
 import { copyMigrations, type ExtraMigration } from '../support/migrations.ts';
 import { testContext } from '../support/context.ts';
+import { waitFor } from '../support/jobs.ts';
 
 let cluster: TestCluster;
 let a: TestTenant;
@@ -131,7 +133,12 @@ describe('migration', () => {
     expect(await migrateAll(fixed)).toEqual({ migrated: [a.id, b.id], pending: [] });
   });
 
-  const withLocked = async (tenant: TestTenant, milliseconds: number, sql: string) => {
+  /** first_table を lock して migrate する。release が返ったら lock を外す */
+  const withLocked = async (
+    tenant: TestTenant,
+    sql: string,
+    release: (running: Promise<unknown>, locker: pg.Client) => Promise<unknown>,
+  ) => {
     const locker = await cluster.connect({
       user: cluster.env.names.opsUser,
       password: (await cluster.env.secrets.get(opsPasswordName)) ?? '',
@@ -139,20 +146,28 @@ describe('migration', () => {
     });
     await locker.query('BEGIN');
     await locker.query('LOCK TABLE public.first_table IN ACCESS EXCLUSIVE MODE');
-    const released = sleep(milliseconds).then(() => locker.query('COMMIT'));
     const env = environment(
       [...applied(), added('locked', 4, sql)],
       ['first_table', 'second_table', 'third_table'],
     );
-    const result = await migrateAll(env);
-    await released;
-    return result;
+    const running = migrateAll(env);
+    try {
+      await release(running, locker);
+    } finally {
+      await locker.query('COMMIT');
+    }
+    return running;
   };
 
   it('lock が空かなければ、やり直した後に失敗する', async () => {
     const before = await state(a);
     const started = performance.now();
-    const result = await withLocked(a, 30_000, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
+    // 失敗して返るまで、lock を外さない
+    const result = await withLocked(
+      a,
+      'ALTER TABLE "first_table" ADD COLUMN "x" integer;',
+      (running) => running,
+    );
     expect(result).toMatchObject({ migrated: [], failed: { tenantId: a.id } });
     expect(await codeOf(Promise.reject(result.failed?.error as Error))).toBe('55P03');
     // 3 秒の待ちが 6 回と、1 秒の間隔が 5 回
@@ -161,7 +176,24 @@ describe('migration', () => {
   }, 60_000);
 
   it('途中で lock が空けば、やり直して完了する', async () => {
-    const result = await withLocked(a, 4_500, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
+    const result = await withLocked(
+      a,
+      'ALTER TABLE "first_table" ADD COLUMN "x" integer;',
+      async (running, locker) => {
+        let finished = false;
+        const finish = () => (finished = true);
+        void running.then(finish, finish);
+        await waitFor('lock の待ち', async () => {
+          const waiting = await locker.query(
+            `SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'public.first_table'::regclass
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+          );
+          return finished || waiting.rows.length > 0;
+        });
+        // 1 回目の待ち(3 秒)が時間切れになってから外す
+        await sleep(4_000);
+      },
+    );
     expect(result).toEqual({ migrated: [a.id, b.id], pending: [] });
   });
 
