@@ -467,7 +467,7 @@ async function runCases(
   if (!tenantA || !tenantB) throw new Error('テナントが 2 件必要です');
 
   // 本物の createAuth でログインした cookie で認証する
-  const auth = createAuth({ control, connections });
+  const auth = createAuth({ control, loginControl: control, connections });
   const serve = (served: readonly AnyRoute[], authenticator: Authenticator) =>
     createApp({
       routes: served,

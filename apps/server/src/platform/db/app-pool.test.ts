@@ -1,7 +1,8 @@
-import { createServer, type Server, type Socket } from 'node:net';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAppPool, type AppPool } from './app-pool.ts';
+import { DbConnectTimeoutError } from './connect-timeout.ts';
 import { createTenantDb } from './scoped-db.ts';
 import { APP_LIMITS } from './server.ts';
 
@@ -64,9 +65,39 @@ describe('応答しない DB', () => {
 
   it('接続は時間切れになり、枠が空く', async () => {
     const { pool, connections } = await silentServer(false);
-    await expect(pool.connect()).rejects.toThrow('timeout');
-    await expect(pool.connect()).rejects.toThrow('timeout');
+    await expect(pool.connect()).rejects.toThrow(DbConnectTimeoutError);
+    await expect(pool.connect()).rejects.toThrow(DbConnectTimeoutError);
     expect(connections()).toBe(2);
+  });
+
+  it('pool の空き待ちの時間切れを区別する', async () => {
+    const { pool, connections } = await silentServer(true);
+    const held = await pool.connect();
+    held.on('error', () => {});
+
+    await expect(pool.connect()).rejects.toThrow(DbConnectTimeoutError);
+    expect(connections()).toBe(1);
+    held.release(true);
+  });
+
+  it('ほかの接続の失敗は、そのまま投げる', async () => {
+    const server = createServer((socket) => socket.destroy());
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const pool = createAppPool({
+      server: { host: '127.0.0.1', port, tls: 'disabled' },
+      user: 'app',
+      database: 'app',
+      password: () => Promise.resolve('unused'),
+      max: 1,
+    });
+    pools.push(pool);
+
+    const error = await pool.connect().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(DbConnectTimeoutError);
   });
 
   it.each([

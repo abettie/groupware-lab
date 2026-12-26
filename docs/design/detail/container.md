@@ -44,7 +44,7 @@ flowchart LR
 | `WEB_DIST_DIR` | なし | `/app/web` | 画面の build 結果。指定がなければ画面を配信しない |
 | `APP_ORIGIN` | local だけ `http://127.0.0.1:5173` | 指定なし | 画面の origin。変更する request の `Origin` と比べる。AWS では必須で https だけ |
 | `TRUSTED_PROXY_HOPS` | local だけ `0` | 指定なし | API の前の proxy の数。AWS では必須で `2`（[認証](auth.md) 6 章） |
-| `DB_CONTROL_POOL_MAX`、`DB_TENANT_POOL_MAX` | `2`、`4` | 指定なし | DB の接続の上限（[基本設計書](../basic-design.md) 4.4） |
+| `DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX` | `2`、`2`、`4` | 指定なし | DB の接続の上限（[基本設計書](../basic-design.md) 4.4） |
 | `DB_CA` | なし | 指定なし | DB の CA 証明書（PEM の内容）。手元では代わりに `DB_CA_FILE`（file の path）を使う |
 
 **DB の CA は `DB_CA` で渡す。** 証明書は公開してよい値で、環境ごとに違う（Floci は起動ごと、AWS は region ごとの RDS の CA）。image に入れずに terraform の変数で渡せば、同じ image をどの環境でも使え、CA の更新も task の入れ替えだけで済む。Floci では `npm run local -- app` が渡す。AWS では、T-44 が RDS の CA の file を terraform に置いて渡す。

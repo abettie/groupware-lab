@@ -9,6 +9,7 @@ export {
   updatedAt,
   version,
 } from './columns.ts';
+export { DbConnectTimeoutError } from './connect-timeout.ts';
 export { assertSameTenant } from './scoped-db.ts';
 export type { TenantDb, TenantTx } from './scoped-types.ts';
 export { tenantTable } from './tables.ts';

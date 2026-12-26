@@ -24,6 +24,7 @@ describe('loadApiConfig', () => {
       appOrigin: 'http://127.0.0.1:5173',
       trustedProxyHops: 0,
       dbControlPoolMax: 2,
+      dbLoginPoolMax: 2,
       dbTenantPoolMax: 4,
     });
   });
@@ -64,6 +65,8 @@ describe('loadApiConfig', () => {
     ['TRUSTED_PROXY_HOPS', '-1'],
     ['TRUSTED_PROXY_HOPS', ''],
     ['DB_TENANT_POOL_MAX', '0'],
+    ['DB_LOGIN_POOL_MAX', '0'],
+    ['DB_LOGIN_POOL_MAX', '41'],
   ])('%s の %j は起動しない', (name, value) => {
     expect(() => loadApiConfig({ ...aws, [name]: value })).toThrow(name);
   });

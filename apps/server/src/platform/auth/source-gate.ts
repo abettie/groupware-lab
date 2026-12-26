@@ -3,7 +3,8 @@
 import type { AuthLimits } from './limits.ts';
 
 export type Entry =
-  | { readonly retryAfterSeconds: number }
+  /** busy は処理中の件数の超過。そうでなければ、覚えた制限 */
+  | { readonly retryAfterSeconds: number; readonly busy: boolean }
   /** 処理が終わったら、必ず leave を 1 回呼ぶ */
   | { readonly retryAfterSeconds: null; leave(): void };
 
@@ -27,11 +28,11 @@ export function createSourceGate({ maxConcurrent, maxRemembered }: AuthLimits['s
       const until = blocked.get(id);
       if (until !== undefined) {
         const remaining = until - now.getTime();
-        if (remaining > 0) return { retryAfterSeconds: Math.ceil(remaining / 1000) };
+        if (remaining > 0) return { retryAfterSeconds: Math.ceil(remaining / 1000), busy: false };
         blocked.delete(id);
       }
       const count = active.get(id) ?? 0;
-      if (count >= maxConcurrent) return { retryAfterSeconds: BUSY_RETRY_SECONDS };
+      if (count >= maxConcurrent) return { retryAfterSeconds: BUSY_RETRY_SECONDS, busy: true };
       active.set(id, count + 1);
       return {
         retryAfterSeconds: null,

@@ -293,6 +293,10 @@ describe('接続元ごとの、DB より前の制限', () => {
       expect(rejected.status).toBe(429);
       expect(rejected.headers.get('retry-after')).toBe('5');
       expect(await throttleRows(ninth)).toEqual([]);
+      const rejections = fixture.log
+        .entries()
+        .filter((entry) => entry['event'] === 'login_rejected');
+      expect(rejections.map((entry) => entry['limit'])).toEqual(['source']);
       elsewhere = fixture.login(other);
       await vi.waitFor(async () => {
         expect(await throttleRows(other)).toHaveLength(1);
@@ -350,6 +354,74 @@ describe('接続元ごとの、DB より前の制限', () => {
 
     expect(await attempt(second)).toEqual({ status: 429, usedDb: false });
     expect(await attempt(first)).toEqual({ status: 429, usedDb: true });
+  });
+});
+
+describe('共通 DB の接続の分離', () => {
+  /** 接続を借りたまま、done まで返さない */
+  async function occupy(control: TestCluster['control']) {
+    let release: () => void = () => undefined;
+    let borrowed: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (borrowed = resolve));
+    const done = control.transaction(async () => {
+      borrowed();
+      await held;
+    });
+    await started;
+    return async () => {
+      release();
+      await done;
+    };
+  }
+  const unavailable = async (res: Response) => ({
+    status: res.status,
+    code: ((await res.json()) as { error: { code: string } }).error.code,
+  });
+  const expected = { status: 503, code: 'unavailable' };
+
+  it('ログイン用の接続が埋まっても、ログイン済みの request は通る。待ちの時間切れは 503', async () => {
+    const loginControl = cluster.openControl(1);
+    const fixture = setup({ loginControl });
+    const target = await user(a);
+    const cookie = await fixture.signIn(target);
+    const release = await occupy(loginControl);
+    try {
+      const waiting = fixture.login(target);
+      expect((await fixture.send('GET', '/api/me', { cookie })).status).toBe(200);
+      expect(await unavailable(await waiting)).toEqual(expected);
+    } finally {
+      await release();
+    }
+  }, 15_000);
+
+  it('session 用の接続が埋まった場合の時間切れも 503', async () => {
+    const control = cluster.openControl(1);
+    const fixture = setup({ control, loginControl: cluster.control });
+    const cookie = await fixture.signIn(await user(a));
+    const release = await occupy(control);
+    try {
+      const res = await fixture.send('GET', '/api/me', { cookie });
+      expect(await unavailable(res)).toEqual(expected);
+    } finally {
+      await release();
+    }
+  }, 15_000);
+
+  it('ログインは、回数と session の処理に session 用の接続を使わない', async () => {
+    let used = 0;
+    const control = new Proxy(cluster.control, {
+      get(target, property) {
+        used += 1;
+        return Reflect.get(target, property) as unknown;
+      },
+    });
+    const fixture = setup({ control, loginControl: cluster.control });
+    const target = await user(a);
+
+    expect((await fixture.login(target)).status).toBe(204);
+    expect((await fixture.login(wrong(target))).status).toBe(401);
+    expect(used).toBe(0);
   });
 });
 

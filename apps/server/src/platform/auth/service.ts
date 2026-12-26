@@ -40,6 +40,7 @@ import {
 
 export interface AuthServiceOptions {
   readonly control: ControlDb;
+  readonly loginControl: ControlDb;
   readonly connections: TenantConnections;
   readonly limits: AuthLimits;
   readonly hasher: PasswordHasher;
@@ -61,7 +62,7 @@ const isInactive = (error: unknown) =>
   ['suspended', 'provisioning', 'not_found'].includes(error.reason);
 
 export function createAuthService(options: AuthServiceOptions): AuthService {
-  const { control, connections, limits, hasher } = options;
+  const { control, loginControl, connections, limits, hasher } = options;
   const limiter = createHashLimiter(limits.hash);
   const sources = createSourceGate(limits.source);
   // 該当者がいない場合にも同じ計算をするための hash
@@ -70,7 +71,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   dummy.catch(() => undefined);
 
   async function findTenantId(code: string): Promise<string | undefined> {
-    const [tenant] = await control
+    const [tenant] = await loginControl
       .select({ id: tenants.id })
       .from(tenants)
       .where(and(eq(tenants.code, code), eq(tenants.status, 'active')));
@@ -155,7 +156,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }),
     );
     const previous = readSessionHash(cookies);
-    const token = await control.transaction(async (tx) => {
+    const token = await loginControl.transaction(async (tx) => {
       // 固定された token を使わないように、前の session を消して作り直す
       if (previous) await deleteSession(tx, previous);
       const created = await createSession(
@@ -182,7 +183,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     const ticket = limiter.reserve();
     if (!ticket) throw new AppError('unavailable', { retryAfterSeconds: 5 });
     try {
-      const attempt = await countAttempt(control, keys, ctx.now, limits);
+      const attempt = await countAttempt(loginControl, keys, ctx.now, limits);
       if (attempt.rejected !== null) {
         // ログイン ID の制限は覚えない(接続元の回数で止まる)
         if (attempt.rejected === 'ip') {
@@ -218,6 +219,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       const keys = throttleKeys(input, ctx.request.ipAddress);
       const source = sources.enter(keys.ip, ctx.now);
       if (source.retryAfterSeconds !== null) {
+        // 覚えた制限は、始まりを記録済みなので出さない
+        if (source.busy) ctx.log.info('login_rejected', { limit: 'source' });
         throw new AppError('rate_limited', { retryAfterSeconds: source.retryAfterSeconds });
       }
       try {

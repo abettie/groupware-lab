@@ -49,6 +49,8 @@ module "api" {
       DB_PORT                = tostring(module.database.port)
       FILES_BUCKET           = module.storage.name
       S3_PUBLIC_ENDPOINT_URL = var.endpoint
+      APP_ORIGIN             = "http://127.0.0.1:${var.alb_http_port}"
+      TRUSTED_PROXY_HOPS     = "1"
     },
     var.db_ca == null ? {} : { DB_CA = var.db_ca },
   )

@@ -18,15 +18,16 @@ const stopped = waitForStopSignal();
 
 // DB と SSM には、最初に使うときに接続する。届かなくても起動する
 const secrets = createSsmSecretStore(config.aws);
-const control = openControlDb({
-  server: config.db,
-  password: async () => {
-    const password = await secrets.get(controlPasswordName);
-    if (password === undefined) throw new Error('共通 DB の password がありません');
-    return password;
-  },
-  max: config.dbControlPoolMax,
-});
+const controlPassword = async () => {
+  const password = await secrets.get(controlPasswordName);
+  if (password === undefined) throw new Error('共通 DB の password がありません');
+  return password;
+};
+const openControl = (max: number) =>
+  openControlDb({ server: config.db, password: controlPassword, max });
+const control = openControl(config.dbControlPoolMax);
+// ログインが混んでも、ログイン済みの request が接続を待たないように分ける
+const loginControl = openControl(config.dbLoginPoolMax);
 const connections = createTenantConnections({
   control: control.db,
   server: config.db,
@@ -37,7 +38,7 @@ const connections = createTenantConnections({
 
 const app = createApp({
   routes: apiRoutes,
-  authenticator: createAuth({ control: control.db, connections }),
+  authenticator: createAuth({ control: control.db, loginControl: loginControl.db, connections }),
   clock: systemClock,
   log,
   appOrigin: config.appOrigin,
@@ -59,5 +60,5 @@ if (forced) {
   process.exit(1);
 }
 await connections.close();
-await control.close();
+await Promise.all([control.close(), loginControl.close()]);
 log.info('api_stopped');

@@ -9,6 +9,8 @@ export interface ApiConfig extends Config, ConnectionConfig {
   /** API の前にある、X-Forwarded-For に address を足す proxy の数 */
   trustedProxyHops: number;
   dbControlPoolMax: number;
+  /** 共通 DB のうち、ログインの処理だけが使う分 */
+  dbLoginPoolMax: number;
   dbTenantPoolMax: number;
 }
 
@@ -29,6 +31,7 @@ const EnvSchema = z.object({
   APP_ORIGIN: origin.optional(),
   TRUSTED_PROXY_HOPS: integer(0, 5).optional(),
   DB_CONTROL_POOL_MAX: poolMax.default(2),
+  DB_LOGIN_POOL_MAX: poolMax.default(2),
   DB_TENANT_POOL_MAX: poolMax.default(4),
 });
 
@@ -61,6 +64,7 @@ export function loadApiConfig(
     appOrigin,
     trustedProxyHops,
     dbControlPoolMax: data.DB_CONTROL_POOL_MAX,
+    dbLoginPoolMax: data.DB_LOGIN_POOL_MAX,
     dbTenantPoolMax: data.DB_TENANT_POOL_MAX,
   };
 }

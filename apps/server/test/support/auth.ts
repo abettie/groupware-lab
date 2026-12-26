@@ -103,6 +103,7 @@ export function createAuthFixture(
     trustedProxyHops = 1,
     connections = cluster.connections,
     control = cluster.control,
+    loginControl = control,
     ...auth
   } = options;
   const clock = {
@@ -114,7 +115,7 @@ export function createAuthFixture(
   const log = captureLog();
   const app = createApp({
     routes: apiRoutes,
-    authenticator: createAuth({ control, connections, ...auth }),
+    authenticator: createAuth({ control, loginControl, connections, ...auth }),
     clock: () => clock.now,
     log: log.log,
     appOrigin: ORIGIN,

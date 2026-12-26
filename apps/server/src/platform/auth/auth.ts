@@ -8,6 +8,8 @@ import { createAuthService } from './service.ts';
 
 export interface AuthOptions {
   readonly control: ControlDb;
+  /** ログインの処理だけが使う。ほかの request と接続を取り合わないようにする */
+  readonly loginControl: ControlDb;
   readonly connections: TenantConnections;
   /** テストが上書きする。指定した項目は、まとまりごと置き換える */
   readonly limits?: Partial<AuthLimits>;
@@ -16,12 +18,14 @@ export interface AuthOptions {
 
 export function createAuth({
   control,
+  loginControl,
   connections,
   limits,
   hasher = argon2Hasher,
 }: AuthOptions): Authenticator {
   const service = createAuthService({
     control,
+    loginControl,
     connections,
     hasher,
     limits: { ...defaultAuthLimits, ...limits },

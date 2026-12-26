@@ -11,7 +11,7 @@ describe('createSourceGate', () => {
     const first = gate.enter(key('a'), now);
     gate.enter(key('a'), now);
 
-    expect(gate.enter(key('a'), now)).toEqual({ retryAfterSeconds: 5 });
+    expect(gate.enter(key('a'), now)).toEqual({ retryAfterSeconds: 5, busy: true });
     expect(gate.enter(key('b'), now).retryAfterSeconds).toBeNull();
     if (first.retryAfterSeconds === null) first.leave();
     expect(gate.enter(key('a'), now).retryAfterSeconds).toBeNull();
@@ -21,8 +21,8 @@ describe('createSourceGate', () => {
     const gate = createSourceGate({ maxConcurrent: 1, maxRemembered: 10 });
     gate.remember(key('a'), after(10_000));
 
-    expect(gate.enter(key('a'), after(500))).toEqual({ retryAfterSeconds: 10 });
-    expect(gate.enter(key('a'), after(9_999))).toEqual({ retryAfterSeconds: 1 });
+    expect(gate.enter(key('a'), after(500))).toEqual({ retryAfterSeconds: 10, busy: false });
+    expect(gate.enter(key('a'), after(9_999))).toEqual({ retryAfterSeconds: 1, busy: false });
     expect(gate.enter(key('a'), after(10_000)).retryAfterSeconds).toBeNull();
   });
 
