@@ -61,7 +61,7 @@ await ctx.db.transaction(async (tx) => {
 
 - `data` に使えるのは `jobField` の部品（`id`、`ids`、`flag`、`count`、`instant`、`date`、`oneOf`、`loginId`）だけ。`loginId` は、パスワードの再設定の申請だけに使う。
 - 1 件なら `enqueue(ctx, tx, job, data)`。実行を遅らせるには、最後の引数に `{ startAfter: 日時 }` を渡す。
-- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。
+- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。実例は `platform/auth/jobs.ts`（期限切れの session などを 10 分ごとに消す）。
 
 ### 2.2 処理を書く
 
@@ -279,7 +279,7 @@ pg-boss は起動時に schema の版を比べる。migration の後に古い版
 
 | タスク | 内容 |
 |---|---|
-| T-10、T-13 | session の後始末は `defineControlJob` の定期実行にする。再設定のメールは、`jobField.loginId` と `handleMailJob` を使い、token の保存は渡された `tx` で行う。ログインの前に登録できるので、登録より前に回数を制限する |
+| T-13 | 再設定のメールは、`jobField.loginId` と `handleMailJob` を使い、token の保存は渡された `tx` で行う。ログインの前に登録できるので、登録より前に回数を制限する |
 | T-15 | S3 の object の削除は、定期実行で対象を探し、`handleExternalJob` で消す |
 | T-16 | `redrive-jobs` を監査ログに記録する |
 | T-20、T-21 | メールは 1 人に 1 job とし、`enqueueMany` で登録する。一斉の通知を繰り返せないように、回数を制限する |
