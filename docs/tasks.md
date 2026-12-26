@@ -241,8 +241,8 @@ flowchart LR
 
 | ID | 内容 | 要件 | 依存 | 並行 | 状態 | Issue | PR |
 |---|---|---|---|---|---|---|---|
-| T-01 | Floci の実機検証 | INF-5 | - | 不可 | 進行中 | - | - |
-| T-02 | 基本設計 1: 構成、技術選定、DB 分離方式 | INF-1, INF-3, INF-4, INF-7, TNT-0, TNT-2, NFR-5 | T-01 | 不可 | 未着手 | - | - |
+| T-01 | Floci の実機検証 | INF-5 | - | 不可 | 完了 | #1 | #2 |
+| T-02 | 基本設計 1: 構成、技術選定、DB 分離方式 | INF-1, INF-3, INF-4, INF-7, TNT-0, TNT-2, NFR-5 | T-01 | 不可 | 進行中 | - | - |
 | T-03 | 基本設計 2: データモデル、認証・認可、画面 | TNT-3, TNT-5, NFR-1, NFR-2, NFR-8, NFR-9, NFR-12 | T-02 | 不可 | 未着手 | - | - |
 | T-04 | リポジトリの雛形と静的チェック・単体テスト | NFR-3, NFR-12 | T-03 | 不可 | 未着手 | - | - |
 | T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 未着手 | - | - |
@@ -359,6 +359,7 @@ flowchart LR
 
 - 目的: 実装担当がすぐに開発を始められる状態にする。
 - やること: T-02 の構成に沿った雛形、`.gitignore`、`.gitattributes`、formatter、linter、型チェック、単体テスト、version の固定、共通コマンド、環境変数の見本（値はダミー）。
+  - 直下の `.gitignore` に `.env*`（見本は除く）、`*.pem`、`*.tfstate*`、`*.tfvars`、`.claude/reviews/` を入れる。
 - やらないこと: 業務機能、DB 接続、CI。
 - 成果物: 最小のアプリ、開発手順（README に追記）。
 - 完了条件: clone 直後の手順どおりに、静的チェック、単体テスト、起動ができる。`.claude/reviews/` が commit の対象外になっている。
@@ -380,6 +381,10 @@ flowchart LR
 - 目的: 1 つのコマンドで local の AWS 資源を用意でき、AWS を誤って操作しない状態にする。
 - やること: Floci の起動設定、`infra/envs/local/`、共通 module の土台、起動・停止・初期化のスクリプト、永続化の設定、worktree ごとに port とコンテナ名を変える仕組み。
   - plan / apply の前に endpoint、認証情報、アカウント ID が Floci のものかを確認し、違えば止まるスクリプトを用意する。
+  - T-01 で見送った点に対応する: Python を使う場合の lock file、秘密の値をコマンドの引数で渡さない、image の digest 固定。
+  - Floci で IAM の強制を有効にできるかを検証する。第三者の domain `localhost.floci.io` への依存（terraform の S3 Control と ECS task）をなくせるかを見直す。
+  - S3 の認可を有効にする設定（`FLOCI_SERVICES_S3_ENFORCE_AUTH=true`）を必ず入れる。
+  - `docker run` がまれに終了しない問題（T-01 で確認、原因不明）に備え、スクリプトに timeout と再試行を入れる。
 - やらないこと: dev / prod の構成（T-42 以降）。
 - 成果物: 上記のコード、`docs/design/detail/local-floci.md` の手順の更新。
 - 完了条件: 初期化から apply までが再現でき、AWS の profile が設定された shell でも Floci 以外に接続しない。`infra/spike/` を削除している。
@@ -400,6 +405,7 @@ flowchart LR
 
 - 目的: 全機能が使う tenant 分離の土台を作る。
 - やること: テナントの一覧を持つ共通管理用 DB、テナント用 DB の作成と migration（全テナントへの適用と途中失敗時の再実行）、テナントに応じた接続の選択、2 テナント分の seed、別テナントからのアクセスを確認するテストの共通部品。
+  - 分離テストには、別テナントの DB への読み取りだけでなく、書き込みと、catalog からの DB 名・user 名の参照も含める（T-01 の結果。DB 名と user 名にテナントの実名を使わない）。
 - やらないこと: ログイン（T-10）、テナント管理の画面（T-16）。
 - 成果物: DB 接続と migration のコード、分離テストの部品、`docs/design/detail/tenant-isolation.md`。
 - 完了条件: テナントが決まらない状態で接続すると失敗する。同時に別テナントの処理を動かしても取り違えないことをテストで確認している。
@@ -849,6 +855,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 
 - 目的: Floci では確認できない部分を AWS で確認する。
 - やること: ユーザー向けの apply と deploy の手順の提示、ユーザーから受け取った結果に基づく修正、ネットワーク、IAM、HTTPS、メール、監視、予算アラート、復元の確認、dev が対象の結合テスト。
+  - Floci で確認できなかった点を必ず確認する: IAM の権限不足、S3 の暗号化、security group の通信制限、Cognito を使う場合はアカウントのロック（`docs/design/detail/local-floci.md` の未検証の項目）。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
