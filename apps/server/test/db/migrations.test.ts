@@ -152,7 +152,7 @@ describe('migration', () => {
   it('lock が空かなければ、やり直した後に失敗する', async () => {
     const before = await state(a);
     const started = performance.now();
-    const result = await withLocked(a, 25_000, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
+    const result = await withLocked(a, 30_000, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
     expect(result).toMatchObject({ migrated: [], failed: { tenantId: a.id } });
     expect(await codeOf(Promise.reject(result.failed?.error as Error))).toBe('55P03');
     // 3 秒の待ちが 6 回と、1 秒の間隔が 5 回

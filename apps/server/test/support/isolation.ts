@@ -1,14 +1,17 @@
 // 別のテナントのデータを参照、変更できないことを、API ごとの case から確かめる。
 // 機能は test/isolation/{機能}.ts に defineIsolationCases を default export する
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { permissions } from '@groupware-lab/contract/common/permission';
+import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import type { z } from 'zod';
+import { createAuth, authRoutes, hashPassword } from '../../src/platform/auth/index.ts';
+import { sessions } from '../../src/platform/auth/control-schema.ts';
 import { systemClock } from '../../src/platform/clock/index.ts';
 import type { AnyRoute } from '../../src/platform/http/define-route.ts';
 import { createApp, type App, type Authenticator } from '../../src/platform/http/index.ts';
 import { schemaFields, type SchemaField } from '../../src/platform/http/schema-fields.ts';
-import { withUser, type PublicContext, type UserContext } from '../../src/platform/tenant/index.ts';
+import { withUser, type UserContext } from '../../src/platform/tenant/index.ts';
 import type { TestCluster, TestTenant } from './cluster.ts';
 import { silentLog, testContext } from './context.ts';
 
@@ -178,7 +181,8 @@ async function snapshot(client: pg.Client): Promise<string> {
   return JSON.stringify(result.rows);
 }
 
-async function send(app: App, route: AnyRoute, values: RequestValues, token: string) {
+async function send(app: App, route: AnyRoute, values: RequestValues, actor: Actor) {
+  await actor.restoreSession();
   const { params, query, json } = values;
   const path = route.path.replace(/:([^/]+)/g, (_, name: string) =>
     encodeURIComponent(String(valueAt(params, [name]))),
@@ -197,7 +201,8 @@ async function send(app: App, route: AnyRoute, values: RequestValues, token: str
   const response = await app.request(`${path}?${search.toString()}`, {
     method: route.method.toUpperCase(),
     headers: {
-      'x-test-token': token,
+      cookie: actor.cookie,
+      origin: appOrigin,
       ...(json !== undefined && { 'content-type': 'application/json' }),
     },
     ...(json !== undefined && { body: JSON.stringify(json) }),
@@ -212,15 +217,20 @@ export interface IsolationOptions {
 }
 
 /** case を実行するテナント。1 件目から 2 件目を参照、変更できないことを確かめる */
-export type IsolationEnvironment = Pick<TestCluster, 'connections'> & {
+export type IsolationEnvironment = Pick<TestCluster, 'connections' | 'control'> & {
   readonly tenants: readonly TestTenant[];
 };
 
 interface Actor {
   readonly tenant: TestTenant;
   readonly ctx: UserContext;
-  readonly token: string;
+  /** request の Cookie */
+  readonly cookie: string;
+  /** ログアウトの case の後も使えるように、session の行を作り直す */
+  restoreSession(): Promise<unknown>;
 }
+
+const appOrigin = 'http://app.example';
 
 /** 応答と DB の確認をして、失敗の説明を足す */
 interface Expectation {
@@ -302,8 +312,8 @@ async function runConcurrently(
     const snapshots = () => Promise.all([snapshot(a.tenant.ops), snapshot(b.tenant.ops)]);
     const before = await snapshots();
     const responses = await gate.together(
-      () => send(app, route, requestA, a.token),
-      () => send(app, route, requestB, b.token),
+      () => send(app, route, requestA, a),
+      () => send(app, route, requestB, b),
     );
     const after = await snapshots();
 
@@ -410,7 +420,7 @@ async function runCase(run: CaseRun): Promise<string[]> {
   const attack = async (when: string, expected: string, statuses: (status: number) => boolean) => {
     for (const { label, values } of attacks) {
       failures.push(
-        ...(await expectRequest(() => send(app, route, values, a.token), {
+        ...(await expectRequest(() => send(app, route, values, a), {
           at: `${name} ${label} を別のテナントの値にすると${when}`,
           statuses,
           expected,
@@ -428,7 +438,7 @@ async function runCase(run: CaseRun): Promise<string[]> {
   const normal = async (who: Actor, other: Actor, values: RequestValues, secrets: string[]) => {
     const before = await snapshot(who.tenant.ops);
     failures.push(
-      ...(await expectRequest(() => send(app, route, values, who.token), {
+      ...(await expectRequest(() => send(app, route, values, who), {
         at: `${name} の${who === a ? '' : 'もう一方のテナントの'}正常な request で`,
         statuses: (status) => status >= 200 && status < 300,
         expected: '2xx',
@@ -451,40 +461,73 @@ async function runCase(run: CaseRun): Promise<string[]> {
 
 async function runCases(
   { routes, definitions }: IsolationOptions,
-  { connections, tenants }: IsolationEnvironment,
+  { connections, control, tenants }: IsolationEnvironment,
 ): Promise<string[]> {
   const [tenantA, tenantB] = tenants;
   if (!tenantA || !tenantB) throw new Error('テナントが 2 件必要です');
 
-  // test 用の token から、(テナント, ユーザー)を引く
-  const users = new Map<string, { tenant: TestTenant; userId: string }>();
-  const context = async (token: string, base: PublicContext) => {
-    const entry = users.get(token);
-    if (!entry) return undefined;
-    const tenant = await connections.open(entry.tenant.id, base);
-    return withUser(tenant, { id: entry.userId, permissions: new Set(permissions) });
-  };
+  // 本物の createAuth でログインした cookie で認証する
+  const auth = createAuth({ control, connections });
+  const serve = (served: readonly AnyRoute[], authenticator: Authenticator) =>
+    createApp({
+      routes: served,
+      authenticator,
+      clock: systemClock,
+      log: silentLog,
+      appOrigin,
+      trustedProxyHops: 0,
+    });
+  const loginApp = serve(authRoutes, auth);
+  const password = randomUUID();
+  const passwordHash = await hashPassword(password);
+
   const actor = async (tenant: TestTenant): Promise<Actor> => {
-    const token = randomUUID();
-    users.set(token, { tenant, userId: randomUUID() });
-    const ctx = await context(token, testContext());
-    if (!ctx) throw new Error('context を作れません');
-    return { tenant, ctx, token };
+    const userId = randomUUID();
+    const loginId = `u-${userId}`;
+    await tenant.ops.query(
+      `INSERT INTO users (id, login_id, display_name, email) VALUES ($1, $2, $3, $4)`,
+      [userId, loginId, `name-${randomUUID()}`, `${loginId}@test.example`],
+    );
+    await tenant.ops.query(
+      `INSERT INTO user_credentials (user_id, password_hash, session_stamp) VALUES ($1, $2, $3)`,
+      [userId, passwordHash, randomUUID()],
+    );
+    const response = await loginApp.request('/api/auth/login', {
+      method: 'POST',
+      headers: { origin: appOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ tenantCode: tenant.code, loginId, password }),
+    });
+    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const tokenHash = createHash('sha256')
+      .update(cookie.split('=')[1] ?? '')
+      .digest();
+    const [session] = await control
+      .select()
+      .from(sessions)
+      .where(eq(sessions.tokenHash, tokenHash));
+    if (!session) throw new Error(`ログインできません: ${String(response.status)}`);
+    const ctx = withUser(await connections.open(tenant.id, testContext()), {
+      id: userId,
+      permissions: new Set(permissions),
+    });
+    return {
+      tenant,
+      ctx,
+      cookie,
+      restoreSession: async () => {
+        await control.insert(sessions).values(session).onConflictDoNothing();
+      },
+    };
   };
   const gate = createGate();
-  const authenticator: Authenticator = {
-    authenticateUser: async ({ headers, context: base }) => {
-      const ctx = await context(headers.get('x-test-token') ?? '', base);
+  const app = serve(routes, {
+    ...auth,
+    // 認証は本物で、権限だけを全部与え直す(ロールは T-12)
+    authenticateUser: async (credentials) => {
+      const ctx = await auth.authenticateUser(credentials);
       await gate.pass();
-      return ctx;
+      return ctx && withUser(ctx, { id: ctx.user.id, permissions: new Set(permissions) });
     },
-    authenticateSystem: () => Promise.resolve(undefined),
-  };
-  const app = createApp({
-    routes,
-    authenticator,
-    clock: systemClock,
-    log: silentLog,
   });
 
   const failures: string[] = [];

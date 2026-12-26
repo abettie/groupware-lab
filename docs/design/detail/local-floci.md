@@ -90,7 +90,7 @@ flowchart LR
 
 | file | 変数 | 使う場所 |
 |---|---|---|
-| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
+| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`APP_ORIGIN`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
 | `.env.local.ops` | `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、`PGSSLMODE`、`PGSSLROOTCERT`（master） | ops と、DB を使うテストの準備だけ |
 
 - DB へは `sslmode=verify-full` に相当する設定で接続する。CA は `DB_CA_FILE`、host 名は `127.0.0.1`。TLS なしの接続は拒否される（`rds.force_ssl=1`）。

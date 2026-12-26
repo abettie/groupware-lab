@@ -6,7 +6,7 @@ import {
   type AuditEntry,
 } from '@groupware-lab/contract/common/audit';
 import { afterCommit } from '../db/commit.ts';
-import { assertControlTx, type ControlTx } from '../db/control.ts';
+import { assertControlTx, assertSystemContext, type ControlTx } from '../db/control.ts';
 import { assertSameTenant, type TenantTx } from '../db/index.ts';
 import type {
   ControlContext,
@@ -110,6 +110,8 @@ export async function recordControlAudit(
   entry: ControlEntry & { readonly actor?: Actor },
 ): Promise<void> {
   assertControlTx(tx);
+  // systemAdmin と control の差し替えは使わない
+  if ('systemAdmin' in ctx) assertSystemContext(ctx);
   const person = 'systemAdmin' in ctx ? ctx.systemAdmin : undefined;
   const actor = actorOf(person, 'system_admin', entry);
   const values = parseEntry(controlAuditActions, entry);

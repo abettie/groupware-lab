@@ -11,8 +11,10 @@ import type { Authenticator, ServeOptions } from './serve-routes.ts';
 vi.mock('../tenant/index.ts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   assertContext: () => {},
+  assertSystemContext: () => {},
 }));
 
+const appOrigin = 'http://app.example';
 const now = new Date('2026-01-01T00:00:00.000Z');
 const user = { user: { permissions: new Set(['bbs.use']) } };
 const system = { systemAdmin: { id: 'a' } };
@@ -38,13 +40,21 @@ function setup(routes: readonly AnyRoute[], signedIn = true, options: Partial<Se
   });
   const logged = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
   const authenticator: Authenticator = { authenticateUser, authenticateSystem };
-  const app = createApp({ routes, authenticator, clock, log, ...options });
+  const app = createApp({
+    routes,
+    authenticator,
+    clock,
+    log,
+    appOrigin,
+    trustedProxyHops: 0,
+    ...options,
+  });
   return { app, authenticateUser, clock, lines, logged };
 }
 
 const json = (body: string, type = 'application/json; charset=utf-8') => ({
   method: 'POST',
-  headers: { 'content-type': type },
+  headers: { 'content-type': type, origin: appOrigin },
   body,
 });
 
@@ -113,7 +123,10 @@ describe('route の実行', () => {
       handler: () => undefined,
     });
 
-    const res = await setup([route]).app.request('/api/users', { method: 'POST' });
+    const res = await setup([route]).app.request('/api/users', {
+      method: 'POST',
+      headers: { origin: appOrigin },
+    });
 
     expect(res.status).toBe(403);
   });
@@ -127,7 +140,7 @@ describe('route の実行', () => {
       response: null,
       handler: () => undefined,
     });
-    const request = { method: 'DELETE' };
+    const request = { method: 'DELETE', headers: { origin: appOrigin } };
 
     expect((await setup([route]).app.request('/api/system/tenants', request)).status).toBe(204);
     expect((await setup([route], false).app.request('/api/system/tenants', request)).status).toBe(
@@ -413,14 +426,7 @@ describe('log', () => {
     expect(ids).not.toContain('from-client');
   });
 
-  it.each([
-    ['192.0.2.1', '192.0.2.1'],
-    ['2001:db8::1', '2001:db8::1'],
-    ['fe80::1%eth0', null],
-    ['192.0.2.1, 10.0.0.1', null],
-    ['private', null],
-    [null, null],
-  ])('IP address の %j は %j になる', async (value, expected) => {
+  const probeAddress = async (trustedProxyHops: number, forwarded: string | null) => {
     let ipAddress: string | null | undefined;
     const probe = defineRoute({
       method: 'get',
@@ -432,10 +438,95 @@ describe('log', () => {
         return undefined;
       },
     });
+    const headers: Record<string, string> =
+      forwarded === null ? {} : { 'x-forwarded-for': forwarded };
 
-    await setup([probe], true, { readIpAddress: () => value }).app.request('/api/ip');
+    await setup([probe], true, { trustedProxyHops }).app.request('/api/ip', { headers });
 
-    expect(ipAddress).toBe(expected);
+    return ipAddress;
+  };
+
+  it.each([
+    ['192.0.2.1', '192.0.2.1'],
+    ['2001:db8::1', '2001:db8::1'],
+    ['::ffff:192.0.2.1', '192.0.2.1'],
+    ['fe80::1%eth0', null],
+    ['192.0.2.9, 192.0.2.1', '192.0.2.1'],
+    ['192.0.2.1, private', null],
+    ['', null],
+    [null, null],
+  ])('proxy が 1 段なら、X-Forwarded-For の %j は %j になる', async (value, expected) => {
+    expect(await probeAddress(1, value)).toBe(expected);
+  });
+
+  it.each([
+    ['198.51.100.1, 192.0.2.1', '198.51.100.1'],
+    ['203.0.113.1, 203.0.113.2, 198.51.100.1, 192.0.2.1', '198.51.100.1'],
+    ['unknown, 198.51.100.1, 192.0.2.1', '198.51.100.1'],
+    // 数が足りなければ、左端を使わない
+    ['192.0.2.1', null],
+    [null, null],
+  ])('proxy が 2 段なら、%j は %j になる', async (value, expected) => {
+    expect(await probeAddress(2, value)).toBe(expected);
+  });
+
+  it('proxy がなければ、X-Forwarded-For を使わない', async () => {
+    expect(await probeAddress(0, '192.0.2.1')).toBeNull();
+  });
+});
+
+describe('Origin', () => {
+  const route = defineRoute({
+    method: 'post',
+    audit: 'none',
+    path: '/api/open',
+    access: 'public',
+    response: null,
+    handler: () => undefined,
+  });
+
+  it.each([
+    ['ない', {}],
+    ['違う', { origin: 'http://evil.example' }],
+    ['null', { origin: 'null' }],
+    ['後ろが違う', { origin: `${appOrigin}.evil.example` }],
+    ['大文字', { origin: appOrigin.toUpperCase() }],
+    ['Host などが合っている', { host: 'app.example', 'x-forwarded-host': 'app.example' }],
+  ])('%s と、認証より前に 403', async (_name, headers: Record<string, string>) => {
+    const { app, authenticateUser } = setup([createPost, route]);
+
+    for (const path of ['/api/posts', '/api/open', '/api/none']) {
+      const res = await app.request(path, { method: 'POST', headers });
+
+      expect(res.status).toBe(403);
+      expect((await errorBody(res)).code).toBe('origin_mismatch');
+    }
+    expect(authenticateUser).not.toHaveBeenCalled();
+  });
+
+  it('GET と HEAD は確かめない', async () => {
+    const { app } = setup([]);
+
+    for (const method of ['GET', 'HEAD']) {
+      expect((await app.request('/api/health', { method })).status).toBe(200);
+    }
+  });
+
+  it('公開の API の body は 16 KiB まで', async () => {
+    const echo = defineRoute({
+      method: 'post',
+      audit: 'none',
+      path: '/api/echo',
+      access: 'public',
+      request: { json: z.strictObject({ title: z.string().max(100_000) }) },
+      response: null,
+      handler: () => undefined,
+    });
+    const { app } = setup([echo]);
+    const body = (bytes: number) => json(JSON.stringify({ title: 'a'.repeat(bytes - 12) }));
+
+    expect((await app.request('/api/echo', body(16 * 1024))).status).toBe(204);
+    expect((await app.request('/api/echo', body(16 * 1024 + 1))).status).toBe(413);
   });
 });
 

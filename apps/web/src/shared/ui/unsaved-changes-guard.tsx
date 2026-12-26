@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Outlet, useBeforeUnload, useBlocker } from 'react-router';
 import { DiscardDialog } from './discard-dialog.tsx';
+import { skipsUnsavedGuard } from './leave-state.ts';
 import { UnsavedContext, type UnsavedEntry, type UnsavedScope } from './unsaved-context.ts';
 
 /**
@@ -24,10 +25,16 @@ export function UnsavedChangesGuard() {
       ({
         currentLocation,
         nextLocation,
+        historyAction,
       }: {
         currentLocation: { pathname: string };
-        nextLocation: { pathname: string };
-      }) => currentLocation.pathname !== nextLocation.pathname && isDirty(),
+        nextLocation: { pathname: string; state: unknown };
+        historyAction: string;
+      }) =>
+        currentLocation.pathname !== nextLocation.pathname &&
+        // 戻る操作では、履歴に残った印を使わない
+        !(historyAction !== 'POP' && skipsUnsavedGuard(nextLocation.state)) &&
+        isDirty(),
       [isDirty],
     ),
   );

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { customType, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /** 日時。精度は JavaScript の Date と同じミリ秒にする */
 export const instant = (name: string) =>
@@ -21,3 +21,8 @@ export const updatedAt = () => instant('updated_at').notNull().defaultNow();
 export const version = () => integer('version').notNull().default(1);
 
 export const deletedAt = () => instant('deleted_at');
+
+/** byte 列。hash を入れる */
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});

@@ -2,7 +2,7 @@ import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
 import type { Logger } from '../log/index.ts';
-import { assertContext, bindUser } from '../db/internal.ts';
+import { assertContext, bindSystemAdmin, bindUser } from '../db/internal.ts';
 
 declare const contextBrand: unique symbol;
 
@@ -10,6 +10,8 @@ declare const contextBrand: unique symbol;
 declare class Tenant {
   private readonly brand: 'tenant';
   readonly id: string;
+  readonly code: string;
+  readonly name: string;
 }
 
 /** 認証が済んだユーザー。withUser だけが作れる */
@@ -19,6 +21,13 @@ declare class AuthenticatedUser {
   readonly permissions: ReadonlySet<Permission>;
 }
 export type { AuthenticatedUser };
+
+/** 認証が済んだシステム管理者。withSystemAdmin だけが作れる */
+declare class AuthenticatedSystemAdmin {
+  private readonly brand: 'system_admin';
+  readonly id: string;
+}
+export type { AuthenticatedSystemAdmin };
 
 /** 認証の前。テナントは決まっていない */
 export interface PublicContext {
@@ -59,7 +68,7 @@ export interface ControlContext extends PublicContext {
 }
 
 export interface SystemContext extends ControlContext {
-  readonly systemAdmin: { readonly id: string };
+  readonly systemAdmin: AuthenticatedSystemAdmin;
 }
 
 export function withUser(
@@ -71,4 +80,19 @@ export function withUser(
   const authenticated = Object.freeze({ id, permissions }) as AuthenticatedUser;
   bindUser(authenticated, ctx.tenant);
   return Object.freeze({ ...ctx, user: authenticated });
+}
+
+export function withSystemAdmin(
+  base: PublicContext,
+  control: ControlDb,
+  admin: Pick<AuthenticatedSystemAdmin, 'id'>,
+): SystemContext {
+  // テナントが決まった context から、共通 DB の操作をさせない
+  if ('tenant' in base || 'user' in base) {
+    throw new Error('テナントが決まった context は base にできません');
+  }
+  const systemAdmin = Object.freeze({ id: admin.id }) as AuthenticatedSystemAdmin;
+  bindSystemAdmin(systemAdmin, control);
+  const { now, request, log } = base;
+  return Object.freeze({ now, request, log, control, systemAdmin });
 }

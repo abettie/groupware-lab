@@ -1,4 +1,5 @@
 import { ErrorOutput, errorMessage } from '@groupware-lab/contract/common/error';
+import { notifyUnauthenticated } from './unauthenticated.ts';
 
 export interface ApiErrorInit {
   status: number;
@@ -46,6 +47,8 @@ export async function toApiError(res: Response): Promise<ApiError> {
     return new ApiError({ status: res.status, code, retryAfterSeconds });
   }
   const { code, requestId, fields } = parsed.data.error;
+  // API の失敗はすべてここを通る
+  if (res.status === 401 && code === 'unauthenticated') notifyUnauthenticated();
   return new ApiError({
     status: res.status,
     code,

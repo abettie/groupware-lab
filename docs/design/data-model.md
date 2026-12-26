@@ -84,6 +84,7 @@ erDiagram
 
 - テナントのユーザーとシステム管理者の session は、取り違えないように table を分ける。
 - `control_audit_logs` は、システム管理者と ops の操作を記録する（列はテナントの `audit_logs` と同じ形）。
+- `sessions` と `auth_throttles` の区分は `ephemeral` で、期限切れの行は後のログインのときに消す（[認証](detail/auth.md)）。
 - `initial_admin` は、最初のテナント管理者の氏名、ログイン ID、メールアドレスである。ops がテナント DB に登録したら `null` にし、共通 DB に個人情報を残さない。
 - DB 名は `tenant_{tenant ID の hex 32 桁}`、アプリ用の user 名は `{DB 名}_app` とし、tenant ID だけから決める。
 

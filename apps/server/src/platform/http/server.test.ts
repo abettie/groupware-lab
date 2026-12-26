@@ -5,7 +5,7 @@ import { TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
 import { testOptions } from './test-options.ts';
-import { startServer, type RunningServer, type ServerOptions } from './server.ts';
+import { createNodeServer, startServer, type RunningServer, type ServerOptions } from './server.ts';
 
 const HOST = '127.0.0.1';
 const started: RunningServer[] = [];
@@ -76,6 +76,21 @@ async function readBody(response: IncomingMessage): Promise<string> {
 }
 
 describe('startServer', () => {
+  it.each([false, true])('遅い request と接続の数に上限がある(TLS: %s)', async (tls) => {
+    const server = await createNodeServer({
+      app: createApp(testOptions),
+      host: HOST,
+      port: 0,
+      tls,
+    });
+
+    expect(server).toMatchObject({
+      headersTimeout: 20_000,
+      requestTimeout: 30_000,
+      maxConnections: 1000,
+    });
+  });
+
   it('HTTP で応答する', async () => {
     const server = await start();
 

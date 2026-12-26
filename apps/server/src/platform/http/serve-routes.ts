@@ -1,5 +1,4 @@
 // route を Hono に登録して実行する。/api の route を足してよいのはこの file だけ
-import { isIP } from 'node:net';
 import { toFieldErrorCode } from '@groupware-lab/contract/common/field-error';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
@@ -8,17 +7,20 @@ import type { Clock } from '../clock/index.ts';
 import type { Logger } from '../log/index.ts';
 import {
   assertContext,
+  assertSystemContext,
   createPublicContext,
   type PublicContext,
   type SystemContext,
   type UserContext,
 } from '../tenant/index.ts';
+import { readClientAddress } from './client-address.ts';
 import { isDefinedRoute, type AnyRoute, type RouteContext } from './define-route.ts';
 import { AppError, InvalidInputError, toAppError, type FieldError } from './error.ts';
+import { createHostCookies, type HostCookies } from './host-cookies.ts';
 import { schemaFields } from './schema-fields.ts';
 
 interface Credentials {
-  readonly headers: Headers;
+  readonly cookies: HostCookies;
   /** この request の context の元。now などは、これを引き継ぐ */
   readonly context: PublicContext;
 }
@@ -33,6 +35,8 @@ function assertSameRequest(ctx: PublicContext, context: PublicContext): void {
 
 /** 認証できなければ undefined を返す */
 export interface Authenticator {
+  /** handler と認証の前に、すべての request で呼ぶ */
+  startRequest?(request: { readonly context: PublicContext; readonly cookies: HostCookies }): void;
   authenticateUser(credentials: Credentials): Promise<UserContext | undefined>;
   authenticateSystem(credentials: Credentials): Promise<SystemContext | undefined>;
 }
@@ -42,38 +46,44 @@ export interface ServeOptions {
   readonly authenticator: Authenticator;
   readonly clock: Clock;
   readonly log: Logger;
-  /** 利用者の IP address の取り方。指定がなければ記録しない */
-  readonly readIpAddress?: (headers: Headers) => string | null;
+  /** 画面の origin。GET と HEAD 以外は、Origin がこの値と一致する request だけを受け付ける */
+  readonly appOrigin: string;
+  /** API の前にある、X-Forwarded-For に address を足す proxy の数 */
+  readonly trustedProxyHops: number;
 }
 
 const maxBodyBytes = 1024 * 1024;
+/** 認証の前の body は小さくする */
+const maxPublicBodyBytes = 16 * 1024;
 const maxFieldErrors = 100;
 
-function createContext(
-  { clock, log, readIpAddress }: ServeOptions,
-  headers?: Headers,
-): PublicContext {
-  const ip = (headers && readIpAddress?.(headers)) ?? '';
-  // zone ID(%eth0)の付いた address は、DB の inet に入らない
-  const ipAddress = isIP(ip) && !ip.includes('%') ? ip : null;
+function createContext({ clock, log, trustedProxyHops }: ServeOptions, c?: Context): PublicContext {
+  const ipAddress = c ? readClientAddress(c, trustedProxyHops) : null;
   return createPublicContext({ now: clock(), log, ipAddress });
+}
+
+/** CSRF の対策。Host や X-Forwarded-Host は偽れるので、設定の値と比べる */
+function assertOrigin(c: Context, { appOrigin }: ServeOptions): void {
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return;
+  if (c.req.header('origin') !== appOrigin) throw new AppError('origin_mismatch');
 }
 
 async function authorize(
   route: AnyRoute,
-  headers: Headers,
+  cookies: HostCookies,
   context: PublicContext,
   { authenticator }: ServeOptions,
 ): Promise<RouteContext> {
   const { access } = route;
   if (access === 'public') return context;
   if (access === 'system_admin') {
-    const system = await authenticator.authenticateSystem({ headers, context });
+    const system = await authenticator.authenticateSystem({ cookies, context });
     if (!system) throw new AppError('unauthenticated');
+    assertSystemContext(system);
     assertSameRequest(system, context);
     return system;
   }
-  const ctx = await authenticator.authenticateUser({ headers, context });
+  const ctx = await authenticator.authenticateUser({ cookies, context });
   if (!ctx) throw new AppError('unauthenticated');
   // 認証の実装が値を差し替えた context は使わない
   assertContext(ctx);
@@ -86,7 +96,7 @@ async function authorize(
 
 const invalidBody = () => new InvalidInputError([{ path: '', code: 'invalid' }]);
 
-async function readJson(request: Request): Promise<unknown> {
+async function readJson(request: Request, maxBytes: number): Promise<unknown> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
   if (type !== 'application/json' || !request.body) throw invalidBody();
 
@@ -96,7 +106,7 @@ async function readJson(request: Request): Promise<unknown> {
   const reader = (request.body as ReadableStream<Uint8Array>).getReader();
   for (let read = await reader.read(); !read.done; read = await reader.read()) {
     size += read.value.byteLength;
-    if (size > maxBodyBytes) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new AppError('payload_too_large');
     }
@@ -145,7 +155,10 @@ async function readInput(route: AnyRoute, c: Context): Promise<Record<string, un
   };
   if (params) await parse('params', params, c.req.param());
   if (query) await parse('query', query, readQuery(c.req.url, arrayKeys(query)));
-  if (json) await parse('json', json, await readJson(c.req.raw));
+  if (json) {
+    const maxBytes = route.access === 'public' ? maxPublicBodyBytes : maxBodyBytes;
+    await parse('json', json, await readJson(c.req.raw, maxBytes));
+  }
   if (fields.length > 0) throw new InvalidInputError(fields.slice(0, maxFieldErrors));
   return input;
 }
@@ -201,7 +214,10 @@ function finish(
 
 async function run(route: AnyRoute, exchange: Exchange, options: ServeOptions): Promise<Response> {
   const { c, base } = exchange;
-  const ctx = await authorize(route, c.req.raw.headers, base, options);
+  assertOrigin(c, options);
+  const cookies = createHostCookies(c);
+  options.authenticator.startRequest?.({ context: base, cookies });
+  const ctx = await authorize(route, cookies, base, options);
   if (route.access !== 'public') exchange.log = ctx.log;
   const input = await readInput(route, c);
   const result = await route.handler(ctx, input);
@@ -244,7 +260,7 @@ export function serveRoutes(app: Hono, options: ServeOptions): void {
     registered.add(key);
 
     app.on(route.method.toUpperCase(), route.path, async (c) => {
-      const exchange = startExchange(c, route.path, createContext(options, c.req.raw.headers));
+      const exchange = startExchange(c, route.path, createContext(options, c));
       try {
         const response = await run(route, exchange, options);
         finish(exchange, response.status);
@@ -256,7 +272,12 @@ export function serveRoutes(app: Hono, options: ServeOptions): void {
   }
 
   app.all('/api/*', (c) => {
-    const exchange = startExchange(c, '/api/*', createContext(options, c.req.raw.headers));
+    const exchange = startExchange(c, '/api/*', createContext(options, c));
+    try {
+      assertOrigin(c, options);
+    } catch (error) {
+      return errorResponse(exchange, error);
+    }
     return errorResponse(exchange, new AppError('not_found'));
   });
   // route の外(middleware)の error も、内容を出さずに同じ形にする

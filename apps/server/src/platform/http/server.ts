@@ -10,6 +10,10 @@ const KEEP_ALIVE_TIMEOUT_MS = 65_000;
 // ECS の stopTimeout(30 秒)より短くして、SIGKILL の前に終わる
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 const IDLE_SWEEP_MS = 100;
+// 少しずつ送って接続を占有する request を打ち切る
+const HEADERS_TIMEOUT_MS = 20_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_CONNECTIONS = 1000;
 
 export interface ServerOptions {
   app: Pick<App, 'fetch'>;
@@ -25,12 +29,15 @@ export interface RunningServer {
   close: () => Promise<{ forced: boolean }>;
 }
 
-async function createNodeServer({ app, tls }: ServerOptions): Promise<Server> {
+export async function createNodeServer({ app, tls }: ServerOptions): Promise<Server> {
   const options = tls
     ? { createServer: createHttpsServer, serverOptions: await createSelfSignedCertificate() }
     : {};
   const server = createAdaptorServer({ fetch: app.fetch, ...options }) as Server;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.maxConnections = MAX_CONNECTIONS;
   return server;
 }
 

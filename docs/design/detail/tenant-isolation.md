@@ -96,7 +96,7 @@ export const apiRoutes = [...bbsRoutes] as const satisfies readonly AnyRoute[];
 
 ```ts
 export default defineIsolationCases({
-  // 1 つのテナントにデータを作る。2 つのテナントで、case ごとに実行される
+  // 1 つのテナントにデータを作る。2 つのテナントで、case ごとに実行される。ctx.user は DB にいる人
   setup: async (ctx) => {
     const post = await createPost(ctx, { title: `投稿 ${randomUUID()}` });
     return { postId: post.id, title: post.title };
@@ -144,7 +144,7 @@ DB を使うほかのテストは、`test/` に `*.test.ts` を置き、`createT
 
 ```mermaid
 sequenceDiagram
-    participant A as 認証（T-10）
+    participant A as 認証
     participant M as TenantConnections
     participant C as 共通 DB
     participant S as SSM
@@ -187,7 +187,7 @@ sequenceDiagram
 | `npm run ops -- bootstrap` | ops 用と共通 DB 用の user、共通 DB を作る | master（`PGUSER`、`PGPASSWORD`） |
 | `npm run ops -- migrate` | 共通 DB、全テナント（停止中を含む）の順に適用する | SSM の読み取り |
 | `npm run ops -- provision` | 作成待ちのテナントの DB と user を作る | SSM の読み書き |
-| `npm run ops -- seed` | テナント `alpha` と `beta` を作る。local だけ | 同上 |
+| `npm run ops -- seed` | テナント `alpha` と `beta`、確認用のユーザーを作る（[認証](auth.md) 9 章）。local だけ | 同上 |
 
 local では次の順に実行する。どれも繰り返し実行できる。
 

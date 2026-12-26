@@ -1,5 +1,6 @@
 // 機能が使うもの。接続の内部は internal.ts(platform だけ)、共通 DB は control.ts
 export {
+  bytea,
   createdAt,
   deletedAt,
   idColumn,

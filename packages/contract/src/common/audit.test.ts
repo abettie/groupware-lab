@@ -203,7 +203,7 @@ describe('auditEntrySchema', () => {
   });
 
   it('targetOptional は null を許すが、省略は許さない', () => {
-    const detail = { reason: 'rate_limited' };
+    const detail = { reason: 'user_disabled' };
 
     expect(failed.safeParse({ targetId: null, detail }).success).toBe(true);
     expect(failed.safeParse({ detail }).success).toBe(false);
@@ -221,7 +221,7 @@ describe('auditEntrySchema', () => {
       },
     ];
     // @ts-expect-error targetId は省けない
-    const missing: Entry = { action: 'auth.login_failed', detail: { reason: 'rate_limited' } };
+    const missing: Entry = { action: 'auth.login_failed', detail: { reason: 'user_disabled' } };
     // @ts-expect-error detail は省けない
     const noDetail: Entry = { action: 'user.role_changed', targetId: id };
 

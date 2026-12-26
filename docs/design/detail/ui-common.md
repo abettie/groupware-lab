@@ -61,7 +61,7 @@ export const bbs: FeatureDefinition = {
 ```
 
 - `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。
-- 通知と自分のメニューは、`app.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（T-10、T-20）。`shared` は `features` を参照できないためである。
+- 通知と自分のメニューは、`app/tenant-layout.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（通知は T-20）。`shared` は `features` を参照できないためである。
 - ログイン前の画面は `layout: 'public'`、システム管理の画面は `layout: 'system'` を `FeatureDefinition` に付ける。省くとテナントの枠に入る。枠の部品（`AppLayout`、`PublicLayout`）を機能から使わない。
 - 存在しない URL の表示と、描画中の例外の表示は `app.tsx` にあり、機能では作らない。
 
@@ -122,7 +122,7 @@ export function PostPage() {
 }
 ```
 
-- API の応答が成功でないときは、`shared/api/error.ts` の `toApiError(res)` を throw する。ほかの例外にすると、エラーの文と問い合わせ番号を表示できない。
+- API の応答が成功でないときは、`shared/api/error.ts` の `toApiError(res)` を throw する。401 `unauthenticated` なら、これを通ったときに自動でログイン画面へ移る。ほかの例外にすると、エラーの文と問い合わせ番号を表示できない。
 
 ## 4. 入力の画面
 
@@ -168,7 +168,7 @@ export function PostNewPage() {
 | 機能ごとの code の文は `errorMessages` に渡す | `packages/contract/{機能}` の対応表をそのまま渡す |
 | 項目をまたぐ検査（開始 < 終了）は、`refine` に日本語の文と `path` を付ける | 文がその欄の下に出る |
 
-`AppForm` が行うこと: 項目の下へのエラーの表示と最初の誤りへの focus、API の `fields` の対応付け、二重送信の防止、失敗の表示、変更を残して離れるときの確認（画面の移動、戻る操作、tab を閉じる操作、`Dialog` を閉じる操作）。
+`AppForm` が行うこと: 項目の下へのエラーの表示と最初の誤りへの focus、API の `fields` の対応付け、二重送信の防止、失敗の表示、変更を残して離れるときの確認（画面の移動、戻る操作、tab を閉じる操作、`Dialog` を閉じる操作）。確認が要らない form（ログインなど）は `confirmLeave={false}` を渡す。
 
 ほかの欄に応じて値を変えるときは `form.values` と `form.setValue()` を使う。コメントのように送信の後も画面に残る form では、`onSuccess` で `form.reset()` を呼んで空にする。
 
@@ -262,10 +262,8 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 
 | 内容 | タスク |
 |---|---|
-| 401 のときのログイン画面への移動と、cache と表示中の通知の消去（`createQueryClient` に足す。通知を消す関数は `shared/ui/notify.ts` に足す）。移る前に、未保存の確認が出ないようにする。ログイン後の戻り先は、同じ origin の path だけに限る | T-10 |
-| `AppLayout` のテナント名（今は仮の文字）と `userMenu` | T-10 |
 | CSP の `connect-src` に S3 を足す | T-15 |
-| 権限によるメニューの表示（`MenuItem` に権限名を足し、`app.tsx` で絞る） | T-12 |
+| 権限によるメニューの表示（`MenuItem` に権限名を足し、`app/tenant-layout.tsx` で絞る） | T-12 |
 | 添付の部品 | T-15 |
 | 対象者を選ぶ部品 | T-18、T-19 |
 | `AppLayout` の `notifications` | T-20 |

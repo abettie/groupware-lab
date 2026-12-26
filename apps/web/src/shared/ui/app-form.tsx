@@ -24,6 +24,8 @@ export interface AppFormProps<Input, Output, Result> {
   successMessage?: string;
   submitLabel: string;
   onCancel?: () => void;
+  /** false なら、入力が残っていても離れるときの確認を出さない */
+  confirmLeave?: boolean;
   errorMessages?: Readonly<Record<string, string>>;
   children: ReactNode;
 }
@@ -65,6 +67,7 @@ export function AppForm<Input, Output, Result>({
   successMessage,
   submitLabel,
   onCancel,
+  confirmLeave = true,
   errorMessages,
   children,
 }: AppFormProps<Input, Output, Result>) {
@@ -91,7 +94,7 @@ export function AppForm<Input, Output, Result>({
   }, []);
 
   const scope = useUnsavedEntry({
-    isDirty: form.internal.isDirty,
+    isDirty: () => confirmLeave && form.internal.isDirty(),
     isSubmitting: () => sending.current,
   });
 

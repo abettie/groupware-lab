@@ -89,6 +89,8 @@ describe('context の値の差し替え', () => {
       },
       clock: systemClock,
       log,
+      appOrigin: 'http://app.example',
+      trustedProxyHops: 0,
     });
     expect((await app.request('/api/probe')).status).toBe(500);
     expect(handler).not.toHaveBeenCalled();
