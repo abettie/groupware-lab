@@ -225,7 +225,7 @@ flowchart LR
 | Floci | 未導入。最新 release は 2.7.0（2026-12-15）。Docker image `floci/floci` を使うため、PC へのインストールは不要 |
 | 入っていないもの | pnpm、psql、tflint、trivy、gitleaks、actionlint、ブラウザー（Playwright 用）、LibreOffice、openpyxl |
 | GitHub | `abettie/groupware-lab` は **public**。GitHub App（bot）の token で認証済み。Issue は有効、workflow は 0 件、ruleset は 0 件 |
-| GitHub の merge 設定 | squash、merge commit、rebase のすべてが許可され、merge 後の branch の自動削除は無効 |
+| GitHub の merge 設定 | squash だけを許可し、merge 後に branch を自動削除する（2026-12-26 にユーザーが変更し、反映を確認） |
 
 前提から決まる注意点:
 
@@ -233,7 +233,7 @@ flowchart LR
 - リポジトリは public なので、AWS アカウント ID、実在のドメイン、メールアドレス、秘密情報を commit、Issue、PR に書かない。
 - この PC には別の目的の AWS profile が設定されている。local の terraform と AWS CLI は、必ず Floci の endpoint とダミーの認証情報を明示して実行する（T-06 で仕組みにする）。
 - メモリーが 8 GB なので、Floci を使うタスクの同時実行は 2 つまでを目安とする。port とコンテナ名が重ならないようにする方法は T-06 で用意し、それまでは並行して Floci を起動しない。
-- GitHub App が `.github/workflows/` を push できるか（Workflows 権限）は、読み取りだけでは確認できなかった。
+- GitHub App の権限（U-1）は、2026-12-26 にユーザーが変更済み。Workflows の書き込みは読み取りでは確認できないため、T-05 で最初に push して確かめる。
 
 ## 4. タスク一覧表
 
@@ -911,8 +911,8 @@ T-01 と T-02 の着手を妨げる事項はない。
 
 | No. | 作業 | 必要な時期 |
 |---|---|---|
-| U-1 | GitHub App に Workflows（read and write）の権限があるかを確認し、なければ追加する。CI の結果を読むため Actions と Checks の read も必要 | T-05 の前 |
-| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化。司令塔が `master` に直接 commit するため、App を対象外にする | CI の必須化は T-05 の後、ほかは早めに |
+| U-1 | GitHub App に Workflows（read and write）の権限があるかを確認し、なければ追加する。CI の結果を読むため Actions と Checks の read も必要。**2026-12-26 にユーザーが対応済み** | T-05 の前 |
+| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない） | CI の必須化は T-05 の後 |
 | U-3 | 6.1 の確認事項への回答 | 各期限 |
 | U-4 | dev 用と prod 用の AWS アカウントの用意、MFA などの保護、操作用の認証情報の設定 | T-52 の前（prod は T-53 の前） |
 | U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合） | T-52 の前 |
