@@ -63,6 +63,14 @@ jq -r '.updated_at, (.rate_limits // {} | to_entries[]? | "\(.key) \(.value.used
 - マージコミットは作らない。`master` への追従は rebase、PR のマージは squash merge（`gh pr merge --squash --delete-branch`）で行い、1 Issue を 1 コミットにする。
 - `docs/tasks.md`、`docs/work-log.md`、`docs/prompts.md` は Issue と PR を作らず、司令塔が `master` に直接コミットする。
 
+## レビュー
+
+レビューはセキュリティ面を重点的に行う。
+
+- すべての PR で、タスク担当が `security-reviewer` を起動してレビューする。他の観点のレビューは、変更内容に応じて追加する。
+- 一般的な脆弱性に加えて、tenant 間のデータ分離、サーバー側での認可、秘密情報の混入を必ず確認する（`docs/requirements.md` の TNT、NFR-1〜4）。
+- セキュリティの指摘は、解消を確認してからマージする。対応しない場合は、理由をレビュー結果に残す。重大な指摘を残したままマージせず、判断に迷う場合は司令塔を通じてユーザーに確認する。
+
 ## ドキュメント
 
 | 文書 | 保存先 | 形式 |
