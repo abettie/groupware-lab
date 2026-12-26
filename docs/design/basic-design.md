@@ -302,7 +302,7 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 | テナント用（テナントごと） | API、worker | そのテナントの DB の行の読み書き。監査ログは追加と参照だけ |
 
 - DB 名と user 名には、テナントの実名を使わず、内部で作る ID を使う。外部の入力から組み立てない。
-- table の権限は migration の SQL に書かず、migration の後に ops がテナント用の user に直接与える。規則（通常の table は読み書き、監査ログや打刻の履歴など一覧にした table は追加と参照だけ）はコードの 1 か所に置く。全テナント共通の role は使わない。`CONNECT` の取り消しが漏れたときに、他のテナントの table まで読めてしまうためである。
+- table の権限は migration の SQL に書かず、migration の後に ops がテナント用の user に直接与える。規則（通常の table は読み書き、監査ログや打刻の履歴など一覧にした table は追加と参照だけ）はコードの 1 か所に置く。すべての table に区分の指定を必須とし、指定がなければ ops と CI を失敗させる。付け直すときは、先に `REVOKE ALL` してから付与する。全テナント共通の role は使わない。`CONNECT` の取り消しが漏れたときに、他のテナントの table まで読めてしまうためである。
 - ops は、作成、migration、個別の復元の最後に、権限を付け直し、他の user がその DB に接続できないことを検査する。検査に通らないテナントは「利用中」にしない。DB を作り直すと、接続の既定の許可が戻るためである。
 - master 以外の password は SSM に置き、path を ops 用とアプリ用に分ける。API と worker の role からは ops 用を読めなくする。
 - テナント用の password は ops が乱数で作り、SSM Parameter Store の SecureString に保存する。terraform では扱わず、state に残さない。IAM 認証は、DB に 300〜1000 MiB の追加のメモリーが必要なため［18］、小さいインスタンスでは採用しない。
