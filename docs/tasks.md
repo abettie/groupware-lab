@@ -255,12 +255,12 @@ flowchart LR
 | T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 完了 | #12 | #16 |
 | T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 完了 | #17 | #21 |
 | T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 完了 | #19 | #20 |
-| T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 進行中 | - | - |
-| T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 未着手 | - | - |
+| T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 完了 | #25 | #26 |
+| T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 進行中 | - | - |
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
 | T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 未着手 | - | - |
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
-| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 未着手 | - | - |
+| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 進行中 | - | - |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 未着手 | - | - |
 | T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 未着手 | - | - |
 | T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
@@ -289,7 +289,7 @@ flowchart LR
 | T-40 | 勤怠の集計と CSV 出力 | ATT-3, ATT-4, ATT-6 | T-18, T-39 | ATT 以外 | 未着手 | - | - |
 | T-41 | ポータル | PTL-1, PTL-2 | T-24, T-30, T-32, T-38 | ATT、FIL、ADR、RSV、ADJ、P4 | 未着手 | - | - |
 | T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 完了 | #22 | #23 |
-| T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 進行中 | - | - |
+| T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 進行中 | #24 | #27 |
 | T-44 | AWS 3: アプリの実行環境と公開経路 | INF-2, INF-4, NFR-1, NFR-5 | T-07, T-43 | P3 | 未着手 | - | - |
 | T-45 | AWS 4: 監視、通知、予算アラート | NFR-10, NFR-11 | T-44 | T-46, T-47, P3 | 未着手 | - | - |
 | T-46 | AWS 5: バックアップ、復元、長期保存 | NFR-6, NFR-7, NFR-8, NFR-9, NFR-13, NFR-14 | T-44 | T-45, T-47, P3 | 未着手 | - | - |
@@ -463,6 +463,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
   - 画面側の引き継ぎ（`docs/design/detail/ui-common.md` 9 章）: 401 での移動と cache・通知の消去、戻り先の検査、テナント名の表示、`userMenu`。
   - 本文の大きさと接続数の上限を決める（本文を読む最初の API のため。[container.md](design/detail/container.md) 8 章）。
   - T-08 からの引き継ぎ: 認証の実装（それまで公開 API 以外は 401）、分離テストの user を DB に作る、cookie、応答 header、共通 DB を使う route。機能の中で権限を調べる関数は、最初に `assertContext` を呼ぶ。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 接続元の取り方（`readIpAddress`。決まるまで IP は `null`）、共通 DB の `systemAdmin` の差し替えの検出、残りの認証の操作の追加。認証の処理の中では監査ログを記録しない。
 - やらないこと: MFA、SSO、パスワードの再設定（T-13）、ロール（T-12）。
 - 成果物: 認証機能、`docs/design/detail/auth.md`（シーケンス図、状態遷移図）。
 - 完了条件: 未認証では、ログインなど明示した経路以外を利用できない。無効なユーザーと停止中のテナントはログインできない。
@@ -474,6 +475,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
 - 目的: 機能と操作の可否を、サーバー側の 1 か所の規則で判断する。
 - やること: 一般ユーザー、テナント管理者、システム管理者のロール、お知らせ掲載などの権限、権限の付与、共通の認可部品、画面の出し分け、権限変更の監査ログ。
   - メニューを権限で絞り込む（`docs/design/detail/ui-common.md` 9 章）。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 仮で置いたロール名（`contract/src/audit/user.ts`）を、ロールの定義と 1 か所にする。
 - やらないこと: フォルダ単位の権限（T-34）、予定の公開範囲（T-22）。
 - 成果物: 認可の部品、`docs/design/detail/authorization.md`（権限表）。
 - 完了条件: 権限の指定がない API は拒否され、ロールごとの可否をテストで網羅している。
@@ -497,6 +499,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
   - 直接の `fetch` を lint で制限する。
   - worker の ECS service を追加する。
   - T-08 からの引き継ぎ: pg-boss を `tx` に載せる口を作り、worker の job も分離テストの対象にする。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: job ごとに `createPublicContext` から context を作る。
 - やらないこと: 通知の種類と設定（T-20、T-21）。
 - 成果物: 基盤のコード、`docs/design/detail/async-mail.md`。
 - 完了条件: worker がテナントを確認して正しい DB に接続する。失敗後の再試行で二重に処理しない。
@@ -524,6 +527,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
   - システム管理者の作成と再設定、テナント管理者への招待の再送は ops で行う。
   - 画面は `layout: 'system'` を使う（`docs/design/detail/ui-common.md` 9 章）。
   - T-08 からの引き継ぎ: 利用開始前のテナントに、最初の管理者を登録する経路を作る。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: ops の操作の監査ログの経路を決める（今は未記録）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -534,6 +538,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
 
 - 目的: テナント管理者が自テナントのユーザーを管理できるようにする。
 - やること: 登録、変更、無効化、再有効化、一覧と検索、ロールの割り当て画面、招待メールによる初回パスワード設定、本人による連絡先の変更、テナント管理者が自テナントの監査ログを閲覧する API と画面。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 項目の表示名の対応表と、絞り込みの index。
 - やらないこと: ユーザーの物理削除、CSV での一括登録（要件にない）。
 - 成果物: 管理画面と API、`docs/design/detail/user-admin.md`。
 - 完了条件: 無効化したユーザーの session がすぐに使えなくなり、過去の投稿や勤怠は残る。
@@ -770,6 +775,7 @@ table を追加する PR は、migration の `_journal.json` が必ず競合す�
 - 目的: 日と月の勤務時間を把握し、外部で利用できるようにする。
 - やること: 日次と月次の集計、月次の CSV 出力。閲覧と出力ができるのは、本人、組織の上長、テナント管理者（C-6）。上長の範囲は D-12 の結論に従う。
   - CSV の応答を `defineRoute` と分離テストで扱えるようにする。
+  - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: CSV を stream で返す場合は、途中の error を自分で捕まえる。
 - やらないこと: 給与計算、割増の計算。
 - 成果物: 画面と API、`docs/design/detail/attendance.md` の更新。
 - 完了条件: 日付や月をまたぐ勤務、休憩、打刻忘れの集計をテストしている。CSV が Excel で文字化けしない。
