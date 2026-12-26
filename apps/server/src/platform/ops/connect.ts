@@ -6,7 +6,7 @@ import type { OpsEnvironment } from './environment.ts';
 
 /** 同時に実行された ops を待つ時間と、ほかの lock を待つ時間 */
 const ADVISORY_WAIT = '60s';
-const LOCK_TIMEOUT = '10s';
+const LOCK_TIMEOUT = '3s';
 
 export async function withClient<T>(
   server: DbServer,

@@ -11,6 +11,8 @@ export interface AppPoolOptions {
   max: number;
   /** 新しい接続を使う前の確認。失敗した接続は捨てられる */
   verify?: (client: pg.ClientBase) => Promise<void>;
+  /** テストが短い時間を渡す */
+  limits?: Partial<typeof APP_LIMITS>;
 }
 
 export interface AppPool {
@@ -22,12 +24,13 @@ const INVALID_PASSWORD = '28P01';
 
 /** アプリ用の user の pool */
 export function createAppPool(options: AppPoolOptions): AppPool {
-  const { server, user, database, max, verify } = options;
+  const { server, user, database, max, verify, limits } = options;
   let cached: string | undefined;
   const password = async () => (cached ??= await options.password());
   const config = {
     ...clientConfig(server, { user, database, password }),
     ...APP_LIMITS,
+    ...limits,
     max,
     idleTimeoutMillis: 30_000,
     maxLifetimeSeconds: 600,

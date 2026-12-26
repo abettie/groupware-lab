@@ -26,10 +26,13 @@ async function appLogin(tenant: TestTenant, database = tenant.database) {
 }
 
 describe('CONNECT の権限', () => {
-  it('テナントの user は、ほかのどの DB にも接続できない', async () => {
+  it('テナントの user は、固定の DB にも、ほかのテナントと共通の DB にも接続できない', async () => {
+    // 並行する別の実行の DB は、途中で消えるので対象にしない
     const others = await a.ops.query<{ name: string }>(
-      'SELECT datname AS name FROM pg_database WHERE datallowconn AND datname <> $1',
-      [a.database],
+      `SELECT datname AS name FROM pg_database
+       WHERE datallowconn AND datname <> $1
+         AND (datname IN ('postgres', 'template1') OR pg_get_userbyid(datdba) = $2)`,
+      [a.database, cluster.env.names.opsUser],
     );
     const names = others.rows.map((row) => row.name);
     expect(names).toEqual(

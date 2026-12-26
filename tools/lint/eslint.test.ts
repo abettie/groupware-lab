@@ -217,6 +217,46 @@ violations.push(
   ],
 );
 
+for (const code of [
+  'export const a = (tx: { execute(q: string): void }, id: string) => tx.execute(`SELECT ${id}`);',
+  'export const a = (tx: { execute(q: string): void }) => tx.execute("COMMIT");',
+  'export const a = (tx: { execute(q: string): void }, id: string) => tx.execute("x" + id);',
+  "import { SQL } from 'drizzle-orm'; export const a = new SQL([]);",
+  "import { StringChunk as C } from 'drizzle-orm'; export const a = (s: string) => new C(s);",
+  "import * as d from 'drizzle-orm'; export const a = new d.StringChunk('x');",
+  `${importSql}export const a = (s: string) => sql.identifier(s);`,
+  `${importSql}export const a = sql\`select set_config(\${1}, \${2}, false)\`;`,
+  `${importSql}export const a = sql\`select set_config('a', lower('B'), \${true})\`;`,
+  `${importSql}export const a = sql\`select pg_advisory_lock(1)\`;`,
+  `${importSql}export const a = sql\`select pg_try_advisory_lock(1)\`;`,
+  `${importSql}export const a = sql\`select pg_advisory_lock_shared(1)\`;`,
+]) {
+  violations.push(['local/no-unsafe-sql', server, code]);
+}
+
+for (const code of [
+  'let cache: unknown; export const a = () => cache;',
+  'export var cache = 1;',
+  'export const cache = new Map();',
+  'export const cache = new Set<string>();',
+  'export const cache = new WeakMap<object, string>();',
+  'export const cache: string[] = [];',
+  'export const cache = {};',
+  'export const cache = [] as string[];',
+  'export const state = { byId: new Map() };',
+]) {
+  violations.push(['local/no-module-state', server, code]);
+}
+
+for (const code of [
+  'type C = TenantContext; declare const x: unknown; export const a = x as C;',
+  'declare const x: unknown; export const a = x as D; type D = C[]; type C = UserContext;',
+  'interface C extends UserContext {} declare const x: unknown; export const a = x as C;',
+  'declare const x: unknown; export const a = x as AuthenticatedUser;',
+]) {
+  violations.push(['local/no-forged-context', server, code]);
+}
+
 const page = 'apps/web/src/app/home.tsx';
 for (const filePath of [web, page, 'apps/web/src/app.tsx', 'apps/web/src/main.tsx']) {
   for (const code of [
@@ -310,6 +350,32 @@ const allowed: [name: string, filePath: string, code: string][] = [
     'platform/http の use',
     http,
     'export const a = (app: { use(p: string): void }) => app.use("/api/*");',
+  ],
+  [
+    'transaction の中だけの設定と lock',
+    server,
+    `${importSql}export const a = sql\`select set_config('a', lower('B'), true), pg_advisory_xact_lock(1), pg_try_advisory_xact_lock(2)\`;`,
+  ],
+  [
+    'sql の execute と、書いたとおりの identifier',
+    server,
+    `${importSql}export const a = (tx: { execute(q: unknown): void }) => tx.execute(sql\`select \${sql.identifier('a')}\`);`,
+  ],
+  [
+    '変更しない定数',
+    server,
+    "export const a = new Set(['x']); export const b: ReadonlyMap<string, number> = new Map(); export const c = [] as const; export const d: readonly string[] = []; export const e = { x: ['y'] };",
+  ],
+  [
+    '関数の中の状態',
+    server,
+    'export const a = () => { let n = 0; const m = new Map(); n += 1; return [n, m]; };',
+  ],
+  ['platform の module の状態', dbFile, 'export const a = new WeakMap();'],
+  [
+    '保護しない型の別名',
+    server,
+    'type C = { id: string }; declare const x: unknown; export const a = x as C;',
   ],
   ['script の環境変数と console', script, 'console.log(process.env);'],
 ];

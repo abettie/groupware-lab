@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { loadOpsConfigFromProcess } from '../platform/config/index.ts';
+import { loadOpsConfigFromProcess, type OpsConfig } from '../platform/config/index.ts';
 import {
   bootstrap,
   createOpsEnvironment,
@@ -25,11 +25,12 @@ function report(failed: Failure[]) {
   if (failed.length > 0) process.exitCode = 1;
 }
 
-const config = loadOpsConfigFromProcess();
-const commands = new Map<string, (env: OpsEnvironment) => Promise<void>>([
+type Command = (env: OpsEnvironment, config: OpsConfig) => Promise<void>;
+
+const commands = new Map<string, Command>([
   [
     'bootstrap',
-    async (env) => {
+    async (env, config) => {
       if (!config.master) throw new Error('bootstrap には PGUSER と PGPASSWORD が必要です');
       await bootstrap(env, config.master);
       console.log('bootstrap が完了しました');
@@ -56,7 +57,7 @@ const commands = new Map<string, (env: OpsEnvironment) => Promise<void>>([
   ],
   [
     'seed',
-    async (env) => {
+    async (env, config) => {
       if (config.aws.target !== 'local') throw new Error('seed は local だけで使えます');
       for (const tenant of SEED_TENANTS) {
         const tenantId = await registerTenant(env, tenant);
@@ -73,12 +74,15 @@ if (!command) {
   process.exitCode = 1;
 } else {
   try {
+    // command の指定がなければ、設定は読まない(image の検査は設定なしで起動する)
+    const config = loadOpsConfigFromProcess();
     await command(
       await createOpsEnvironment({
         server: config.db,
         secrets: createSsmSecretStore(config.aws),
         appDirectory: fileURLToPath(new URL('../..', import.meta.url)),
       }),
+      config,
     );
   } catch (error) {
     console.error(`失敗: ${describeError(error)}`);

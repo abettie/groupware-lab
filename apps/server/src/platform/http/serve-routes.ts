@@ -3,15 +3,15 @@ import { toFieldErrorCode } from '@groupware-lab/contract/common/field-error';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { Clock } from '../clock/index.ts';
-import type { SystemContext, UserContext } from '../tenant/index.ts';
+import type { PublicContext, SystemContext, UserContext } from '../tenant/index.ts';
 import { isDefinedRoute, type AnyRoute, type RouteContext } from './define-route.ts';
 import { AppError, InvalidInputError, toAppError, type FieldError } from './error.ts';
 import { schemaFields } from './schema-fields.ts';
 
 interface Credentials {
   readonly headers: Headers;
-  /** context の now にする */
-  readonly now: Date;
+  /** この request の context の元。now などは、これを引き継ぐ */
+  readonly context: PublicContext;
 }
 
 /** 認証できなければ undefined を返す */
@@ -35,6 +35,7 @@ export interface ServeOptions {
 }
 
 const maxBodyBytes = 1024 * 1024;
+const maxFieldErrors = 100;
 
 async function authorize(
   route: AnyRoute,
@@ -42,14 +43,14 @@ async function authorize(
   { authenticator, clock }: ServeOptions,
 ): Promise<RouteContext> {
   const { access } = route;
-  const now = clock();
-  if (access === 'public') return Object.freeze({ now });
+  const context: PublicContext = Object.freeze({ now: clock() });
+  if (access === 'public') return context;
   if (access === 'system_admin') {
-    const system = await authenticator.authenticateSystem({ headers, now });
+    const system = await authenticator.authenticateSystem({ headers, context });
     if (!system) throw new AppError('unauthenticated');
     return system;
   }
-  const ctx = await authenticator.authenticateUser({ headers, now });
+  const ctx = await authenticator.authenticateUser({ headers, context });
   if (!ctx) throw new AppError('unauthenticated');
   if (access !== 'signed_in' && !ctx.user.permissions.has(access.permission)) {
     throw new AppError('forbidden');
@@ -119,7 +120,7 @@ async function readInput(route: AnyRoute, c: Context): Promise<Record<string, un
   if (params) await parse('params', params, c.req.param());
   if (query) await parse('query', query, readQuery(c.req.url, arrayKeys(query)));
   if (json) await parse('json', json, await readJson(c.req.raw));
-  if (fields.length > 0) throw new InvalidInputError(fields);
+  if (fields.length > 0) throw new InvalidInputError(fields.slice(0, maxFieldErrors));
   return input;
 }
 

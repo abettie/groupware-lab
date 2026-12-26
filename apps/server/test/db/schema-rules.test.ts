@@ -29,7 +29,8 @@ const RULES = {
   'enum を使わない': `SELECT typname AS name FROM pg_type
     WHERE typtype = 'e' AND typnamespace = 'public'::regnamespace`,
   '外部キーは ON DELETE を指定しない': `SELECT conname AS name FROM pg_constraint
-    WHERE contype = 'f' AND (confdeltype <> 'a' OR confupdtype <> 'a')`,
+    WHERE contype = 'f' AND connamespace = 'public'::regnamespace
+      AND (confdeltype <> 'a' OR confupdtype <> 'a')`,
   '制約の名前は {table}_{内容}_{種類}': `SELECT con.conname AS name
     FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid
     WHERE con.connamespace = 'public'::regnamespace AND con.contype IN ('p', 'u', 'f', 'c', 'x')

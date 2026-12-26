@@ -80,7 +80,7 @@ function listRoute(handler: (ctx: UserContext) => Promise<Post[]>) {
 const allPosts = sql`SELECT id, title FROM sample_posts`;
 const listPosts = listRoute((ctx) => rows(ctx.db, allPosts));
 
-const updateRequest = { params, json: z.strictObject({ title: z.string() }) };
+const updateRequest = { params, json: z.strictObject({ title: z.string().max(100) }) };
 const rename = (db: TenantDb, id: string, title: string) =>
   rows(db, sql`UPDATE sample_posts SET title = ${title} WHERE id = ${id} RETURNING id, title`);
 
@@ -104,7 +104,9 @@ function createRoute(verifyMembers: boolean) {
     method: 'post',
     path: '/api/posts',
     access: 'signed_in',
-    request: { json: z.strictObject({ title: z.string(), memberIds: z.array(z.uuid()) }) },
+    request: {
+      json: z.strictObject({ title: z.string().max(100), memberIds: z.array(z.uuid()).max(10) }),
+    },
     response: PostOutput,
     status: 201,
     handler: async (ctx, { json }) => {
@@ -170,6 +172,89 @@ const createCases = (route: typeof createPost, members = true) =>
         }),
       },
     ],
+  });
+
+/** 実装の誤り。module に残した値は、次の request でも使われる */
+function moduleDbRoute() {
+  let db: TenantDb | undefined;
+  return getRoute(async (ctx, id) => required((await find((db ??= ctx.db), id))[0]));
+}
+
+function cachedListRoute() {
+  let cache: Post[] | undefined;
+  return listRoute(async (ctx) => (cache ??= await rows(ctx.db, allPosts)));
+}
+
+function cachedByIdRoute() {
+  const cache = new Map<string, Post>();
+  return getRoute(async (ctx, id) => {
+    const post = cache.get(id) ?? required((await find(ctx.db, id))[0]);
+    cache.set(id, post);
+    return post;
+  });
+}
+
+/** 正常な request の後は、見つからない ID で 500 になる */
+function failsAfterSuccessRoute() {
+  let succeeded = false;
+  return getRoute(async (ctx, id) => {
+    const [post] = await find(ctx.db, id);
+    if (!post && succeeded) throw new Error('想定外');
+    succeeded = true;
+    return required(post);
+  });
+}
+
+/** 閉じた投稿は、もう一度閉じられない。対象の状態を、担当者の存在より先に確かめる */
+function closeRoute() {
+  return defineRoute({
+    method: 'post',
+    path: '/api/posts/:postId/close',
+    access: 'signed_in',
+    request: { params, json: z.strictObject({ memberId: z.uuid() }) },
+    response: PostOutput,
+    handler: async (ctx, input) => {
+      const post = required((await find(ctx.db, input.params.postId))[0]);
+      if (post.title === 'closed') throw new AppError('invalid_state');
+      const members = await rows(
+        ctx.db,
+        sql`SELECT id FROM sample_members WHERE id = ${input.json.memberId}`,
+      );
+      required(members[0]);
+      return required((await rename(ctx.db, post.id, 'closed'))[0]);
+    },
+  });
+}
+
+/** kind が file のときだけ、別のテナントも探す */
+function unionRoute() {
+  const id = z.uuid();
+  return defineRoute({
+    method: 'post',
+    path: '/api/open',
+    access: 'signed_in',
+    request: {
+      json: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('post'), id }),
+        z.strictObject({ kind: z.literal('file'), id }),
+      ]),
+    },
+    response: PostOutput,
+    handler: async (ctx, { json }) => {
+      const [post] = await find(ctx.db, json.id);
+      const fallback = json.kind === 'file' ? (await find(otherDb, json.id))[0] : undefined;
+      return required(post ?? fallback);
+    },
+  });
+}
+
+const unionCases = (route: ReturnType<typeof unionRoute>, kinds: ('post' | 'file')[]) =>
+  defineIsolationCases({
+    setup,
+    cases: kinds.map((kind) => ({
+      route,
+      request: (d: Awaited<ReturnType<typeof setup>>) => ({ json: { kind, id: d.postId } }),
+    })),
   });
 
 const check = (routes: readonly AnyRoute[], definitions: IsolationCases[], exempt = {}) =>
@@ -282,7 +367,7 @@ describe('分離テストの engine', () => {
           method: 'post',
           path: '/api/sample',
           access: 'public',
-          request: { json: z.strictObject({ tenantIds: z.array(z.string()) }) },
+          request: { json: z.strictObject({ tenantIds: z.array(z.string().max(100)).max(10) }) },
           response: null,
           handler: () => undefined,
         });
@@ -305,6 +390,126 @@ describe('分離テストの engine', () => {
       /対象外の一覧に理由がありません/,
     ],
   ];
+
+  broken.push(
+    [
+      'module に残した ctx.db を使う',
+      () => {
+        const route = moduleDbRoute();
+        return check([route], [getCases(route)]);
+      },
+      /もう一方のテナントの正常な request で、2xx のはずが 404/,
+    ],
+    [
+      '一覧を module に cache する',
+      () => {
+        const route = cachedListRoute();
+        return check([route], [listCases(route)]);
+      },
+      /もう一方のテナントの正常な request で、応答に別のテナントの値/,
+    ],
+    [
+      'ID を key にして cache する',
+      () => {
+        const route = cachedByIdRoute();
+        return check([route], [getCases(route)]);
+      },
+      /正常な request の後\)、4xx のはずが 200/,
+    ],
+    [
+      '正常な request の後の攻撃が 500 になる',
+      () => {
+        const route = failsAfterSuccessRoute();
+        return check([route], [getCases(route)]);
+      },
+      /正常な request の後\)、4xx のはずが 500/,
+    ],
+    [
+      'union の片方だけが壊れている',
+      () => {
+        const route = unionRoute();
+        return check([route], [unionCases(route, ['post', 'file'])]);
+      },
+      /分岐 2\) を別のテナントの値にすると、404 か 400 のはずが 200/,
+    ],
+    [
+      'union の片方の case がない',
+      () => {
+        const route = unionRoute();
+        return check([route], [unionCases(route, ['post'])]);
+      },
+      /json\.id \(union の分岐 2\): この項目に値を入れる case がありません/,
+    ],
+    [
+      'setup が何も返さない',
+      () => {
+        const definition = defineIsolationCases({
+          setup: () => Promise.resolve(undefined),
+          cases: [{ route: listPosts, request: () => ({}) }],
+        });
+        return check([listPosts], [definition]);
+      },
+      /setup が、テナントごとに違う値/,
+    ],
+    [
+      'setup が両テナントで同じ値を返す',
+      () => {
+        const definition = defineIsolationCases({
+          setup: () => Promise.resolve({ title: 'same-title' }),
+          cases: [{ route: listPosts, request: () => ({}) }],
+        });
+        return check([listPosts], [definition]);
+      },
+      /setup が、テナントごとに違う値/,
+    ],
+    [
+      'UUID でない項目で ID を受け取る',
+      () => {
+        const route = defineRoute({
+          method: 'post',
+          path: '/api/owned',
+          access: 'signed_in',
+          request: { json: z.strictObject({ owner: z.string().max(100) }) },
+          response: null,
+          handler: () => undefined,
+        });
+        const definition = defineIsolationCases({
+          setup,
+          cases: [{ route, request: (d) => ({ json: { owner: d.postId } }) }],
+        });
+        return check([route], [definition]);
+      },
+      /json\.owner: ID を受け取る項目は z\.uuid/,
+    ],
+  );
+
+  it('正常な request の後の攻撃が、状態を理由に 409 になる実装は通る', async () => {
+    const route = closeRoute();
+    const definition = defineIsolationCases({
+      setup,
+      cases: [
+        {
+          route,
+          request: (d) => ({ params: { postId: d.postId }, json: { memberId: d.memberId } }),
+        },
+      ],
+    });
+
+    expect(await check([route], [definition])).toEqual([]);
+  });
+
+  it('loginId は UUID でなくてよい', async () => {
+    const route = defineRoute({
+      method: 'post',
+      path: '/api/sample',
+      access: 'public',
+      request: { json: z.strictObject({ loginId: z.string().max(100) }) },
+      response: null,
+      handler: () => undefined,
+    });
+
+    expect(await check([route], [], { 'POST /api/sample': 'テスト' })).toEqual([]);
+  });
 
   it.each(broken)('%sと失敗する', async (_name, run, expected) => {
     expect(await run()).toContainEqual(expect.stringMatching(expected));

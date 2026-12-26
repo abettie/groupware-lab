@@ -1,4 +1,7 @@
+import type { SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { PgRaw } from 'drizzle-orm/pg-core/query-builders/raw';
+import type { QueryResult } from 'pg';
 
 declare const scopeBrand: unique symbol;
 
@@ -11,11 +14,17 @@ type Queries = Pick<
   | 'insert'
   | 'update'
   | 'delete'
-  | 'execute'
   | '$with'
   | 'with'
   | '$count'
 >;
+
+/** 文字列は受け取らない。値を埋め込んだ SQL をそのまま実行できないようにする */
+interface Execute {
+  execute<TRow extends Record<string, unknown> = Record<string, unknown>>(
+    query: SQL,
+  ): PgRaw<QueryResult<TRow>>;
+}
 
 interface Scoped<Kind extends string> {
   readonly [scopeBrand]: Kind;
@@ -26,8 +35,9 @@ interface Transactional<Tx> {
   transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
 }
 
-export interface TenantTx extends Queries, Scoped<'tenant-tx'> {}
-export interface TenantDb extends Queries, Transactional<TenantTx>, Scoped<'tenant-db'> {}
+export interface TenantTx extends Queries, Execute, Scoped<'tenant-tx'> {}
+export interface TenantDb extends Queries, Execute, Transactional<TenantTx>, Scoped<'tenant-db'> {}
 
-export interface ControlTx extends Queries, Scoped<'control-tx'> {}
-export interface ControlDb extends Queries, Transactional<ControlTx>, Scoped<'control-db'> {}
+export interface ControlTx extends Queries, Execute, Scoped<'control-tx'> {}
+export interface ControlDb
+  extends Queries, Execute, Transactional<ControlTx>, Scoped<'control-db'> {}

@@ -7,8 +7,8 @@ import type { z } from 'zod';
 import { systemClock } from '../../src/platform/clock/index.ts';
 import type { AnyRoute } from '../../src/platform/http/define-route.ts';
 import { createApp, type App, type Authenticator } from '../../src/platform/http/index.ts';
-import { schemaFields } from '../../src/platform/http/schema-fields.ts';
-import { withUser, type UserContext } from '../../src/platform/tenant/index.ts';
+import { schemaFields, type SchemaField } from '../../src/platform/http/schema-fields.ts';
+import { withUser, type PublicContext, type UserContext } from '../../src/platform/tenant/index.ts';
 import type { TestCluster, TestTenant } from './cluster.ts';
 
 type RequestPart = 'params' | 'query' | 'json';
@@ -42,20 +42,38 @@ export function defineIsolationCases<Data, const Routes extends readonly AnyRout
 
 const routeName = (route: AnyRoute) => `${route.method.toUpperCase()} ${route.path}`;
 
-function fieldsOf(route: AnyRoute) {
+type RouteField = SchemaField & { readonly part: RequestPart };
+
+function fieldsOf(route: AnyRoute): RouteField[] {
   return requestParts.flatMap((part) => {
     const schema = route.request[part];
     return schema ? schemaFields(schema).map((field) => ({ ...field, part })) : [];
   });
 }
 
-const fieldName = (part: RequestPart, path: readonly string[]) =>
-  [part, ...path].join('.').replaceAll('.[]', '[]');
+const fieldName = (part: RequestPart, path: readonly (string | number)[]) =>
+  [part, ...path.map((key) => (typeof key === 'number' ? '[]' : key))]
+    .join('.')
+    .replaceAll('.[]', '[]');
 
-function uuidFields(route: AnyRoute) {
-  const fields = fieldsOf(route).filter((field) => field.kind === 'uuid');
-  return [...new Map(fields.map((f) => [fieldName(f.part, f.path), f])).entries()];
+/** 別のテナントの値に置き換えて確かめる項目。union の分岐が違えば、別の項目として数える */
+interface Target extends RouteField {
+  readonly label: string;
 }
+
+function uuidTargets(route: AnyRoute): Target[] {
+  const targets: Target[] = [];
+  for (const field of fieldsOf(route).filter((f) => f.kind === 'uuid')) {
+    const branches = field.branches.map((b) => ` (union の分岐 ${String(b.index)})`).join('');
+    const label = `${fieldName(field.part, field.path)}${branches}`;
+    // pipe の前後など、同じ項目が複数回現れる
+    if (!targets.some((t) => t.label === label)) targets.push({ ...field, label });
+  }
+  return targets;
+}
+
+// ID という名前でも、利用者が決める文字列のもの
+const textIds: ReadonlySet<string> = new Set(['loginId']);
 
 /** case の書き忘れと、UUID でない ID の項目を調べる */
 function coverageFailures(
@@ -78,11 +96,13 @@ function coverageFailures(
     }
 
     const fields = fieldsOf(route);
-    const uuids = new Set(uuidFields(route).map(([field]) => field));
+    const uuids = new Set(
+      fields.filter((f) => f.kind === 'uuid').map((f) => fieldName(f.part, f.path)),
+    );
     for (const { part, path, kind } of fields) {
       const key = path.findLast((segment) => segment !== '[]') ?? '';
       const field = fieldName(part, path);
-      if (kind === 'string' && /^ids?$|Ids?$/.test(key) && !uuids.has(field)) {
+      if (kind === 'string' && /^ids?$|Ids?$/.test(key) && !textIds.has(key) && !uuids.has(field)) {
         failures.push(`${name} ${field}: ID の項目は z.uuid() にしてください`);
       }
     }
@@ -132,20 +152,29 @@ function identifyingValues(value: unknown): string[] {
   return isObject(value) ? Object.values(value).flatMap(identifyingValues) : [];
 }
 
+/** 値の中の、文字列などの末端とその場所 */
+function leaves(value: unknown, keys: Keys = []): [Keys, unknown][] {
+  if (!isObject(value)) return [[keys, value]];
+  return Object.entries(value).flatMap(([key, child]) =>
+    leaves(child, [...keys, Array.isArray(value) ? Number(key) : key]),
+  );
+}
+
 /** public の全 table の内容の hash */
 async function snapshot(client: pg.Client): Promise<string> {
   const tables = await client.query<{ name: string }>(
     `SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
   );
-  const hashes: string[] = [];
-  for (const { name } of tables.rows) {
-    const result = await client.query<{ hash: string | null }>(
-      `SELECT md5(string_agg(t::text, ',' ORDER BY t::text)) AS hash
+  const queries = tables.rows.map(
+    ({ name }) =>
+      `SELECT ${pg.escapeLiteral(name)} AS name, md5(string_agg(t::text, ',' ORDER BY t::text)) AS hash
        FROM public.${pg.escapeIdentifier(name)} AS t`,
-    );
-    hashes.push(`${name}:${result.rows[0]?.hash ?? ''}`);
-  }
-  return hashes.join();
+  );
+  if (queries.length === 0) return '';
+  const result = await client.query<{ name: string; hash: string | null }>(
+    `${queries.join(' UNION ALL ')} ORDER BY name`,
+  );
+  return JSON.stringify(result.rows);
 }
 
 async function send(app: App, route: AnyRoute, values: RequestValues, token: string) {
@@ -186,6 +215,146 @@ export type IsolationEnvironment = Pick<TestCluster, 'connections'> & {
   readonly tenants: readonly TestTenant[];
 };
 
+interface Actor {
+  readonly tenant: TestTenant;
+  readonly ctx: UserContext;
+  readonly token: string;
+}
+
+/** 応答と DB の確認をして、失敗の説明を足す */
+interface Expectation {
+  readonly at: string;
+  readonly statuses: (status: number) => boolean;
+  readonly expected: string;
+  /** 応答に現れてはいけない値 */
+  readonly secrets: readonly string[];
+  /** 変わってはいけない DB */
+  readonly unchanged: readonly { readonly tenant: TestTenant; readonly label: string }[];
+}
+
+async function expectRequest(
+  request: () => Promise<{ status: number; body: string }>,
+  { at, statuses, expected, secrets, unchanged }: Expectation,
+): Promise<string[]> {
+  const snapshots = () => Promise.all(unchanged.map(({ tenant }) => snapshot(tenant.ops)));
+  const before = await snapshots();
+  const { status, body } = await request();
+  const after = await snapshots();
+  return [
+    ...(statuses(status) ? [] : [`${at}、${expected} のはずが ${String(status)} です`]),
+    ...(secrets.some((value) => body.includes(value))
+      ? [`${at}、応答に別のテナントの値があります`]
+      : []),
+    ...unchanged.flatMap(({ label }, i) =>
+      before[i] === after[i] ? [] : [`${at}、${label}の DB が変わりました`],
+    ),
+  ];
+}
+
+interface CaseRun {
+  readonly app: App;
+  readonly testCase: IsolationCases['cases'][number];
+  readonly definition: IsolationCases;
+  readonly a: Actor;
+  readonly b: Actor;
+  /** 値を置き換えて確かめた項目の label */
+  readonly tried: Set<string>;
+}
+
+async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Promise<string[]> {
+  const { route } = testCase;
+  const name = routeName(route);
+  const dataA = await definition.setup(a.ctx);
+  const dataB = await definition.setup(b.ctx);
+  const requestA = testCase.request(dataA);
+  const requestB = testCase.request(dataB);
+
+  const valuesA = identifyingValues(dataA);
+  const valuesB = identifyingValues(dataB);
+  const onlyB = valuesB.filter((value) => !valuesA.includes(value));
+  if (onlyB.length === 0) {
+    return [`${name}: setup が、テナントごとに違う値(ID か 8 文字以上の文字列)を返していません`];
+  }
+  const foreignTo = (other: Actor, theirs: readonly string[], own: readonly string[]) =>
+    [...theirs, other.ctx.user.id, other.tenant.id].filter((value) => !own.includes(value));
+  const secretsFromA = foreignTo(b, valuesB, valuesA);
+  const secretsFromB = foreignTo(a, valuesA, valuesB);
+
+  const failures: string[] = [];
+  const targets = uuidTargets(route);
+  const uuidNames = new Set(targets.map((t) => fieldName(t.part, t.path)));
+  const setupIds = new Set(valuesA.filter((value) => uuidPattern.test(value)));
+  for (const part of requestParts) {
+    for (const [keys, value] of leaves(requestA[part])) {
+      const field = fieldName(part, keys);
+      if (typeof value === 'string' && setupIds.has(value.toLowerCase()) && !uuidNames.has(field)) {
+        failures.push(`${name} ${field}: ID を受け取る項目は z.uuid() にしてください`);
+      }
+    }
+  }
+
+  const attacks: { label: string; values: RequestValues }[] = [];
+  for (const { part, path, branches, label } of targets) {
+    for (const keys of locations(requestA[part], path)) {
+      const mine = valueAt(requestA[part], keys);
+      if (typeof mine !== 'string' || !uuidPattern.test(mine)) continue;
+      // union は、値がその選択肢に合うときだけ、その分岐を確かめたことになる
+      const matches = await Promise.all(
+        branches.map(async (branch) => {
+          const value = valueAt(requestA[part], keys.slice(0, branch.path.length));
+          return (await (branch.option as z.ZodType).safeParseAsync(value)).success;
+        }),
+      );
+      if (matches.includes(false)) continue;
+      const theirs = valueAt(requestB[part], keys);
+      if (typeof theirs !== 'string' || theirs === mine) {
+        failures.push(`${name} ${label}: setup で作った、テナントごとに違う値を使ってください`);
+        continue;
+      }
+      tried.add(label);
+      const values = { ...requestA, [part]: replaceAt(requestA[part], keys, theirs) };
+      attacks.push({ label, values });
+    }
+  }
+
+  const attack = async (when: string, expected: string, statuses: (status: number) => boolean) => {
+    for (const { label, values } of attacks) {
+      failures.push(
+        ...(await expectRequest(() => send(app, route, values, a.token), {
+          at: `${name} ${label} を別のテナントの値にすると${when}`,
+          statuses,
+          expected,
+          secrets: secretsFromA,
+          unchanged: [
+            { tenant: a.tenant, label: '自分のテナント' },
+            { tenant: b.tenant, label: '別のテナント' },
+          ],
+        })),
+      );
+    }
+  };
+  // 正常の request も成功することを確かめ、path の誤りなどで常に 404 になる case を見つける
+  const normal = async (who: Actor, other: Actor, values: RequestValues, secrets: string[]) => {
+    failures.push(
+      ...(await expectRequest(() => send(app, route, values, who.token), {
+        at: `${name} の${who === a ? '' : 'もう一方のテナントの'}正常な request で`,
+        statuses: (status) => status >= 200 && status < 300,
+        expected: '2xx',
+        secrets,
+        unchanged: [{ tenant: other.tenant, label: '別のテナント' }],
+      })),
+    );
+  };
+
+  await attack('', '404 か 400', (status) => status === 404 || status === 400);
+  await normal(a, b, requestA, secretsFromA);
+  await normal(b, a, requestB, secretsFromB);
+  // 正常の request で残した接続や cache が、次の request に使われないか
+  // 状態が変わった後は、正しい実装でも 409 などになる
+  await attack('(正常な request の後)', '4xx', (status) => status >= 400 && status < 500);
+  return failures;
+}
+
 async function runCases(
   { routes, definitions }: IsolationOptions,
   { connections, tenants }: IsolationEnvironment,
@@ -193,97 +362,51 @@ async function runCases(
   const [tenantA, tenantB] = tenants;
   if (!tenantA || !tenantB) throw new Error('テナントが 2 件必要です');
 
-  const users = new Map<string, { tenant: TestTenant; user: UserContext['user'] }>(
-    [tenantA, tenantB].map((tenant) => [
-      randomUUID(),
-      { tenant, user: { id: randomUUID(), permissions: new Set(permissions) } },
-    ]),
-  );
-  const [tokenA = '', tokenB = ''] = users.keys();
-  const context = async (token: string, now: Date) => {
+  // test 用の token から、(テナント, ユーザー)を引く
+  const users = new Map<string, { tenant: TestTenant; userId: string }>();
+  const context = async (token: string, base: PublicContext) => {
     const entry = users.get(token);
-    return entry && withUser(await connections.open(entry.tenant.id, now), entry.user);
+    if (!entry) return undefined;
+    const tenant = await connections.open(entry.tenant.id, base);
+    return withUser(tenant, { id: entry.userId, permissions: new Set(permissions) });
+  };
+  const actor = async (tenant: TestTenant): Promise<Actor> => {
+    const token = randomUUID();
+    users.set(token, { tenant, userId: randomUUID() });
+    const ctx = await context(token, { now: systemClock() });
+    if (!ctx) throw new Error('context を作れません');
+    return { tenant, ctx, token };
   };
   const authenticator: Authenticator = {
-    authenticateUser: ({ headers, now }) => context(headers.get('x-test-token') ?? '', now),
+    authenticateUser: ({ headers, context: base }) =>
+      context(headers.get('x-test-token') ?? '', base),
     authenticateSystem: () => Promise.resolve(undefined),
   };
   const app = createApp({
     routes,
     authenticator,
-    clock: () => systemClock(),
+    clock: systemClock,
     onError: () => undefined,
   });
 
   const failures: string[] = [];
   const tried = new Map<AnyRoute, Set<string>>();
-
   for (const definition of definitions) {
     for (const testCase of definition.cases) {
       const { route } = testCase;
       if (!routes.includes(route)) continue;
-      const name = routeName(route);
-      const triedFields = tried.get(route) ?? new Set<string>();
-      tried.set(route, triedFields);
-
-      const ctxA = await context(tokenA, systemClock());
-      const ctxB = await context(tokenB, systemClock());
-      if (!ctxA || !ctxB) throw new Error('context を作れません');
-      const dataA = await definition.setup(ctxA);
-      const dataB = await definition.setup(ctxB);
-      const requestA = testCase.request(dataA);
-      const requestB = testCase.request(dataB);
-      const own = new Set(identifyingValues(dataA));
-      const foreign = identifyingValues([dataB, ctxB.user.id, tenantB.id]).filter(
-        (value) => !own.has(value),
-      );
-      const leaks = (body: string) => foreign.some((value) => body.includes(value));
-
-      for (const [field, { part, path }] of uuidFields(route)) {
-        for (const keys of locations(requestA[part], path)) {
-          const mine = valueAt(requestA[part], keys);
-          if (typeof mine !== 'string' || !uuidPattern.test(mine)) continue;
-          const theirs = valueAt(requestB[part], keys);
-          if (typeof theirs !== 'string' || theirs === mine) {
-            failures.push(`${name} ${field}: setup で作った、テナントごとに違う値を使ってください`);
-            continue;
-          }
-          triedFields.add(field);
-          const before = [await snapshot(tenantA.ops), await snapshot(tenantB.ops)];
-          const attack = { ...requestA, [part]: replaceAt(requestA[part], keys, theirs) };
-          const { status, body } = await send(app, route, attack, tokenA);
-          const at = `${name} ${field} を別のテナントの値にすると`;
-          if (status !== 404 && status !== 400) {
-            failures.push(`${at}、404 か 400 のはずが ${String(status)} です`);
-          }
-          if (leaks(body)) failures.push(`${at}、応答に別のテナントの値があります`);
-          if ((await snapshot(tenantA.ops)) !== before[0]) {
-            failures.push(`${at}、自分のテナントの DB が変わりました`);
-          }
-          if ((await snapshot(tenantB.ops)) !== before[1]) {
-            failures.push(`${at}、別のテナントの DB が変わりました`);
-          }
-        }
-      }
-
-      // 正常の request も成功することを確かめ、path の誤りなどで常に 404 になる case を見つける
-      const before = await snapshot(tenantB.ops);
-      const { status, body } = await send(app, route, requestA, tokenA);
-      const at = `${name} の正常な request で`;
-      if (status < 200 || status >= 300) {
-        failures.push(`${at}、2xx のはずが ${String(status)} です`);
-      }
-      if (leaks(body)) failures.push(`${at}、応答に別のテナントの値があります`);
-      if ((await snapshot(tenantB.ops)) !== before) {
-        failures.push(`${at}、別のテナントの DB が変わりました`);
-      }
+      const triedLabels = tried.get(route) ?? new Set<string>();
+      tried.set(route, triedLabels);
+      // user を key にした cache が、ほかの case に影響しないように、毎回作る
+      const [a, b] = [await actor(tenantA), await actor(tenantB)];
+      failures.push(...(await runCase({ app, testCase, definition, a, b, tried: triedLabels })));
     }
   }
 
-  for (const [route, triedFields] of tried) {
-    for (const [field] of uuidFields(route)) {
-      if (!triedFields.has(field)) {
-        failures.push(`${routeName(route)} ${field}: この項目に値を入れる case がありません`);
+  for (const [route, triedLabels] of tried) {
+    for (const { label } of uuidTargets(route)) {
+      if (!triedLabels.has(label)) {
+        failures.push(`${routeName(route)} ${label}: この項目に値を入れる case がありません`);
       }
     }
   }

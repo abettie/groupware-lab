@@ -7,6 +7,7 @@ const protectedTypes = new Set([
   'TenantTx',
   'ControlDb',
   'ControlTx',
+  'AuthenticatedUser',
 ]);
 
 /**
@@ -27,6 +28,10 @@ function referencedNames(node) {
     const last = name?.right?.name ?? name?.name;
     if (last !== undefined) own.push(last);
   }
+  if (typed['type'] === 'TSInterfaceHeritage') {
+    const { name } = /** @type {{ name?: string }} */ (typed['expression']);
+    if (name !== undefined) own.push(name);
+  }
   const children = Object.entries(typed).filter(([key]) => key !== 'parent');
   return [...own, ...children.flatMap(([, child]) => referencedNames(child))];
 }
@@ -43,14 +48,23 @@ export default {
   },
   create(context) {
     const names = new Set(protectedTypes);
+    /** @type {{ name: string, references: string[] }[]} */
+    const declarations = [];
+    /** @type {{ node: import('estree').Node, references: string[] }[]} */
+    const assertions = [];
 
     /** @param {import('estree').Node} node */
-    const check = (node) => {
+    const assertion = (node) => {
       const { typeAnnotation } = /** @type {{ typeAnnotation?: unknown }} */ (
         /** @type {unknown} */ (node)
       );
-      const name = referencedNames(typeAnnotation).find((n) => names.has(n));
-      if (name !== undefined) context.report({ node, messageId: 'forged', data: { name } });
+      assertions.push({ node, references: referencedNames(typeAnnotation) });
+    };
+    /** @param {unknown} node 型の別名か interface */
+    const declaration = (node) => {
+      const typed = /** @type {{ id: { name: string } } & Record<string, unknown>} */ (node);
+      const body = [typed['typeAnnotation'], typed['extends']];
+      declarations.push({ name: typed.id.name, references: referencedNames(body) });
     };
 
     return {
@@ -59,8 +73,23 @@ export default {
           names.add(node.local.name);
         }
       },
-      TSAsExpression: check,
-      TSTypeAssertion: check,
+      TSTypeAliasDeclaration: declaration,
+      TSInterfaceDeclaration: declaration,
+      TSAsExpression: assertion,
+      TSTypeAssertion: assertion,
+      // 別名は使う場所より後でも書けるので、最後にまとめて調べる
+      'Program:exit'() {
+        for (let size = 0; size !== names.size;) {
+          size = names.size;
+          for (const { name, references } of declarations) {
+            if (references.some((n) => names.has(n))) names.add(name);
+          }
+        }
+        for (const { node, references } of assertions) {
+          const name = references.find((n) => names.has(n));
+          if (name !== undefined) context.report({ node, messageId: 'forged', data: { name } });
+        }
+      },
     };
   },
 };

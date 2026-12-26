@@ -49,7 +49,9 @@ describe('loadOpsConfig', () => {
 
   it('aws では endpoint を持たない', () => {
     const env = Object.fromEntries(
-      Object.entries(local).filter(([name]) => name !== 'AWS_ENDPOINT_URL'),
+      Object.entries({ ...local, DB_HOST: 'db.example.com' }).filter(
+        ([name]) => name !== 'AWS_ENDPOINT_URL',
+      ),
     );
     expect(load({ ...env, AWS_TARGET: 'aws' }).aws).toEqual({
       region: 'ap-northeast-1',
@@ -67,7 +69,50 @@ describe('loadOpsConfig', () => {
     );
   });
 
-  it.each(['DB_HOST', 'DB_PORT', 'DB_CA_FILE', 'AWS_REGION'])('%s がなければ拒否する', (name) => {
+  const aws = { ...local, AWS_ENDPOINT_URL: undefined, AWS_TARGET: 'aws' };
+  const awsEnv = (host: string) =>
+    Object.fromEntries(
+      Object.entries({ ...aws, DB_HOST: host }).filter(([, value]) => value !== undefined),
+    );
+
+  it('local では、Floci の network の中の DB_HOST を許す', () => {
+    expect(load({ ...local, DB_HOST: 'gwlab-3-floci' }).db.host).toBe('gwlab-3-floci');
+  });
+
+  it.each([
+    'db.example.com',
+    'localhost',
+    '127.0.0.2',
+    '127.0.0.1.example.com',
+    'gwlab-1-floci.example.com',
+  ])('local で DB_HOST=%s を拒否する', (host) => {
+    expect(() => load({ ...local, DB_HOST: host })).toThrow('DB_HOST');
+  });
+
+  it('aws では、AWS の DB_HOST を許す', () => {
+    expect(load(awsEnv('db.example.com')).db.host).toBe('db.example.com');
+  });
+
+  it.each(['localhost', 'LOCALHOST', '127.0.0.1', '127.1', '0.0.0.0', '::1', 'gwlab-1-floci'])(
+    'aws で DB_HOST=%s を拒否する',
+    (host) => {
+      expect(() => load(awsEnv(host))).toThrow('DB_HOST');
+    },
+  );
+
+  it('CA は PEM の内容でも渡せる。file は読まない', () => {
+    const env = { ...local, DB_CA_FILE: undefined, DB_CA: 'PEM' };
+    expect(loadOpsConfig(env, () => 'unused').db.tls).toEqual({ ca: 'PEM' });
+  });
+
+  it.each([
+    ['両方ある', { DB_CA: 'PEM' }],
+    ['どちらもない', { DB_CA_FILE: undefined }],
+  ])('CA の指定が%sと拒否する', (_, change) => {
+    expect(() => load({ ...local, ...change })).toThrow('DB_CA_FILE');
+  });
+
+  it.each(['DB_HOST', 'DB_PORT', 'AWS_REGION'])('%s がなければ拒否する', (name) => {
     expect(() => load({ ...local, [name]: undefined })).toThrow(name);
   });
 

@@ -1,6 +1,8 @@
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
+import { HttpUrl, nullIfEmpty } from '@groupware-lab/contract/common/text';
+import { DateString, InstantString, MonthString } from '@groupware-lab/contract/common/datetime';
 import type { PublicContext, SystemContext, UserContext } from '../tenant/index.ts';
 import { defineRoute, isDefinedRoute, type AnyRoute, type ApiOf } from './define-route.ts';
 
@@ -22,7 +24,13 @@ describe('defineRoute の検査', () => {
     ],
     [
       'GET の json',
-      () => defineRoute({ ...base, method: 'get', path: '/api/a', request: { json: z.string() } }),
+      () =>
+        defineRoute({
+          ...base,
+          method: 'get',
+          path: '/api/a',
+          request: { json: z.string().max(1) },
+        }),
       /GET/,
     ],
     [
@@ -67,6 +75,8 @@ describe('defineRoute の検査', () => {
     ['intersection', z.intersection(z.strictObject({}), z.strictObject({}))],
     ['catch', z.strictObject({}).catch({})],
     ['lazy', z.lazy(() => z.string())],
+    ['上限のない配列', z.strictObject({ a: z.array(z.uuid()) })],
+    ['rest が上限のない tuple', z.strictObject({ a: z.tuple([z.boolean()], z.boolean()) })],
   ];
 
   it.each(loose)('%sの schema は throw する', (_name, json) => {
@@ -75,12 +85,67 @@ describe('defineRoute の検査', () => {
     );
   });
 
+  const unbounded: [name: string, schema: z.ZodType][] = [
+    ['string', z.string()],
+    ['email', z.email()],
+    ['配列の要素', z.array(z.string()).max(1)],
+    ['min だけ', z.string().min(1)],
+    ['変換して数にする', z.string().transform(Number).pipe(z.int())],
+    ['union の片方', z.union([z.string().max(1), z.string()])],
+  ];
+
+  it.each(unbounded)('長さの上限がない %s は throw する', (_name, a) => {
+    const json = z.strictObject({ a });
+
+    expect(() => defineRoute({ ...base, path: '/api/a', request: { json } })).toThrow(/長さの上限/);
+  });
+
+  it('contract の部品は通る', () => {
+    const json = z.strictObject({
+      url: HttpUrl,
+      optional: nullIfEmpty(HttpUrl),
+      at: InstantString,
+      date: DateString,
+      month: MonthString.max(7),
+      code: z.string().length(3),
+    });
+
+    expect(() => defineRoute({ ...base, path: '/api/a', request: { json } })).not.toThrow();
+  });
+
+  const passing: [name: string, schema: z.ZodType][] = [
+    ['any', z.object({ a: z.any() })],
+    ['unknown', z.array(z.unknown())],
+    ['looseObject', z.looseObject({})],
+    ['catchall', z.object({}).catchall(z.string())],
+    ['record の値', z.record(z.string(), z.unknown())],
+    ['union の中', z.union([z.string(), z.object({ a: z.any() })])],
+    ['pipe の後', z.string().pipe(z.any())],
+    ['custom', z.custom()],
+  ];
+
+  it.each(passing)('応答の %s は throw する', (_name, response) => {
+    expect(() => defineRoute({ ...base, path: '/api/a', response })).toThrow(/response の schema/);
+  });
+
+  it('応答の object、strictObject、record は通す', () => {
+    const response = z.object({
+      a: z.strictObject({ b: z.string() }),
+      c: z.record(z.string(), z.number()),
+      d: z.date().transform((value) => value.toISOString()),
+    });
+
+    const handler = () => ({ a: { b: '' }, c: {}, d: new Date(0) });
+
+    expect(() => defineRoute({ ...base, path: '/api/a', response, handler })).not.toThrow();
+  });
+
   it('strict な schema の組み合わせは通す', () => {
     const json = z.strictObject({
-      a: z.string().trim().min(1).optional(),
+      a: z.string().trim().min(1).max(9).optional(),
       b: z.array(z.uuid()).max(1).nullable(),
       c: z.discriminatedUnion('t', [z.strictObject({ t: z.literal('x') })]),
-      d: z.string().transform(Number).pipe(z.int()),
+      d: z.string().max(9).transform(Number).pipe(z.int()),
       e: z.tuple([z.enum(['x']), z.boolean()]).default(['x', true]),
       f: z.iso.datetime().refine(() => true),
     });
@@ -100,7 +165,7 @@ const getPost = defineRoute({
   access: { permission: 'bbs.use' },
   request: {
     params: z.strictObject({ postId: z.uuid() }),
-    query: z.strictObject({ tag: z.array(z.string()).optional() }),
+    query: z.strictObject({ tag: z.array(z.string().max(9)).max(9).optional() }),
   },
   response: PostOutput,
   handler: (ctx, { params }) => {
@@ -114,7 +179,7 @@ const createPost = defineRoute({
   method: 'post',
   path: '/api/posts',
   access: 'signed_in',
-  request: { json: z.strictObject({ title: z.string() }) },
+  request: { json: z.strictObject({ title: z.string().max(9) }) },
   response: null,
   handler: (_ctx, { json }) => {
     expectTypeOf(json).toEqualTypeOf<{ title: string }>();

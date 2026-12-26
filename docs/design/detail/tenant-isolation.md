@@ -54,7 +54,8 @@ npm run local -- exec -- npm run ops -- migrate                                 
 ```
 
 - 権限（`GRANT`）を migration に書かない。
-- 適用済みの file を書き換えない。branch が古くなったら、`master` に rebase し、自分の migration を消して作り直す。
+- 適用済みの file を書き換えない。branch が古くなったら、`master` に rebase し、自分の migration を消して作り直す。`--custom` の SQL は消える前に退避し、作り直した file に戻す。
+- 外部キーの参照先が別の機能や `platform` の table でも、`schema.ts` から相手の `schema.ts` を直接 import してよい。
 - 1 つ前の version のアプリでも動く変更に分ける。列の削除と名前の変更は、使わなくなった後の別の release で行う。
 - 共通 DB の table は `control-schema.ts` に `controlTable` で定義し、`db:generate:control` を使う。
 
@@ -79,9 +80,13 @@ export const bbsRoutes = [getPostRoute] as const;
 export const apiRoutes = [...bbsRoutes] as const satisfies readonly AnyRoute[];
 ```
 
-- request の object は、入れ子も含めて `z.strictObject` にする。ID は `z.uuid()` にする。違反すると起動か分離テストが失敗する。
+- request の object は、入れ子も含めて `z.strictObject` にする。文字列と配列には `.max()` を付け、ID は `z.uuid()` にする。応答に `z.any()`、`z.unknown()`、`z.looseObject` を使わない。違反すると起動か分離テストが失敗する。
 - 処理は `throw new AppError('not_found')` のように error を投げる。
-- DB は `ctx.db` か、引数で受け取った `tx` だけを使う。まとめて変更するときは `ctx.db.transaction(async (tx) => …)`。
+- DB は `ctx.db` か、引数で受け取った `tx` だけを使う。まとめて変更するときは `ctx.db.transaction(async (tx) => …)`。その中で `ctx.db` を使うと error になる。
+- ほかの機能から呼ばれる読み取りの関数は `(ctx, db: TenantDb | TenantTx, …)`、書き込みの関数は `(ctx, tx: TenantTx, …)` を受け取る。
+- `execute` に渡せるのは sql`…` だけ。文字列は渡せない。
+- module の直下に、request をまたいで変わる値（`let`、cache）を置かない。別のテナントに漏れるためである。
+- 重複が日常的に起こる登録（既読など）は `ON CONFLICT` で書く。transaction の外で失敗した接続は作り直すので、遅くなる。
 - 画面からは `hc<ApiOf<typeof bbsRoutes>>` で型付きの client を作れる（`apps/web` に `hono` の依存を足すこと）。
 
 ### 2.3 分離テスト
@@ -108,11 +113,23 @@ npm run local -- exec --ops -- npm run test:db                    # すべて
 npm run local -- exec --ops -- npm run test:db -- test/isolation  # 分離テストだけ
 ```
 
+迷いやすい書き方:
+
+| 場合 | 書き方 |
+|---|---|
+| 別の人が作ったデータへの操作（回答、確認） | `setup` の中で `withUser(ctx, { id, permissions })` を使い、別の人として作る |
+| 締め切り後など、過去の状態が必要 | `setup` の中で `{ ...ctx, now: 過去の日時 }` を service に渡す |
+| 絞り込みの ID（`?facilityId=`） | 存在を確かめ、なければ 404 か 400 にする。0 件の 200 は不合格になる |
+| 配列の ID | 2 つのテナントで同じ件数にする |
+| union（種類ごとに項目が違う） | 種類ごとに case を書く |
+
 自動で確かめること:
 
 - `params`、`query`、`json` の UUID を 1 つずつ別テナントの値に置き換えると 404 か 400 になり、両方の DB が変わらない。
-- 元の request は成功する。path の誤りで常に 404 になる case は、ここで失敗する。
+- 元の request は、どちらのテナントでも成功する。path の誤りで常に 404 になる case は、ここで失敗する。
+- 成功した後にもう一度攻撃しても、漏えいも DB の変化も起きない。module に残した接続や cache による漏えいを見つけるためである。この 2 回目は、状態が変わって 409 などになってもよいので、4xx なら合格とする（2xx と 5xx は不合格）。
 - どの応答にも、別テナントのデータ（`setup` の戻り値のうち、UUID と 8 文字以上の文字列）が含まれない。
+- `setup` は、テナントごとに違う値を返す。返さないと漏えいを調べられないので、失敗にする。
 - `apiRoutes` のすべての API に case があり、UUID のすべての項目に値が入っている。公開とシステム管理の API は、`test/isolation/exempt.ts` に理由を書いて対象外にする。
 
 確かめないこと: 同じテナントの中の権限、ID を使わない経路（worker の job、ファイル）、一覧の cursor の改変。機能ごとのテストに書く。
@@ -128,7 +145,7 @@ sequenceDiagram
     participant C as 共通 DB
     participant S as SSM
     participant T as テナント DB
-    A->>M: open(tenant ID, now)
+    A->>M: open(tenant ID, 認証前の context)
     M->>C: 状態を毎回確認
     Note over M: active でなければ拒否し、pool を閉じる
     opt pool に空いた接続がない
@@ -153,7 +170,7 @@ sequenceDiagram
 - transaction の中の query の失敗を握りつぶした場合、commit は error になる。
 - 終わった transaction の `tx` を使うと error になる。
 - `ctx` と `tx` を受け取る共通部品（監査ログ、job の登録）は、最初に `assertSameTenant(ctx, tx)` を呼ぶ。
-- SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。
+- SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。DB が応答しない場合も、20 秒で失敗して接続を捨てる。
 
 残る危険: すでに開いている接続には、`schema_version` の取り消しが届かない（最長 10 分で閉じる）。テナントの停止は、次の `open` から効く。
 
@@ -184,6 +201,8 @@ flowchart TD
 
 - 途中で止まっても、再実行すれば続きから進む。
 - `migrate` は失敗したテナントで止まる。失敗したテナントと未実行のテナントは、新しい version のアプリでは 503 になる。ほかのテナントは使える。
+- migration の lock 待ちは 3 秒で打ち切り、間隔を空けて 5 回まで試す。長く待つと、その間アプリの問い合わせも止まるためである。
+- 共通 DB の検査に通らなくても、アプリは共通 DB を使い続ける。`migrate` が失敗したら、deploy を必ず止める（T-47）。
 - migration の前後に、適用済みの履歴が code と一致することを確かめる。古い日時の file の追加、適用済みの file の書き換えは失敗する。
 - 検査: ほかの user がこの DB に接続できない、アプリ用の user がほかの DB に接続できない（`postgres`、`template1` を含む）、属性と所属、余分な権限がないこと。`SECURITY DEFINER` の function がないこと。
 - アプリ用の user は、自分の password と設定を変えられる（PostgreSQL の仕様）。SQL injection で変えられると、そのテナントだけが使えなくなる。`migrate` を実行すると元に戻る。
@@ -195,7 +214,7 @@ flowchart TD
 | `/groupware-lab/ops/db-password` | ops だけ |
 | `/groupware-lab/app/control/db-password`、`/groupware-lab/app/tenants/{tenant ID}/db-password` | API、worker、ops |
 
-実 AWS の誤操作を防ぐため、`AWS_TARGET`（既定は `local`）が `local` のときは、`AWS_ENDPOINT_URL` が Floci を指していなければ起動しない。AWS で動かすときだけ `AWS_TARGET=aws` にする。
+実 AWS の誤操作を防ぐため、`AWS_TARGET`（既定は `local`）が `local` のときは、`AWS_ENDPOINT_URL` と `DB_HOST` が Floci を指していなければ起動しない。AWS で動かすときだけ `AWS_TARGET=aws` にする。
 
 ## 5. 確認した結果
 
@@ -214,7 +233,8 @@ flowchart TD
 | `tenant-connection-restricted` | テナントの接続を開けるのは `entry` と、認証、job などの `platform` だけ |
 | `ops-only-from-entry`、`secrets-restricted` | 強い権限と秘密情報の参照元を限る |
 | `entry-imports` | `entry` は機能の `routes.ts`、`jobs.ts`、`index.ts` だけを使う |
-| `no-unsafe-sql` | `sql.raw`、SQL の `now()`、`begin` や `set` の直接の実行を禁止する |
+| `no-unsafe-sql` | `sql.raw`、`execute` への文字列、SQL の `now()`、`begin`、接続に残る設定と lock を禁止する |
+| `no-module-state` | `features` と `control` の module 直下に、変わる値を置くことを禁止する |
 | `no-raw-table` | `pgTable` と `timestamp` の代わりに、共通の部品を使う |
 | `no-forged-context` | `as TenantContext` などの型の偽装を禁止する |
 | `no-direct-route`、`define-route-in-routes` | API は `routes.ts` の `defineRoute` だけで定義する |

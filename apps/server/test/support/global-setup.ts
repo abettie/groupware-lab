@@ -36,6 +36,8 @@ async function cleanUp({ server, master, prefix }: TestDatabaseServer) {
   const client = new pg.Client(clientConfig(server, { ...master, database: 'postgres' }));
   await client.connect();
   try {
+    // 並行する別の実行の bootstrap と、postgres の権限の変更が重ならないようにする(ops と同じ lock)
+    await client.query(`SELECT pg_advisory_lock(hashtext('groupware-lab:ops'))`);
     const roles = async () => {
       const result = await client.query<{ name: string }>(
         'SELECT rolname AS name FROM pg_roles WHERE starts_with(rolname, $1)',
@@ -45,7 +47,7 @@ async function cleanUp({ server, master, prefix }: TestDatabaseServer) {
     };
     for (const ops of (await roles()).filter((name) => name.endsWith('_ops'))) {
       // ops が作った DB と role は、ops になって消す
-      await client.query(`GRANT ${id(ops)} TO CURRENT_USER WITH SET TRUE`);
+      await client.query(`GRANT ${id(ops)} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`);
       await client.query(`SET ROLE ${id(ops)}`);
       const databases = await client.query<{ name: string }>(
         'SELECT datname AS name FROM pg_database WHERE pg_get_userbyid(datdba) = $1',

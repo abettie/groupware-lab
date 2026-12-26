@@ -11,7 +11,7 @@ API（画面を含む）、worker、ops を 1 つの image にし、起動する
 |---|---|---|
 | API（既定） | `node apps/server/src/entry/api.ts` | API と画面の配信 |
 | worker | `node apps/server/src/entry/worker.ts` | 停止の signal を待つだけ。job は T-14 が足す |
-| ops | `node apps/server/src/entry/ops.ts <command>` | 1 回実行して終わる。command はまだない |
+| ops | `node apps/server/src/entry/ops.ts <command>` | 1 回実行して終わる。command は[テナントの分離](tenant-isolation.md) 4 章 |
 
 ```mermaid
 flowchart LR
@@ -42,6 +42,9 @@ flowchart LR
 | `PORT` | `3000` | `3000` | 待ち受ける port |
 | `API_TLS` | `on` | 指定なし | `off` にすると HTTP。`npm run dev:api` は `off` を指定する |
 | `WEB_DIST_DIR` | なし | `/app/web` | 画面の build 結果。指定がなければ画面を配信しない |
+| `DB_CA` | なし | 指定なし | DB の CA 証明書（PEM の内容）。手元では代わりに `DB_CA_FILE`（file の path）を使う |
+
+**DB の CA は `DB_CA` で渡す。** 証明書は公開してよい値で、環境ごとに違う（Floci は起動ごと、AWS は region ごとの RDS の CA）。image に入れずに terraform の変数で渡せば、同じ image をどの環境でも使え、CA の更新も task の入れ替えだけで済む。Floci では `npm run local -- app` が渡す。AWS では、T-44 が RDS の CA の file を terraform に置いて渡す。
 
 ## 3. 画面の配信
 
@@ -125,9 +128,8 @@ npm run local -- up           # アプリの資源を消して、普段の構成
 
 | タスク | 内容 |
 |---|---|
-| T-08 | ops の command は `entry/ops.ts` の `commands` に足す。`apps/server/migrations/` は image に含まれる。**DB の CA（`DB_CA_FILE`）をコンテナに渡す方法は未決**で、ECS の task にはまだ渡していない |
 | T-14 | job は `entry/worker.ts` に足し、ECS の service を作る |
 | T-15 | CSP の `connect-src` に S3 を足す（`platform/http/app.ts` と `apps/web/vite.config.ts`） |
-| 本文を受ける最初の route を作るタスク | 本文の大きさ（Hono の `bodyLimit`）と、接続数、request の時間の上限を決める |
-| T-44 | ECS の role の信頼 policy に `aws:SourceAccount` などの条件を足す。deploy 済みの image の新しい脆弱性を定期的に検査する。AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
+| 本文を受ける最初の route を作るタスク | 接続数と、request の時間の上限を決める（本文の大きさは `defineRoute` が 1 MB に制限する） |
+| T-44 | `DB_CA` に RDS の CA を渡し、`AWS_TARGET=aws` を指定する。ECS の role の信頼 policy に `aws:SourceAccount` などの条件を足す。deploy 済みの image の新しい脆弱性を定期的に検査する。AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
 | T-47 | arm64 の build と起動は未確認。`--platform linux/arm64` で build し、`cpu_architecture` を `ARM64` にする |

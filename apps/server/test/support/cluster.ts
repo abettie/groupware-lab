@@ -140,7 +140,7 @@ export async function createTestCluster(): Promise<TestCluster> {
         database,
         appUser: tenantAppUser(id),
         ops: await ops(database),
-        open: () => connections.open(id, systemClock()),
+        open: () => connections.open(id, { now: systemClock() }),
       };
     },
     async close() {

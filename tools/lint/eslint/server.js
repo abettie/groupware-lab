@@ -66,6 +66,11 @@ export default defineConfig(
     rules: { 'local/define-route-in-routes': 'off' },
   },
   {
+    files: ['apps/server/src/{features,control}/**'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'local/no-module-state': 'error' },
+  },
+  {
     files: ['apps/server/src/platform/http/**'],
     ignores: ['apps/server/src/platform/http/serve-routes.ts'],
     rules: { 'local/no-direct-route': 'error' },

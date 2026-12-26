@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { is, SQL } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import type pg from 'pg';
+import pg from 'pg';
 import type { AppPool } from './app-pool.ts';
 import type { ControlDb, TenantDb, TenantTx } from './scoped-types.ts';
 
@@ -14,7 +15,6 @@ const METHODS = [
   'insert',
   'update',
   'delete',
-  'execute',
   '$with',
   'with',
   '$count',
@@ -32,9 +32,14 @@ const scopes = new WeakMap<object, Scope>();
 function queries(send: Send) {
   // drizzle が使うのは query だけ
   const database = drizzle({ client: { query: send } as unknown as pg.PoolClient });
-  return Object.fromEntries(
-    METHODS.map((name) => [name, (Reflect.get(database, name) as Method).bind(database)]),
+  const methods = METHODS.map(
+    (name) => [name, (Reflect.get(database, name) as Method).bind(database)] as const,
   );
+  const execute = (statement: unknown) => {
+    if (!is(statement, SQL)) throw new Error('execute には sql`…` だけを渡せます');
+    return database.execute(statement);
+  };
+  return { ...Object.fromEntries(methods), execute };
 }
 
 function ignore() {}
@@ -80,10 +85,21 @@ function createScopedDb(pool: AppPool, prefix: 'tenant' | 'control', tenantId?: 
     assertOutside();
     const { client, release } = await acquire(pool);
     let open = true;
+    // server が応答を返さない失敗(時間切れ、切断)の後は、接続を使わずに捨てる
+    let broken = false;
+    const query: Send = async (config, values) => {
+      if (broken) throw new Error('接続が壊れたため、query を実行できません');
+      try {
+        return await client.query(config, values);
+      } catch (error) {
+        broken = !(error instanceof pg.DatabaseError);
+        throw error;
+      }
+    };
     // 1 つの接続に query を順に送る
     let last: Promise<unknown> = Promise.resolve();
     const enqueue: Send = (config, values) => {
-      const next = last.then(() => client.query(config, values));
+      const next = last.then(() => query(config, values));
       last = next.catch(ignore);
       return next;
     };
@@ -112,7 +128,7 @@ function createScopedDb(pool: AppPool, prefix: 'tenant' | 'control', tenantId?: 
       throw error;
     } finally {
       state.active = false;
-      release();
+      release(broken);
     }
   }
 

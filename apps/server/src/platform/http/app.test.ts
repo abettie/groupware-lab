@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
+import { testOptions } from './test-options.ts';
 
 const securityHeaders = {
   'content-security-policy':
@@ -9,17 +10,6 @@ const securityHeaders = {
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
 };
-
-const app = () =>
-  createApp({
-    routes: [],
-    authenticator: {
-      authenticateUser: () => Promise.resolve(undefined),
-      authenticateSystem: () => Promise.resolve(undefined),
-    },
-    clock: () => new Date(0),
-    onError: () => undefined,
-  });
 
 function directives(value: string | null): string[] {
   return (value ?? '')
@@ -39,7 +29,7 @@ function expectSecurityHeaders(headers: Headers) {
 
 describe('createApp', () => {
   it('GET /api/health は ok を返す', async () => {
-    const res = await app().request('/api/health');
+    const res = await createApp(testOptions).request('/api/health');
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
@@ -48,7 +38,7 @@ describe('createApp', () => {
   });
 
   it('存在しない API の応答にも固定のヘッダーを付ける', async () => {
-    const res = await app().request('/api/unknown');
+    const res = await createApp(testOptions).request('/api/unknown');
 
     expect(res.status).toBe(404);
     expect(res.headers.get('cache-control')).toBe('no-store');
@@ -56,7 +46,7 @@ describe('createApp', () => {
   });
 
   it('API 以外には no-store を付けない', async () => {
-    const res = await app().request('/unknown');
+    const res = await createApp(testOptions).request('/unknown');
 
     expect(res.headers.get('cache-control')).toBeNull();
     expectSecurityHeaders(res.headers);

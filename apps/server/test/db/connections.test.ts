@@ -28,7 +28,7 @@ beforeAll(async () => {
     );
     await tenant.ops.query(`GRANT SELECT, INSERT, UPDATE ON public.samples TO ${tenant.appUser}`);
   }
-  single = await cluster.createConnections({ poolMax: 1 }).open(a.id, systemClock());
+  single = await cluster.createConnections({ poolMax: 1 }).open(a.id, { now: systemClock() });
 });
 
 afterAll(() => cluster.close());
@@ -40,7 +40,7 @@ const backend = async (ctx: TenantContext) => {
 
 /** transaction の中でなければ 25P01 になる */
 const outsideTransaction = async (ctx: TenantContext) => {
-  expect(await codeOf(ctx.db.execute('SAVEPOINT probe'))).toBe('25P01');
+  expect(await codeOf(ctx.db.execute(sql`SAVEPOINT probe`))).toBe('25P01');
 };
 
 describe('テナントが決まらない接続', () => {
@@ -52,7 +52,7 @@ describe('テナントが決まらない接続', () => {
     ['前後の空白', () => ` ${a.id}`],
     ['存在しない ID', () => randomUUID()],
   ])('%s は開けない', async (_, id) => {
-    expect(await unavailableReason(cluster.connections.open(id(), systemClock()))).toBe(
+    expect(await unavailableReason(cluster.connections.open(id(), { now: systemClock() }))).toBe(
       'not_found',
     );
   });
@@ -85,7 +85,7 @@ describe('2 テナントの同時処理', () => {
       [b, 0],
     ]);
     const work = async (tenant: TestTenant, i: number) => {
-      const ctx = await connections.open(tenant.id, systemClock());
+      const ctx = await connections.open(tenant.id, { now: systemClock() });
       const check = async (db: Pick<TenantContext['db'], 'execute'>) => {
         const result = await db.execute(sql`SELECT current_database() AS name`);
         expect(result.rows).toEqual([{ name: tenant.database }]);
@@ -145,7 +145,7 @@ describe('pool の使い回し', () => {
 
   it('begin を実行したまま返った接続は捨てる', async () => {
     const pid = await backend(single);
-    await single.db.execute('begin');
+    await single.db.execute(sql`begin`);
     expect(await backend(single)).not.toBe(pid);
     await outsideTransaction(single);
   });
@@ -221,7 +221,7 @@ describe('tx の取り違え', () => {
 });
 
 describe('接続先の照合', () => {
-  const opened = () => cluster.createConnections().open(a.id, systemClock());
+  const opened = () => cluster.createConnections().open(a.id, { now: systemClock() });
   const version = () => cluster.env.migrations.tenant.latest;
 
   it.each([
@@ -253,11 +253,14 @@ describe('接続先の照合', () => {
     const connections = cluster.createConnections();
     await broken();
     try {
-      expect(await unavailableReason(connections.open(a.id, systemClock()))).toBe(reason);
+      expect(await unavailableReason(connections.open(a.id, { now: systemClock() }))).toBe(reason);
     } finally {
       await repair();
     }
-    await expect(connections.open(a.id, systemClock())).resolves.toHaveProperty('tenant.id', a.id);
+    await expect(connections.open(a.id, { now: systemClock() })).resolves.toHaveProperty(
+      'tenant.id',
+      a.id,
+    );
   });
 
   it('開いた後の新しい接続も照合する', async () => {
@@ -284,17 +287,19 @@ describe('停止中と作成待ち', () => {
     '%s は開けず、使用中の pool は閉じる。戻すと使える',
     async (status) => {
       const connections = cluster.createConnections();
-      const ctx = await connections.open(b.id, systemClock());
+      const ctx = await connections.open(b.id, { now: systemClock() });
       const running = ctx.db.transaction((tx) => tx.execute(sql`SELECT pg_sleep(0.3)`));
       await setStatus(status);
       try {
-        expect(await unavailableReason(connections.open(b.id, systemClock()))).toBe(status);
+        expect(await unavailableReason(connections.open(b.id, { now: systemClock() }))).toBe(
+          status,
+        );
         expect(await unavailableReason(ctx.db.select().from(samples))).toBe('connection_failed');
         await running;
       } finally {
         await setStatus('active');
       }
-      const reopened = await connections.open(b.id, systemClock());
+      const reopened = await connections.open(b.id, { now: systemClock() });
       await expect(reopened.db.select().from(samples).limit(0)).resolves.toEqual([]);
     },
   );
@@ -304,7 +309,7 @@ describe('password', () => {
   const secretName = () => tenantPasswordName(a.id);
 
   it('変わったら、読み直して接続する', async () => {
-    const ctx = await cluster.createConnections({ poolMax: 3 }).open(a.id, systemClock());
+    const ctx = await cluster.createConnections({ poolMax: 3 }).open(a.id, { now: systemClock() });
     const password = `changed-${randomUUID()}`;
     await a.ops.query(`ALTER ROLE ${a.appUser} PASSWORD '${scramVerifier(password)}'`);
     cluster.env.secrets.set(secretName(), password);
@@ -317,7 +322,7 @@ describe('password', () => {
     const correct = (await cluster.env.secrets.get(secretName())) ?? '';
     cluster.env.secrets.set(secretName(), 'wrong-password');
     try {
-      const error = await errorOf(cluster.createConnections().open(a.id, systemClock()));
+      const error = await errorOf(cluster.createConnections().open(a.id, { now: systemClock() }));
       expect(error).toMatchObject({ reason: 'connection_failed', cause: { code: '28P01' } });
       expect(String(error)).not.toContain(a.appUser);
       expect(String(error)).not.toContain(cluster.env.server.host);

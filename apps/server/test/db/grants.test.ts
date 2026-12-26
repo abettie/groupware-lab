@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemClock } from '../../src/platform/clock/index.ts';
 import { setUpTenantDatabase } from '../../src/platform/ops/databases.ts';
 import { migrateAll } from '../../src/platform/ops/index.ts';
+import { inspect } from '../../src/platform/ops/inspect.ts';
 import { secureDatabase } from '../../src/platform/ops/secure.ts';
 import type { TableClasses } from '../../src/platform/ops/tables.ts';
 import { tenantPasswordName } from '../../src/platform/secrets/index.ts';
@@ -143,7 +144,7 @@ describe('分離の検査', () => {
       expect(await messageOf(setUp(a))).toContain(violation);
       expect(await schemaVersion(a)).toBeNull();
       const connections = cluster.createConnections();
-      expect(await unavailableReason(connections.open(a.id, systemClock()))).toBe(
+      expect(await unavailableReason(connections.open(a.id, { now: systemClock() }))).toBe(
         'schema_outdated',
       );
       // migrate でも止まり、ほかのテナントは実行しない
@@ -175,6 +176,46 @@ describe('分離の検査', () => {
         await a.ops.query('DROP EXTENSION btree_gist CASCADE');
       }
       await a.ops.query('DROP FUNCTION IF EXISTS public.definer()');
+    }
+    await setUp(a);
+    expect(await schemaVersion(a)).toBe(latest());
+  });
+
+  it('PUBLIC に CONNECT が戻ると、その DB も、ほかのテナントも検査に通らない', async () => {
+    // commit すると並行する別の実行の検査にも影響するので、transaction の中で調べて戻す
+    const violations = async (tenant: TestTenant) => {
+      await tenant.ops.query('BEGIN');
+      try {
+        await tenant.ops.query(`GRANT CONNECT ON DATABASE ${a.database} TO PUBLIC`);
+        const users = { appUser: tenant.appUser, opsUser: cluster.env.names.opsUser };
+        return (await inspect(tenant.ops, users)).join(' / ');
+      } finally {
+        await tenant.ops.query('ROLLBACK');
+      }
+    };
+    expect(await violations(a)).toContain('ほかの user がこの DB に接続できる');
+    expect(await violations(b)).toContain(
+      `アプリ用の user がほかの DB に接続できる: ${a.database}`,
+    );
+    await setUp(a);
+    await setUp(b);
+  });
+
+  it.each([
+    [
+      '既定の権限',
+      () => `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${role()}`,
+      () => `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM ${role()}`,
+      'ALTER DEFAULT PRIVILEGES',
+    ],
+    ['large object', () => 'SELECT lo_create(424242)', () => 'SELECT lo_unlink(424242)', '424242'],
+  ])('%s を検出する', async (_, create, drop, violation) => {
+    await a.ops.query(create());
+    try {
+      expect(await messageOf(setUp(a))).toContain(violation);
+      expect(await schemaVersion(a)).toBeNull();
+    } finally {
+      await a.ops.query(drop());
     }
     await setUp(a);
     expect(await schemaVersion(a)).toBe(latest());

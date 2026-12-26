@@ -13,6 +13,9 @@ export const APP_LIMITS = {
   lock_timeout: 5_000,
   idle_in_transaction_session_timeout: 30_000,
   connectionTimeoutMillis: 5_000,
+  // server が応答しないときに待ち続けない。statement_timeout より長くする
+  query_timeout: 20_000,
+  keepAlive: true,
 } satisfies ClientConfig;
 
 /** pg が PG* の環境変数で補わないように、接続先はすべて明示する */

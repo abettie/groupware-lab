@@ -3,6 +3,7 @@ import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
 
 declare const contextBrand: unique symbol;
+declare const userBrand: unique symbol;
 
 /** 認証の前。テナントは決まっていない */
 export interface PublicContext {
@@ -16,7 +17,9 @@ export interface TenantContext extends PublicContext {
   readonly db: TenantDb;
 }
 
+/** 認証が済んだユーザー。withUser だけが作れる */
 export interface AuthenticatedUser {
+  readonly [userBrand]: true;
   readonly id: string;
   readonly permissions: ReadonlySet<Permission>;
 }
@@ -34,6 +37,11 @@ export interface SystemContext extends ControlContext {
   readonly systemAdmin: { readonly id: string };
 }
 
-export function withUser(ctx: TenantContext, user: AuthenticatedUser): UserContext {
-  return Object.freeze({ ...ctx, user });
+export function withUser(
+  ctx: TenantContext,
+  user: Pick<AuthenticatedUser, 'id' | 'permissions'>,
+): UserContext {
+  const { id, permissions } = user;
+  const authenticated = Object.freeze({ id, permissions }) as AuthenticatedUser;
+  return Object.freeze({ ...ctx, user: authenticated });
 }

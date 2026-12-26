@@ -40,7 +40,7 @@ const status = async (tenantId: string) => {
 const provisionAndOpen = async (tenantId: string) => {
   await expect(provisionTenant(cluster.env, tenantId)).resolves.toBe('provisioned');
   expect(await status(tenantId)).toBe('active');
-  await expect(cluster.connections.open(tenantId, systemClock())).resolves.toBeDefined();
+  await expect(cluster.connections.open(tenantId, { now: systemClock() })).resolves.toBeDefined();
 };
 
 describe('provision の再実行', () => {
@@ -79,7 +79,7 @@ describe('provision の再実行', () => {
       '保存できません',
     );
     expect(await status(id)).toBe('provisioning');
-    expect(await unavailableReason(cluster.connections.open(id, systemClock()))).toBe(
+    expect(await unavailableReason(cluster.connections.open(id, { now: systemClock() }))).toBe(
       'provisioning',
     );
     await provisionAndOpen(id);
@@ -92,7 +92,7 @@ describe('provision の再実行', () => {
       provisionTenant(cluster.env, id),
     ]);
     expect(results.sort()).toEqual(['provisioned', 'skipped']);
-    await expect(cluster.connections.open(id, systemClock())).resolves.toBeDefined();
+    await expect(cluster.connections.open(id, { now: systemClock() })).resolves.toBeDefined();
   });
 
   it('1 件の失敗があっても、ほかの作成待ちは作る', async () => {
@@ -163,7 +163,7 @@ describe('アプリ用の user が自分を変えた後', () => {
     await app.query(`ALTER ROLE CURRENT_USER IN DATABASE ${database} SET statement_timeout = 1`);
     await app.query(`ALTER ROLE CURRENT_USER PASSWORD '${randomBytes(16).toString('hex')}'`);
 
-    const connections = () => cluster.createConnections().open(id, systemClock());
+    const connections = () => cluster.createConnections().open(id, { now: systemClock() });
     expect(await unavailableReason(connections())).toBe('connection_failed');
 
     expect((await migrateAll(cluster.env)).failed).toBeUndefined();

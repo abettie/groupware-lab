@@ -391,10 +391,11 @@ DB の保存料は 1 GB あたり月 0.138 USD で、ファイルは自動で安
 | 関数 | 返すもの |
 |---|---|
 | `resolveAudience(ctx, tx, { userIds, organizationIds, groupIds })` | **有効なユーザーだけ**の ID（重複なし）。存在しない ID があれば 400 |
-| `listOrganizationIdsOf(ctx, userId)` | 所属する組織と、その上位の組織の ID |
-| `listManagedUserIds(ctx)` | 自分が上長として勤怠を見られるユーザーの ID。下位の組織と、無効なユーザーも含む |
-| `isManagerOf(ctx, userId)` | 1 人についての判定 |
+| `listOrganizationIdsOf(ctx, db, userId)` | 所属する組織と、その上位の組織の ID |
+| `listManagedUserIds(ctx, db)` | 自分が上長として勤怠を見られるユーザーの ID。下位の組織と、無効なユーザーも含む |
+| `isManagerOf(ctx, db, userId)` | 1 人についての判定 |
 
+- 読み取りの関数の `db` には `ctx.db` か `tx` を渡す。transaction の中では必ず `tx` を渡す（`ctx.db` は error になる）。
 - 一般ユーザーが人を探す API（`GET /api/directory/users`）と、対象者を選ぶ画面の部品も `directory` が持つ。`/api/users` は、`user-admin` が持つ管理用の API とする。
 - `users` は `platform` の table なので、氏名での検索や並び替えのために、各機能が join してよい。使ってよい列は `platform/auth` が公開するものに限り、`user_credentials` は join しない。
 - お知らせの通知は、掲載開始の時点で対象になる人へ送る。

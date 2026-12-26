@@ -12,7 +12,7 @@ import {
   type AppPool,
 } from '../db/internal.ts';
 import { tenantPasswordName, type SecretReader } from '../secrets/index.ts';
-import type { TenantContext } from './context.ts';
+import type { PublicContext, TenantContext } from './context.ts';
 import { tenants } from './control-schema.ts';
 import { TenantUnavailableError } from './unavailable.ts';
 
@@ -27,7 +27,8 @@ export interface TenantConnectionsOptions {
 }
 
 export interface TenantConnections {
-  open(tenantId: string, now: Date): Promise<TenantContext>;
+  /** base を展開して TenantContext を作る。base は認証の前の context */
+  open(tenantId: string, base: PublicContext): Promise<TenantContext>;
   close(): Promise<void>;
 }
 
@@ -108,7 +109,11 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
   }
 
   return {
-    async open(tenantId, now) {
+    async open(tenantId, base) {
+      // ほかのテナントの user などを引き継がない
+      if ('tenant' in base || 'user' in base) {
+        throw new Error('テナントが決まった context は base にできません');
+      }
       if (!isTenantId(tenantId)) throw new TenantUnavailableError('not_found');
       // 停止をすぐに反映するため、毎回共通 DB で確かめる
       const [tenant] = await control
@@ -133,7 +138,7 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
       }
       // TenantContext を作る cast は、ここだけに置く
       return Object.freeze({
-        now,
+        ...base,
         tenant: Object.freeze({ id: tenantId }),
         db: entry.db,
       }) as TenantContext;

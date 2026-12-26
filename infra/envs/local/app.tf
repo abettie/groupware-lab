@@ -11,6 +11,12 @@ variable "alb_http_port" {
   default     = 8080
 }
 
+variable "db_ca" {
+  description = "DB の CA の証明書(PEM)。コンテナに DB_CA で渡す。公開の証明書で、秘密情報ではない。"
+  type        = string
+  default     = null
+}
+
 data "aws_vpc" "default" {
   count   = var.app_image == null ? 0 : 1
   default = true
@@ -37,12 +43,15 @@ module "api" {
 
   name  = "gwlab"
   image = var.app_image
-  environment = {
-    DB_HOST                = module.database.address
-    DB_PORT                = tostring(module.database.port)
-    FILES_BUCKET           = module.storage.name
-    S3_PUBLIC_ENDPOINT_URL = var.endpoint
-  }
+  environment = merge(
+    {
+      DB_HOST                = module.database.address
+      DB_PORT                = tostring(module.database.port)
+      FILES_BUCKET           = module.storage.name
+      S3_PUBLIC_ENDPOINT_URL = var.endpoint
+    },
+    var.db_ca == null ? {} : { DB_CA = var.db_ca },
+  )
 
   # Floci には VPC の区切りがないので、default のものを使う
   vpc_id                  = data.aws_vpc.default[0].id

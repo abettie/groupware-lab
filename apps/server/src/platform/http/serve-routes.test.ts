@@ -10,7 +10,8 @@ const now = new Date('2026-01-01T00:00:00.000Z');
 const user = { now, user: { permissions: new Set(['bbs.use']) } };
 const system = { now, systemAdmin: { id: 'a' } };
 
-const PostInput = z.strictObject({ title: z.string().min(1), tags: z.array(z.string()).max(2) });
+const Text = z.string().max(100);
+const PostInput = z.strictObject({ title: Text.min(1), tags: z.array(Text).max(2) });
 
 function setup(routes: readonly AnyRoute[], signedIn = true) {
   // context は型の brand があるため、mock の戻り値にする
@@ -52,7 +53,7 @@ const failing = (error: unknown) =>
     method: 'get',
     path: '/api/fail/:failId',
     access: 'public',
-    request: { params: z.strictObject({ failId: z.string() }) },
+    request: { params: z.strictObject({ failId: Text }) },
     response: null,
     handler: () => {
       throw error;
@@ -75,7 +76,7 @@ describe('route の実行', () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ title: 'a' });
     expect(clock).toHaveBeenCalledTimes(1);
-    expect(authenticateUser).toHaveBeenCalledWith(expect.objectContaining({ now }));
+    expect(authenticateUser).toHaveBeenCalledWith(expect.objectContaining({ context: { now } }));
   });
 
   it('認証できなければ、入力より先に 401', async () => {
@@ -144,6 +145,24 @@ describe('route の実行', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('fields は先頭の 100 件まで', async () => {
+    const route = defineRoute({
+      method: 'post',
+      path: '/api/many',
+      access: 'public',
+      request: { json: z.strictObject({ a: z.array(z.boolean()).max(1000) }) },
+      response: null,
+      handler: () => undefined,
+    });
+
+    const res = await setup([route]).app.request(
+      '/api/many',
+      json(JSON.stringify({ a: Array.from({ length: 200 }, () => 1) })),
+    );
+
+    expect((await errorBody(res)).fields).toHaveLength(100);
+  });
+
   it('1 MB を超える body は 413', async () => {
     const res = await setup([createPost]).app.request(
       '/api/posts',
@@ -158,7 +177,7 @@ describe('route の実行', () => {
       method: 'get',
       path: '/api/posts',
       access: 'public',
-      request: { query: z.strictObject({ tag: z.array(z.string()) }) },
+      request: { query: z.strictObject({ tag: z.array(Text).max(3) }) },
       response: z.object({ tag: z.array(z.string()) }),
       handler: (_ctx, { query }) => query,
     });
@@ -170,11 +189,11 @@ describe('route の実行', () => {
 
   it('query の配列の項目は、値が 1 つでも配列にする', async () => {
     const Query = z.strictObject({
-      ids: z.array(z.string()),
-      tags: z.array(z.string()).optional(),
-      states: z.array(z.string()).default([]),
-      name: z.string().optional(),
-      either: z.union([z.string(), z.array(z.string())]).optional(),
+      ids: z.array(Text).max(3),
+      tags: z.array(Text).max(3).optional(),
+      states: z.array(Text).max(3).default([]),
+      name: Text.optional(),
+      either: z.union([Text, z.array(Text).max(3)]).optional(),
     });
     const route = defineRoute({
       method: 'get',
@@ -209,7 +228,7 @@ describe('route の実行', () => {
         access: 'public',
         request: {
           params: z.strictObject(
-            Object.fromEntries([...path.matchAll(/:(\w+)/g)].map((m) => [m[1] ?? '', z.string()])),
+            Object.fromEntries([...path.matchAll(/:(\w+)/g)].map((m) => [m[1] ?? '', Text])),
           ),
         },
         response: z.object({ name: z.string() }),
@@ -295,7 +314,7 @@ describe('route の実行', () => {
       method: 'get',
       path: '/api/fail/:otherId',
       access: 'public',
-      request: { params: z.strictObject({ otherId: z.string() }) },
+      request: { params: z.strictObject({ otherId: Text }) },
       response: null,
       handler: () => undefined,
     });

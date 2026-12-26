@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import { TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
+import { testOptions } from './test-options.ts';
 import { startServer, type RunningServer, type ServerOptions } from './server.ts';
 
 const HOST = '127.0.0.1';
@@ -17,7 +18,7 @@ afterEach(async () => {
 
 async function start(options: Partial<ServerOptions> = {}): Promise<RunningServer> {
   const server = await startServer({
-    app: createApp(),
+    app: createApp(testOptions),
     host: HOST,
     port: 0,
     tls: false,

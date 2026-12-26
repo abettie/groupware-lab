@@ -116,6 +116,9 @@ function boundaryRules(root, index) {
 
 const platform = '^apps/server/src/platform/';
 const dbTests = '^apps/server/test/';
+// 外部キーのために、schema.ts どうしは部品をまたいで参照できる
+const platformSchema = `${platform}[^/]+/schema(\\.ts$|/)`;
+const anySchema = `(${schemaFile}|${platformSchema})`;
 
 /**
  * platform の部品の公開の境界と、参照元を限る module。
@@ -144,13 +147,23 @@ function platformRules() {
   return [
     {
       ...publicOnly,
-      from: { path: `${platform}([^/]+)/` },
+      from: { path: `${platform}([^/]+)/`, pathNot: platformSchema },
       to: { path: `${platform}[^/]+/`, pathNot: [`${platform}$1/`, published] },
     },
     {
       ...publicOnly,
-      from: { path: '^apps/', pathNot: [`${platform}[^/]+/`, dbTests] },
+      from: { path: `${platform}([^/]+)/schema(\\.ts$|/)` },
+      to: { path: `${platform}[^/]+/`, pathNot: [`${platform}$1/`, published, platformSchema] },
+    },
+    {
+      ...publicOnly,
+      from: { path: '^apps/', pathNot: [`${platform}[^/]+/`, dbTests, schemaFile] },
       to: { path: `${platform}[^/]+/`, pathNot: published },
+    },
+    {
+      ...publicOnly,
+      from: { path: schemaFile },
+      to: { path: `${platform}[^/]+/`, pathNot: [published, platformSchema] },
     },
     {
       ...publicOnly,
@@ -180,7 +193,8 @@ function platformRules() {
       },
       to: {
         path: `${platform}tenant/`,
-        pathNot: '/control-schema(\\.ts$|/)',
+        // tenant の table は、外部キーのために schema.ts から参照する(部品の境界の規則が限る)
+        pathNot: ['/control-schema(\\.ts$|/)', platformSchema],
         dependencyTypesNot: ['type-only'],
       },
     },
@@ -325,7 +339,7 @@ export default {
       severity: 'error',
       from: {},
       // schema どうしだけの循環は許す
-      to: { circular: true, via: { pathNot: schemaFile } },
+      to: { circular: true, via: { pathNot: anySchema } },
     },
     {
       name: 'external-client-only-in-platform',

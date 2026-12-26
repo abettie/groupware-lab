@@ -1,11 +1,13 @@
 import { appendFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemClock } from '../../src/platform/clock/index.ts';
 import { loadMigrations } from '../../src/platform/db/internal.ts';
+import { opsPasswordName } from '../../src/platform/secrets/index.ts';
 import { migrateAll, type OpsEnvironment } from '../../src/platform/ops/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
-import { unavailableReason } from '../support/errors.ts';
+import { codeOf, unavailableReason } from '../support/errors.ts';
 import { copyMigrations, type ExtraMigration } from '../support/migrations.ts';
 
 let cluster: TestCluster;
@@ -62,7 +64,7 @@ const usable = async (tenant: TestTenant, env: OpsEnvironment) => {
   const connections = cluster.createConnections({
     requiredSchemaVersion: env.migrations.tenant.latest,
   });
-  const work = connections.open(tenant.id, systemClock());
+  const work = connections.open(tenant.id, { now: systemClock() });
   return work.then(
     () => 'usable',
     () => unavailableReason(work),
@@ -127,6 +129,40 @@ describe('migration', () => {
       ['first_table', 'second_table', 'third_table'],
     );
     expect(await migrateAll(fixed)).toEqual({ migrated: [a.id, b.id], pending: [] });
+  });
+
+  const withLocked = async (tenant: TestTenant, milliseconds: number, sql: string) => {
+    const locker = await cluster.connect({
+      user: cluster.env.names.opsUser,
+      password: (await cluster.env.secrets.get(opsPasswordName)) ?? '',
+      database: tenant.database,
+    });
+    await locker.query('BEGIN');
+    await locker.query('LOCK TABLE public.first_table IN ACCESS EXCLUSIVE MODE');
+    const released = sleep(milliseconds).then(() => locker.query('COMMIT'));
+    const env = environment(
+      [...applied(), added('locked', 4, sql)],
+      ['first_table', 'second_table', 'third_table'],
+    );
+    const result = await migrateAll(env);
+    await released;
+    return result;
+  };
+
+  it('lock が空かなければ、やり直した後に失敗する', async () => {
+    const before = await state(a);
+    const started = performance.now();
+    const result = await withLocked(a, 25_000, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
+    expect(result).toMatchObject({ migrated: [], failed: { tenantId: a.id } });
+    expect(await codeOf(Promise.reject(result.failed?.error as Error))).toBe('55P03');
+    // 3 秒の待ちが 6 回と、1 秒の間隔が 5 回
+    expect(performance.now() - started).toBeGreaterThan(20_000);
+    expect(await state(a)).toEqual(before);
+  }, 60_000);
+
+  it('途中で lock が空けば、やり直して完了する', async () => {
+    const result = await withLocked(a, 4_500, 'ALTER TABLE "first_table" ADD COLUMN "x" integer;');
+    expect(result).toEqual({ migrated: [a.id, b.id], pending: [] });
   });
 
   const applied = () => [first(), second(), third()];

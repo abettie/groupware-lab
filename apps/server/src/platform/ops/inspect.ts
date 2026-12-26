@@ -76,5 +76,12 @@ export async function inspect(
      WHERE p.prosecdef AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`,
     [],
   );
+  // 使わない機能。table の権限の外で、データを置いたり権限を広げたりできる
+  await add('large object がある', 'SELECT oid::text AS name FROM pg_largeobject_metadata', []);
+  await add(
+    '既定の権限(ALTER DEFAULT PRIVILEGES)がある',
+    'SELECT pg_get_userbyid(defaclrole) AS name FROM pg_default_acl',
+    [],
+  );
   return violations;
 }

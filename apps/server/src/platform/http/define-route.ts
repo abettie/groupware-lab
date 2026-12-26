@@ -5,7 +5,7 @@ import type { BlankEnv, BlankSchema, Schema } from 'hono/types';
 import type { JSONParsed } from 'hono/utils/types';
 import type { z } from 'zod';
 import type { PublicContext, SystemContext, UserContext } from '../tenant/index.ts';
-import { schemaFields } from './schema-fields.ts';
+import { checkResponseSchema, schemaFields } from './schema-fields.ts';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
@@ -130,8 +130,14 @@ function check(route: AnyRoute, status: SuccessStatus | undefined): void {
   }
   if (request.query && !objectKeys(request.query)) fail('query は z.strictObject にしてください');
   for (const schema of [request.params, request.query, request.json]) {
-    if (schema) schemaFields(schema);
+    if (!schema) continue;
+    for (const { path: field, kind, bounded } of schemaFields(schema)) {
+      if (kind === 'string' && !bounded) {
+        fail(`${field.join('.')} の文字列に長さの上限(.max)がありません`);
+      }
+    }
   }
+  if (response) checkResponseSchema(response);
 }
 
 export function defineRoute<

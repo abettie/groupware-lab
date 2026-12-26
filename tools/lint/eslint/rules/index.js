@@ -5,6 +5,7 @@ import noEnvAccess from './no-env-access.js';
 import noForgedContext from './no-forged-context.js';
 import noImportMetaEnv from './no-import-meta-env.js';
 import noLocalTime from './no-local-time.js';
+import noModuleState from './no-module-state.js';
 import noRawHtml from './no-raw-html.js';
 import noRawTable from './no-raw-table.js';
 import noUnsafeServerApi from './no-unsafe-server-api.js';
@@ -22,6 +23,7 @@ export default {
     'no-forged-context': noForgedContext,
     'no-import-meta-env': noImportMetaEnv,
     'no-local-time': noLocalTime,
+    'no-module-state': noModuleState,
     'no-raw-html': noRawHtml,
     'no-raw-table': noRawTable,
     'no-unsafe-server-api': noUnsafeServerApi,
