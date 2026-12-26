@@ -29,6 +29,7 @@ import {
   setSessionCookie,
   touchSession,
 } from './sessions.ts';
+import { createSourceGate } from './source-gate.ts';
 import {
   countAttempt,
   deleteStaleThrottles,
@@ -62,6 +63,7 @@ const isInactive = (error: unknown) =>
 export function createAuthService(options: AuthServiceOptions): AuthService {
   const { control, connections, limits, hasher } = options;
   const limiter = createHashLimiter(limits.hash);
+  const sources = createSourceGate(limits.source);
   // 該当者がいない場合にも同じ計算をするための hash
   const dummy = hasher.hash(randomBytes(32).toString('base64url'));
   // 失敗は、使うときに分かる
@@ -170,37 +172,58 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     setSessionCookie(cookies, token, limits);
   }
 
+  async function attemptLogin(
+    ctx: PublicContext,
+    cookies: HostCookies,
+    input: LoginInput,
+    keys: ThrottleKeys,
+  ): Promise<void> {
+    // 混んでいる場合は、回数を数える前に断る
+    const ticket = limiter.reserve();
+    if (!ticket) throw new AppError('unavailable', { retryAfterSeconds: 5 });
+    try {
+      const attempt = await countAttempt(control, keys, ctx.now, limits);
+      if (attempt.rejected !== null) {
+        // ログイン ID の制限は覚えない(接続元の回数で止まる)
+        if (attempt.rejected === 'ip') {
+          sources.remember(keys.ip, new Date(ctx.now.getTime() + attempt.retryAfterSeconds * 1000));
+        }
+        if (attempt.ipBlockStarted) ctx.log.warn('login_ip_blocked');
+        ctx.log.info('login_rejected', { limit: attempt.rejected });
+        throw new AppError('rate_limited', { retryAfterSeconds: attempt.retryAfterSeconds });
+      }
+
+      const tenantCtx = await openTenant(ctx, input.tenantCode);
+      if (!tenantCtx) {
+        const passwordHash = await dummy;
+        await ticket.run(() => hasher.verify(passwordHash, input.password));
+        ctx.log.info('login_unknown_tenant');
+        throw invalidCredentials();
+      }
+      const { user, session } = await verifyInTenant(ticket, tenantCtx, input);
+      // 書き込みが遅くても枠が埋まらないように、計算が終わったら返す
+      ticket.release();
+      if (!session) {
+        await recordFailure(tenantCtx, user, attempt.loginBlockSeconds);
+        throw invalidCredentials();
+      }
+      await startSession(tenantCtx, cookies, session, keys, attempt.ipWindow);
+    } finally {
+      ticket.release();
+    }
+  }
+
   return {
     async login(ctx, cookies, input) {
-      // 混んでいる場合は、回数を数える前に断る
-      const ticket = limiter.reserve();
-      if (!ticket) throw new AppError('unavailable', { retryAfterSeconds: 5 });
+      const keys = throttleKeys(input, ctx.request.ipAddress);
+      const source = sources.enter(keys.ip, ctx.now);
+      if (source.retryAfterSeconds !== null) {
+        throw new AppError('rate_limited', { retryAfterSeconds: source.retryAfterSeconds });
+      }
       try {
-        const keys = throttleKeys(input, ctx.request.ipAddress);
-        const attempt = await countAttempt(control, keys, ctx.now, limits);
-        if (attempt.rejected !== null) {
-          if (attempt.ipBlockStarted) ctx.log.warn('login_ip_blocked');
-          ctx.log.info('login_rejected', { limit: attempt.rejected });
-          throw new AppError('rate_limited', { retryAfterSeconds: attempt.retryAfterSeconds });
-        }
-
-        const tenantCtx = await openTenant(ctx, input.tenantCode);
-        if (!tenantCtx) {
-          const passwordHash = await dummy;
-          await ticket.run(() => hasher.verify(passwordHash, input.password));
-          ctx.log.info('login_unknown_tenant');
-          throw invalidCredentials();
-        }
-        const { user, session } = await verifyInTenant(ticket, tenantCtx, input);
-        // 書き込みが遅くても枠が埋まらないように、計算が終わったら返す
-        ticket.release();
-        if (!session) {
-          await recordFailure(tenantCtx, user, attempt.loginBlockSeconds);
-          throw invalidCredentials();
-        }
-        await startSession(tenantCtx, cookies, session, keys, attempt.ipWindow);
+        await attemptLogin(ctx, cookies, input, keys);
       } finally {
-        ticket.release();
+        source.leave();
       }
     },
 

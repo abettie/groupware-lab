@@ -49,6 +49,10 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...aws, APP_ORIGIN: 'http://app.example' })).toThrow('https');
   });
 
+  it.each(['0', '1'])('AWS の TRUSTED_PROXY_HOPS が %s なら起動しない', (value) => {
+    expect(() => loadApiConfig({ ...aws, TRUSTED_PROXY_HOPS: value })).toThrow('2 以上');
+  });
+
   it.each([
     ['APP_ORIGIN', 'https://app.example/'],
     ['APP_ORIGIN', 'https://app.example/path'],

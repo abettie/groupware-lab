@@ -38,6 +38,8 @@ export interface TestUser {
 export async function addUser(
   tenant: TestTenant,
   options: {
+    /** 別のテナントに、同じ ID のユーザーを作る場合 */
+    id?: string;
     loginId?: string;
     password?: string;
     hasher?: PasswordHasher;
@@ -52,8 +54,8 @@ export async function addUser(
     hasher = argon2Hasher,
     disabled = false,
     invited = false,
+    id = randomUUID(),
   } = options;
-  const id = randomUUID();
   await tenant.ops.query(
     `INSERT INTO users (id, login_id, display_name, email, disabled_at)
      VALUES ($1, $2, $3, $4, $5)`,
@@ -95,9 +97,14 @@ export const newAddress = () => {
 
 export function createAuthFixture(
   cluster: TestCluster,
-  options: Partial<Omit<AuthOptions, 'control'>> & { trustedProxyHops?: number } = {},
+  options: Partial<AuthOptions> & { trustedProxyHops?: number } = {},
 ): AuthFixture {
-  const { trustedProxyHops = 1, connections = cluster.connections, ...auth } = options;
+  const {
+    trustedProxyHops = 1,
+    connections = cluster.connections,
+    control = cluster.control,
+    ...auth
+  } = options;
   const clock = {
     now: new Date('2026-06-01T00:00:00.000Z'),
     advance(ms: number) {
@@ -107,7 +114,7 @@ export function createAuthFixture(
   const log = captureLog();
   const app = createApp({
     routes: apiRoutes,
-    authenticator: createAuth({ control: cluster.control, connections, ...auth }),
+    authenticator: createAuth({ control, connections, ...auth }),
     clock: () => clock.now,
     log: log.log,
     appOrigin: ORIGIN,

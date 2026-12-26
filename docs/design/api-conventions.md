@@ -32,7 +32,7 @@
 - 自分のデータは `/api/me/` に置く（`/api/me/profile`、`/api/me/notifications`）。自分の user ID を送らせない。下の path ごとに、持つ機能を 1 つに決める。`/api/me`（ユーザーと権限）と `/api/me/password` は `platform/auth`、`/api/me/profile` は `user-admin`、`/api/me/managed-organizations`（自分が上長である組織）は `directory`、`/api/me/notifications` と `/api/me/notification-settings` は `notification`。
 - 本人以外の勤怠のように対象者を選ぶ場合は、`GET /api/attendance?userId=…&month=…` のように指定する。省いた場合は本人とする。
 - `GET` でデータを変更しない。既読にする操作も `POST` にする。監査ログの記録だけは例外とする。
-- 変更する request は、`Content-Type: application/json` だけを受け付ける。
+- 本文のある request は、`Content-Type: application/json` だけを受け付ける。
 - 1 つの path の処理は 1 つの機能だけが持つ。tenant ID は URL、body、header のどこにも置かない。
 - PATCH は、送られた項目だけを変える。`null` は「値を消す」を意味する。
 

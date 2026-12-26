@@ -51,6 +51,10 @@ export function loadApiConfig(
   if (connection.aws.target === 'aws' && !appOrigin.startsWith('https:')) {
     throw new Error('AWS_TARGET=aws の APP_ORIGIN は https にしてください');
   }
+  // CloudFront と ALB の 2 段。少ないと、接続元が proxy の address になる
+  if (connection.aws.target === 'aws' && trustedProxyHops < 2) {
+    throw new Error('AWS_TARGET=aws の TRUSTED_PROXY_HOPS は 2 以上にしてください');
+  }
   return {
     ...server,
     ...connection,

@@ -16,20 +16,18 @@ export function App() {
   const [client] = useState(createQueryClient);
   const [router] = useState(() => createBrowserRouter(routes));
 
-  useEffect(() => {
-    // 同時に複数の 401 が来ても、移るのは 1 回にする
-    let leaving = false;
-    return onUnauthenticated(() => {
-      const { location, navigation } = router.state;
-      const { pathname, search, hash } = navigation.location ?? location;
-      if (leaving || isLoginPath(pathname)) return;
-      leaving = true;
-      const from = `${pathname}${search}${hash}`;
-      void leaveToLogin((to, options) => router.navigate(to, options), client, from).finally(() => {
-        leaving = false;
-      });
-    });
-  }, [client, router]);
+  useEffect(
+    () =>
+      onUnauthenticated(() => {
+        const { location, navigation } = router.state;
+        const { pathname, search, hash } = navigation.location ?? location;
+        // 続けて届いた 401 で、戻り先を失わない
+        if (isLoginPath(pathname)) return;
+        const from = `${pathname}${search}${hash}`;
+        void leaveToLogin((to, options) => router.navigate(to, options), client, from);
+      }),
+    [client, router],
+  );
 
   return (
     <QueryClientProvider client={client}>

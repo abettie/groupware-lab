@@ -61,7 +61,8 @@ sequenceDiagram
     rect rgb(245, 255, 245)
     Note over B,H: 以後の request
     B->>A: cookie
-    A->>C: token の hash で session とテナントの状態を確認
+    A->>C: token の hash で session（期限）を確認
+    A->>C: session の tenant ID で、テナントの状態を確認
     A->>T: session の tenant ID で接続し、照合
     A->>T: ユーザーの有効、session_stamp、ロールを 1 回で確認
     A->>A: route の access を満たすか確認

@@ -1,5 +1,5 @@
 import { createServer as createHttpsServer } from 'node:https';
-import type { Server } from 'node:http';
+import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { createAdaptorServer } from '@hono/node-server';
 import type { App } from './app.ts';
@@ -13,6 +13,8 @@ const IDLE_SWEEP_MS = 100;
 // 少しずつ送って接続を占有する request を打ち切る
 const HEADERS_TIMEOUT_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+// 上の 2 つの期限切れを調べる間隔。既定の 30 秒では、打ち切りが遅れる
+const TIMEOUT_CHECK_INTERVAL_MS = 5_000;
 const MAX_CONNECTIONS = 1000;
 
 export interface ServerOptions {
@@ -30,10 +32,16 @@ export interface RunningServer {
 }
 
 export async function createNodeServer({ app, tls }: ServerOptions): Promise<Server> {
-  const options = tls
-    ? { createServer: createHttpsServer, serverOptions: await createSelfSignedCertificate() }
-    : {};
-  const server = createAdaptorServer({ fetch: app.fetch, ...options }) as Server;
+  // connectionsCheckingInterval は、作成のときにだけ指定できる
+  const serverOptions = {
+    connectionsCheckingInterval: TIMEOUT_CHECK_INTERVAL_MS,
+    ...(tls && (await createSelfSignedCertificate())),
+  };
+  const server = createAdaptorServer({
+    fetch: app.fetch,
+    createServer: tls ? createHttpsServer : createHttpServer,
+    serverOptions,
+  }) as Server;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;

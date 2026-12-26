@@ -258,10 +258,11 @@ sequenceDiagram
     participant H as 機能の処理
     participant T as テナント DB
     B->>M: request（session の cookie）
-    M->>C: token の hash で session とテナントを検索
-    C-->>M: tenant ID、user ID、テナントの状態
-    Note over M: 見つからない、期限切れ、<br/>停止中なら 401
+    M->>C: token の hash で session を検索
+    C-->>M: tenant ID、user ID
+    Note over M: 見つからない、期限切れなら 401
     M->>R: tenant ID
+    R->>C: テナントの状態を確認（停止中なら 401）
     R->>T: テナント専用の user で接続
     R->>T: DB 内の tenant ID を照合（新しい接続ごと）
     Note over R,T: 一致しなければ接続を破棄して失敗
@@ -339,7 +340,7 @@ stateDiagram-v2
 | 対象 | 分け方 | 取り違えを防ぐ方法 |
 |---|---|---|
 | ファイル | 1 bucket、`tenants/{tenant ID}/` の prefix | key は `TenantContext` を受け取る共通部品だけが作り、クライアントから受け取らない。URL の発行と削除の直前に、DB から読んだ key も含めて、自テナントの prefix で始まることを照合する |
-| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定と、テナントごとの接続（4.3）だけ。session、権限、業務データは保存しない |
+| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定、テナントごとの接続（4.3）、接続元ごとのログインの制限（[認証](detail/auth.md) 5 章）だけ。session、権限、業務データは保存しない |
 | 非同期処理 | テナントの DB の中に job を置く | job はその DB の接続からしか取り出せない。message に tenant ID を入れて信用する必要がない（6 章） |
 | メール | テナントの worker の処理から送る | 宛先と内容は、`ctx.db` から読んだものだけを使う |
 | 監査ログ | テナントの DB の table | 閲覧 API は自テナントの DB だけを読む。システム管理者の操作は共通 DB に記録する |

@@ -50,11 +50,15 @@ export interface ServeOptions {
   readonly appOrigin: string;
   /** API の前にある、X-Forwarded-For に address を足す proxy の数 */
   readonly trustedProxyHops: number;
+  /** 公開 API の本文の受信の期限。テストが短くする */
+  readonly publicBodyTimeoutMs?: number;
 }
 
 const maxBodyBytes = 1024 * 1024;
 /** 認証の前の body は小さくする */
 const maxPublicBodyBytes = 16 * 1024;
+/** 認証の前の request に、接続を長く持たせない */
+const defaultPublicBodyTimeoutMs = 10_000;
 const maxFieldErrors = 100;
 
 function createContext({ clock, log, trustedProxyHops }: ServeOptions, c?: Context): PublicContext {
@@ -96,7 +100,14 @@ async function authorize(
 
 const invalidBody = () => new InvalidInputError([{ path: '', code: 'invalid' }]);
 
-async function readJson(request: Request, maxBytes: number): Promise<unknown> {
+/** 本文を送り切らない request。接続を閉じる */
+class BodyTimeoutError extends InvalidInputError {
+  constructor() {
+    super([{ path: '', code: 'invalid' }]);
+  }
+}
+
+async function readJson(request: Request, maxBytes: number, timeoutMs?: number): Promise<unknown> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
   if (type !== 'application/json' || !request.body) throw invalidBody();
 
@@ -104,13 +115,26 @@ async function readJson(request: Request, maxBytes: number): Promise<unknown> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = (request.body as ReadableStream<Uint8Array>).getReader();
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    size += read.value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      throw new AppError('payload_too_large');
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    if (timeoutMs === undefined) return;
+    timer = setTimeout(() => {
+      reject(new BodyTimeoutError());
+    }, timeoutMs);
+  });
+  // cancel すると、応答を返す前に接続が切れるので、読むのをやめるだけにする
+  const next = () => Promise.race([reader.read(), expired]);
+  try {
+    for (let read = await next(); !read.done; read = await next()) {
+      size += read.value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new AppError('payload_too_large');
+      }
+      chunks.push(read.value);
     }
-    chunks.push(read.value);
+  } finally {
+    clearTimeout(timer);
   }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
@@ -139,7 +163,11 @@ function readQuery(url: string, arrays: ReadonlySet<string>): unknown {
   );
 }
 
-async function readInput(route: AnyRoute, c: Context): Promise<Record<string, unknown>> {
+async function readInput(
+  route: AnyRoute,
+  c: Context,
+  { publicBodyTimeoutMs = defaultPublicBodyTimeoutMs }: ServeOptions,
+): Promise<Record<string, unknown>> {
   const { params, query, json } = route.request;
   const input: Record<string, unknown> = {};
   const fields: FieldError[] = [];
@@ -156,8 +184,11 @@ async function readInput(route: AnyRoute, c: Context): Promise<Record<string, un
   if (params) await parse('params', params, c.req.param());
   if (query) await parse('query', query, readQuery(c.req.url, arrayKeys(query)));
   if (json) {
-    const maxBytes = route.access === 'public' ? maxPublicBodyBytes : maxBodyBytes;
-    await parse('json', json, await readJson(c.req.raw, maxBytes));
+    const body =
+      route.access === 'public'
+        ? readJson(c.req.raw, maxPublicBodyBytes, publicBodyTimeoutMs)
+        : readJson(c.req.raw, maxBodyBytes);
+    await parse('json', json, await body);
   }
   if (fields.length > 0) throw new InvalidInputError(fields.slice(0, maxFieldErrors));
   return input;
@@ -219,7 +250,7 @@ async function run(route: AnyRoute, exchange: Exchange, options: ServeOptions): 
   options.authenticator.startRequest?.({ context: base, cookies });
   const ctx = await authorize(route, cookies, base, options);
   if (route.access !== 'public') exchange.log = ctx.log;
-  const input = await readInput(route, c);
+  const input = await readInput(route, c, options);
   const result = await route.handler(ctx, input);
   assertAudited(route, base.request);
   if (route.response === null) return c.body(null, 204);
@@ -236,6 +267,7 @@ function errorResponse(exchange: Exchange, error: unknown): Response {
   if (appError.retryAfterSeconds !== undefined) {
     c.header('Retry-After', String(appError.retryAfterSeconds));
   }
+  if (appError instanceof BodyTimeoutError) c.header('Connection', 'close');
   const body = { code: appError.code, requestId: base.request.id, ...fields };
   return c.json({ error: body }, appError.status);
 }

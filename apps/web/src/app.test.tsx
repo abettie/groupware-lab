@@ -1,4 +1,5 @@
 import type { MeOutput } from '@groupware-lab/contract/auth';
+import { notifications } from '@mantine/notifications';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,9 +8,13 @@ import { setViewport } from './shared/test/viewport.ts';
 
 const storageKey = 'groupware-lab:tenant-code';
 
-const me = (displayName = '山田 太郎', id = '00000000-0000-4000-8000-000000000001'): MeOutput => ({
+const me = (
+  displayName = '山田 太郎',
+  id = '00000000-0000-4000-8000-000000000001',
+  tenantCode = 'alpha',
+): MeOutput => ({
   user: { id, loginId: 'taro', displayName },
-  tenant: { code: 'alpha', name: '株式会社アルファ' },
+  tenant: { code: tenantCode, name: '株式会社アルファ' },
   permissions: [],
 });
 
@@ -49,6 +54,47 @@ const currentPath = () =>
   `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
 const field = (label: string) => screen.getByLabelText(new RegExp(`^${label}( \\*)?$`));
+
+/** 1 回目だけ応答し、以後は next を返す(既定は待たせ続ける) */
+function once(first: () => Response, next: Handler = () => new Promise(() => undefined)): Handler {
+  let count = 0;
+  return (body, init) => {
+    count += 1;
+    return count === 1 ? first() : next(body, init);
+  };
+}
+
+const healthOk = () => Response.json({ status: 'ok' });
+
+/** 別の tab から戻ったときの読み直し */
+function refocus() {
+  act(() => {
+    window.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/** アドレスの変更で、SPA のまま画面を移る。idx は router が履歴に持つ番号 */
+function visit(path: string) {
+  act(() => {
+    const { idx } = window.history.state as { idx: number };
+    window.history.pushState({ idx: idx + 1, key: 'visit', usr: null }, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+}
+
+async function showNotification() {
+  act(() => {
+    // 時間で消えると、消す処理がなくても通ってしまう
+    notifications.show({ message: '前の人の通知', autoClose: false });
+  });
+  expect(await screen.findByText('前の人の通知')).toBeDefined();
+}
+
+async function expectNoNotification() {
+  await waitFor(() => {
+    expect(screen.queryByText('前の人の通知')).toBeNull();
+  });
+}
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -112,22 +158,40 @@ describe('テナントの枠', () => {
     expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeDefined();
   });
 
-  it('読み直して利用者が替わっていたら、枠を作り直し、前の cache を使わない', async () => {
-    let current = me();
-    const { calls } = stubApi({ 'GET /api/me': () => Response.json(current) });
-    show();
+  it.each([
+    ['利用者', me('佐藤 花子', '00000000-0000-4000-8000-000000000002')],
+    ['テナント(user の ID は同じ)', me('佐藤 花子', undefined, 'beta')],
+  ])(
+    '読み直して%sが替わっていたら、枠を作り直し、前の cache と通知を残さない',
+    async (_name, next) => {
+      let current = me();
+      stubApi({ 'GET /api/me': () => Response.json(current), 'GET /api/health': once(healthOk) });
+      show();
+      await screen.findByText('API に接続しました');
+      await showNotification();
+      const header = screen.getByRole('banner');
+
+      current = next;
+      refocus();
+
+      expect(await screen.findByRole('button', { name: '佐藤 花子' })).toBeDefined();
+      expect(await screen.findByText('確認しています')).toBeDefined();
+      expect(screen.queryByText('API に接続しました')).toBeNull();
+      expect(screen.getByRole('banner')).not.toBe(header);
+      await expectNoNotification();
+    },
+  );
+
+  it('ログイン中にログイン画面でログインし直すと、前の人の cache を使わない', async () => {
+    stubApi({ 'GET /api/me': once(() => Response.json(me())) });
+    const user = show();
     await screen.findByText('API に接続しました');
-    const before = calls('GET /api/health').length;
 
-    current = me('佐藤 花子', '00000000-0000-4000-8000-000000000002');
-    act(() => {
-      window.dispatchEvent(new Event('visibilitychange'));
-    });
+    visit('/login');
+    await fill(user, { tenantCode: 'alpha' });
 
-    expect(await screen.findByRole('button', { name: '佐藤 花子' })).toBeDefined();
-    await waitFor(() => {
-      expect(calls('GET /api/health').length).toBeGreaterThan(before);
-    });
+    expect(await screen.findByText('読み込んでいます')).toBeDefined();
+    expect(screen.queryByRole('button', { name: '山田 太郎' })).toBeNull();
   });
 });
 
@@ -174,6 +238,64 @@ describe('401', () => {
     expect(window.history.state).toMatchObject({ usr: { from: '/?tab=a' } });
     expect(screen.queryByText('株式会社アルファ')).toBeNull();
     expect(meCalls).toBe(1);
+  });
+
+  it('通知と cache を消して移り、ログインし直しても前の結果を出さない', async () => {
+    stubApi({
+      'GET /api/health': once(
+        healthOk,
+        once(() => apiError(401, 'unauthenticated')),
+      ),
+    });
+    const user = show();
+    await screen.findByText('API に接続しました');
+    await showNotification();
+
+    refocus();
+
+    expect(await screen.findByRole('heading', { name: 'ログイン' })).toBeDefined();
+    await expectNoNotification();
+    await fill(user, { tenantCode: 'alpha' });
+    expect(await screen.findByText('確認しています')).toBeDefined();
+    expect(screen.queryByText('API に接続しました')).toBeNull();
+  });
+
+  it('移った後は、ログインせずに戻っても前の人の表示を出さない', async () => {
+    stubApi({
+      'GET /api/me': once(() => Response.json(me())),
+      'GET /api/health': () => apiError(401, 'unauthenticated'),
+    });
+    show();
+    await screen.findByRole('heading', { name: 'ログイン' });
+
+    visit('/');
+
+    expect(await screen.findByText('読み込んでいます')).toBeDefined();
+    expect(screen.queryByRole('button', { name: '山田 太郎' })).toBeNull();
+  });
+
+  it('401 が同時に来ても、戻り先を保って移る。後から届いても変えない', async () => {
+    let late: (response: Response) => void = () => undefined;
+    const unauthenticated = () => apiError(401, 'unauthenticated');
+    stubApi({
+      'GET /api/me': once(() => Response.json(me()), unauthenticated),
+      'GET /api/health': once(
+        healthOk,
+        once(unauthenticated, () => new Promise<Response>((resolve) => (late = resolve))),
+      ),
+    });
+    show('/?tab=a');
+    await screen.findByText('API に接続しました');
+
+    refocus();
+    await screen.findByRole('heading', { name: 'ログイン' });
+
+    expect(window.history.state).toMatchObject({ usr: { from: '/?tab=a' } });
+    await act(async () => {
+      late(unauthenticated());
+      await Promise.resolve();
+    });
+    expect(window.history.state).toMatchObject({ usr: { from: '/?tab=a' } });
   });
 
   it('ログイン画面の invalid_credentials では移らず、パスワードだけを空にする', async () => {
@@ -309,6 +431,33 @@ describe('ログアウト', () => {
     expect(window.history.state).not.toHaveProperty('usr.from');
     const [, init] = calls('POST /api/auth/logout')[0] ?? [];
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  it('通知と cache を消して移り、ログインし直しても前の結果を出さない', async () => {
+    stubApi({ 'GET /api/health': once(healthOk) });
+    const user = show();
+    await screen.findByText('API に接続しました');
+    await showNotification();
+
+    await logout(user);
+
+    expect(await screen.findByRole('heading', { name: 'ログイン' })).toBeDefined();
+    await expectNoNotification();
+    await fill(user, { tenantCode: 'alpha' });
+    expect(await screen.findByText('確認しています')).toBeDefined();
+    expect(screen.queryByText('API に接続しました')).toBeNull();
+  });
+
+  it('ログアウトの後は、ログインせずに戻っても前の人の表示を出さない', async () => {
+    stubApi({ 'GET /api/me': once(() => Response.json(me())) });
+    const user = show();
+    await logout(user);
+    await screen.findByRole('heading', { name: 'ログイン' });
+
+    visit('/');
+
+    expect(await screen.findByText('読み込んでいます')).toBeDefined();
+    expect(screen.queryByRole('button', { name: '山田 太郎' })).toBeNull();
   });
 
   it('失敗したら知らせて、ログイン中のままにする', async () => {

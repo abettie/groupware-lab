@@ -1,9 +1,11 @@
 import { Agent, request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { connect } from 'node:net';
-import { TLSSocket } from 'node:tls';
+import { connect as connectTls, TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createApp } from './app.ts';
+import { defineRoute } from './define-route.ts';
 import { testOptions } from './test-options.ts';
 import { createNodeServer, startServer, type RunningServer, type ServerOptions } from './server.ts';
 
@@ -87,6 +89,7 @@ describe('startServer', () => {
     expect(server).toMatchObject({
       headersTimeout: 20_000,
       requestTimeout: 30_000,
+      connectionsCheckingInterval: 5_000,
       maxConnections: 1000,
     });
   });
@@ -123,6 +126,66 @@ describe('startServer', () => {
 
     expect(result).toEqual({ body: '{"status":"ok"}', subject: 'groupware-api' });
     await expect(get(server.port)).rejects.toThrow();
+  });
+
+  describe('公開 API の本文の期限', () => {
+    const echo = defineRoute({
+      method: 'post',
+      path: '/api/echo',
+      access: 'public',
+      audit: 'none',
+      request: { json: z.strictObject({ text: z.string().max(10) }) },
+      response: z.object({ text: z.string() }),
+      handler: (_ctx, { json }) => json,
+    });
+    const app = createApp({ ...testOptions, routes: [echo], publicBodyTimeoutMs: 300 });
+    const body = '{"text":"a"}';
+    const head = [
+      'POST /api/echo HTTP/1.1',
+      `Host: ${HOST}`,
+      `Origin: ${testOptions.appOrigin}`,
+      'Content-Type: application/json',
+      `Content-Length: ${String(body.length)}`,
+      '',
+      '',
+    ].join('\r\n');
+
+    /** 本文の先頭を送り、rest があれば後から送る。接続が閉じるまでの応答を返す */
+    async function exchange(tls: boolean, first: string, rest?: string): Promise<string> {
+      const server = await start({ app, tls });
+      const socket = tls
+        ? connectTls({ host: HOST, port: server.port, rejectUnauthorized: false })
+        : connect(server.port, HOST);
+      let received = '';
+      socket.setEncoding('utf8').on('data', (chunk) => {
+        received += String(chunk);
+        // 間に合った応答は keep-alive なので、こちらから閉じる
+        if (rest !== undefined && received.endsWith('}')) socket.end();
+      });
+      socket.write(head + first);
+      if (rest !== undefined) setTimeout(() => socket.write(rest), 100);
+      await new Promise((resolve, reject) => socket.once('close', resolve).once('error', reject));
+      return received;
+    }
+
+    it.each([false, true])(
+      '送り切らないと 400 を返して閉じる(TLS: %s)',
+      async (tls) => {
+        const response = await exchange(tls, body.slice(0, 1));
+
+        expect(response).toMatch(/^HTTP\/1\.1 400 /);
+        expect(response).toMatch(/\r\nconnection: close\r\n/i);
+        expect(response).toContain('"code":"invalid_request"');
+      },
+      3_000,
+    );
+
+    it('期限に間に合えば、遅い本文も受け付ける', async () => {
+      const response = await exchange(false, body.slice(0, 1), body.slice(1));
+
+      expect(response).toMatch(/^HTTP\/1\.1 200 /);
+      expect(response).toContain(body);
+    }, 3_000);
   });
 
   it('使用中の port では起動に失敗する', async () => {

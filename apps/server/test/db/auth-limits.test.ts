@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { defaultAuthLimits } from '../../src/platform/auth/limits.ts';
 import { throttleKeys } from '../../src/platform/auth/throttle.ts';
 import { TenantUnavailableError } from '../../src/platform/tenant/index.ts';
 import {
@@ -234,6 +235,158 @@ describe('接続元の制限', () => {
     expect(await login('')).toBe(401);
     expect(await login('203.0.113.1, ')).toBe(401);
     expect(await login('203.0.113.2, unknown, ')).toBe(429);
+  });
+});
+
+describe('接続元ごとの、DB より前の制限', () => {
+  /** 共通 DB を使ったことを数える */
+  function watchedControl() {
+    const used = { count: 0 };
+    const control = new Proxy(cluster.control, {
+      get(target, property) {
+        used.count += 1;
+        return Reflect.get(target, property) as unknown;
+      },
+    });
+    return { control, used };
+  }
+  const ipLimit = (maxAttempts: number) => ({
+    maxAttempts,
+    windowMs: 15 * MINUTE,
+    blockMs: 15 * MINUTE,
+  });
+
+  it('制限中の接続元が並列で送り続けても、DB を使わず、ほかの接続元はログインできる', async () => {
+    const { control, used } = watchedControl();
+    const fixture = setup({ control, limits: { ip: ipLimit(2) } });
+    const ip = newAddress();
+    expect(await statuses(fixture, [unknown(), unknown(), unknown()], ip)).toEqual([401, 401, 429]);
+    const flood = () =>
+      Array.from({ length: 40 }, async () => (await fixture.login(unknown(), { ip })).status);
+    used.count = 0;
+
+    expect(await Promise.all(flood())).toEqual(times(40, 429));
+    expect(used.count).toBe(0);
+
+    const target = await user(a);
+    const [blocked, other] = await Promise.all([Promise.all(flood()), fixture.login(target)]);
+    expect(other.status).toBe(204);
+    expect(blocked).toEqual(times(40, 429));
+  });
+
+  it('同じ接続元の処理中は 8 件まで。9 件目は 429 で、終われば通る', async () => {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const fixture = setup({ hasher: fakeHasher(() => gate).hasher });
+    const ip = newAddress();
+    const targets = Array.from({ length: 8 }, unknown);
+    const running = targets.map((target) => fixture.login(target, { ip }));
+    const other = unknown();
+    let elsewhere: Promise<Response>;
+    try {
+      await vi.waitFor(async () => {
+        for (const target of targets) expect(await throttleRows(target)).toHaveLength(1);
+      });
+
+      const ninth = unknown();
+      const rejected = await fixture.login(ninth, { ip });
+      expect(rejected.status).toBe(429);
+      expect(rejected.headers.get('retry-after')).toBe('5');
+      expect(await throttleRows(ninth)).toEqual([]);
+      elsewhere = fixture.login(other);
+      await vi.waitFor(async () => {
+        expect(await throttleRows(other)).toHaveLength(1);
+      });
+    } finally {
+      open();
+    }
+
+    const results = await Promise.all([...running, elsewhere]);
+    expect(results.map((res) => res.status)).toEqual(times(9, 401));
+    expect((await fixture.login(unknown(), { ip })).status).toBe(401);
+  });
+
+  it('例外で終わっても、処理中の数は戻る', async () => {
+    const flaky = fakeHasher(() => Promise.reject(new Error('broken')));
+    const fixture = setup({
+      hasher: flaky.hasher,
+      limits: { source: { maxConcurrent: 1, maxRemembered: 10 } },
+    });
+
+    expect(await statuses(fixture, [unknown(), unknown()], newAddress())).toEqual([500, 500]);
+  });
+
+  it('覚えた制限は期限まで。過ぎたら DB で判断し直す', async () => {
+    const { control, used } = watchedControl();
+    const fixture = setup({ control, limits: { ip: ipLimit(1) } });
+    const ip = newAddress();
+    expect(await statuses(fixture, [unknown(), unknown()], ip)).toEqual([401, 429]);
+    fixture.clock.advance(5 * MINUTE);
+    used.count = 0;
+
+    const blocked = await fixture.login(unknown(), { ip });
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('retry-after')).toBe('600');
+    expect(used.count).toBe(0);
+    fixture.clock.advance(10 * MINUTE);
+    expect((await fixture.login(unknown(), { ip })).status).toBe(401);
+    expect(used.count).toBeGreaterThan(0);
+  });
+
+  it('覚える件数を超えたら古いものから忘れ、DB で判断し直す', async () => {
+    const { control, used } = watchedControl();
+    const fixture = setup({
+      control,
+      limits: { ip: ipLimit(1), source: { maxConcurrent: 8, maxRemembered: 1 } },
+    });
+    const [first, second] = [newAddress(), newAddress()];
+    for (const ip of [first, second]) await statuses(fixture, [unknown(), unknown()], ip);
+    const attempt = async (ip: string) => {
+      used.count = 0;
+      const { status } = await fixture.login(unknown(), { ip });
+      return { status, usedDb: used.count > 0 };
+    };
+
+    expect(await attempt(second)).toEqual({ status: 429, usedDb: false });
+    expect(await attempt(first)).toEqual({ status: 429, usedDb: true });
+  });
+});
+
+describe('session の数の上限', () => {
+  const me = async (fixture: AuthFixture, cookie: string) =>
+    (await fixture.send('GET', '/api/me', { cookie })).status;
+
+  it('21 回目のログインで、同じ人の一番古い session だけを消す', async () => {
+    const fixture = setup();
+    const id = randomUUID();
+    const target = await user(a, { id });
+    const sameIdElsewhere = await user(b, { id });
+    const others = [
+      await fixture.signIn(sameIdElsewhere),
+      await fixture.signIn(await user(a)),
+    ] as const;
+
+    const cookies: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      fixture.clock.advance(1000);
+      cookies.push(await fixture.signIn(target));
+    }
+
+    const results = await Promise.all(cookies.map((cookie) => me(fixture, cookie)));
+    expect(results).toEqual([401, ...times(20, 200)]);
+    expect(await Promise.all(others.map((cookie) => me(fixture, cookie)))).toEqual([200, 200]);
+  });
+
+  it('作成の時刻が同じでも、今作った session は消さない', async () => {
+    const fixture = setup({
+      limits: { session: { ...defaultAuthLimits.session, maxPerUser: 1 } },
+    });
+    const target = await user(a);
+
+    for (let i = 0; i < 5; i++) {
+      expect(await me(fixture, await fixture.signIn(target))).toBe(200);
+    }
   });
 });
 

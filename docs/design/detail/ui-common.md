@@ -39,8 +39,8 @@ npm run gallery -w @groupware-lab/web          # build した見本を、本番�
 ```mermaid
 flowchart LR
     F["features/{機能}/index.ts<br/>FeatureDefinition"] -->|"1 行足す"| L["app/features.ts"]
-    L --> A["app.tsx"]
-    A -->|"menu"| AL["AppLayout"]
+    L --> A["app/routes.tsx"]
+    A -->|"menu"| T["TenantLayout"] --> AL["AppLayout"]
     A -->|"routes"| R["React Router"]
 ```
 
@@ -63,7 +63,7 @@ export const bbs: FeatureDefinition = {
 - `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。
 - 通知と自分のメニューは、`app/tenant-layout.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（通知は T-20）。`shared` は `features` を参照できないためである。
 - ログイン前の画面は `layout: 'public'`、システム管理の画面は `layout: 'system'` を `FeatureDefinition` に付ける。省くとテナントの枠に入る。枠の部品（`AppLayout`、`PublicLayout`）を機能から使わない。
-- 存在しない URL の表示と、描画中の例外の表示は `app.tsx` にあり、機能では作らない。
+- 存在しない URL の表示と、描画中の例外の表示は `app/routes.tsx` にあり、機能では作らない。
 
 ## 3. 一覧の画面
 

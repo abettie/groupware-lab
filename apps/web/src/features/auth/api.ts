@@ -28,13 +28,18 @@ async function fetchMe(): Promise<MeOutput> {
 
 const meKey = ['auth', 'me'] as const;
 
+/** 利用者を見分ける値。user の ID はテナントの中の値なので、テナントと組にする */
+export function identityOf(me: MeOutput): string {
+  return `${me.tenant.code}:${me.user.id}`;
+}
+
 export const meQuery = queryOptions({
   queryKey: meKey,
   queryFn: async ({ client }) => {
     const previous = client.getQueryData<MeOutput>(meKey);
     const me = await fetchMe();
     // 別の tab でログインし直すと利用者が替わる。前の人の cache と通知は残さない
-    if (previous && previous.user.id !== me.user.id) {
+    if (previous && identityOf(previous) !== identityOf(me)) {
       client.removeQueries({ predicate: (query) => query.queryKey[0] !== meKey[0] });
       client.getMutationCache().clear();
       clearNotifications();

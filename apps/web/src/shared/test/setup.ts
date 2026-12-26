@@ -1,6 +1,6 @@
 import '../setup/zod.ts';
 import { notifications } from '@mantine/notifications';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { matchMedia, resetViewport } from './viewport.ts';
 
@@ -22,6 +22,9 @@ Object.assign(window, {
   scrollTo: () => undefined,
 });
 window.HTMLElement.prototype.scrollIntoView = () => undefined;
+
+// 負荷が高いと、lazy の画面を待つ時間が既定の 1 秒を超える
+configure({ asyncUtilTimeout: 5000 });
 
 // React の警告(act、key など)を残さない
 beforeEach(() => {

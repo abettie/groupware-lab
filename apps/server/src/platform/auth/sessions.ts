@@ -1,6 +1,6 @@
 // session。cookie の token は乱数で、DB には SHA-256 だけを保存する
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, inArray, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, ne } from 'drizzle-orm';
 import type { ControlDb, ControlTx } from '../db/control.ts';
 import type { HostCookies } from '../http/index.ts';
 import { sessions } from './control-schema.ts';
@@ -26,7 +26,7 @@ export function deleteSessionCookie(cookies: HostCookies): void {
   cookies.delete(COOKIE);
 }
 
-/** 新しい session を作り、cookie に入れる token を返す */
+/** 新しい session を作り、cookie に入れる token を返す。上限を超えた古いものは消す */
 export async function createSession(
   tx: ControlTx,
   user: { tenantId: string; userId: string; sessionStamp: string },
@@ -34,14 +34,50 @@ export async function createSession(
   limits: AuthLimits,
 ): Promise<string> {
   const token = randomBytes(32).toString('base64url');
+  const tokenHash = hashToken(token);
   await tx.insert(sessions).values({
     ...user,
-    tokenHash: hashToken(token),
+    tokenHash,
     createdAt: now,
     lastSeenAt: now,
     expiresAt: new Date(now.getTime() + limits.session.maxAgeMs),
   });
+  await deleteSurplusSessions(tx, user, tokenHash, limits);
   return token;
+}
+
+/** 同じ人の、新しい方から上限を超える分を消す。今作ったものは残す */
+async function deleteSurplusSessions(
+  tx: ControlTx,
+  { tenantId, userId }: { tenantId: string; userId: string },
+  created: Buffer,
+  { session }: AuthLimits,
+): Promise<void> {
+  const older = tx
+    .select({ tokenHash: sessions.tokenHash })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.tenantId, tenantId),
+        eq(sessions.userId, userId),
+        ne(sessions.tokenHash, created),
+      ),
+    )
+    .orderBy(desc(sessions.createdAt), desc(sessions.tokenHash))
+    .offset(session.maxPerUser - 1);
+  // 消す行だけを lock する。並行するログインが消している行は飛ばし、次のログインに任せる
+  const surplus = await tx
+    .select({ tokenHash: sessions.tokenHash })
+    .from(sessions)
+    .where(inArray(sessions.tokenHash, older))
+    .for('update', { skipLocked: true });
+  if (surplus.length === 0) return;
+  await tx.delete(sessions).where(
+    inArray(
+      sessions.tokenHash,
+      surplus.map((row) => row.tokenHash),
+    ),
+  );
 }
 
 /** 期限内で、操作のない期限も過ぎていない session */

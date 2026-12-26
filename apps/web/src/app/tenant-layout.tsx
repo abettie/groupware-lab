@@ -1,6 +1,6 @@
 import { Container } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { meQuery, UserMenu } from '../features/auth/index.ts';
+import { identityOf, meQuery, UserMenu } from '../features/auth/index.ts';
 import { ApiError } from '../shared/api/error.ts';
 import { AppLayout } from '../shared/layout/app-layout.tsx';
 import type { MenuItem } from '../shared/layout/types.ts';
@@ -27,7 +27,7 @@ export function TenantLayout({ menu }: { menu: readonly MenuItem[] }) {
   return (
     <AppLayout
       // 利用者が替わったら、枠と中の画面を作り直す
-      key={me.user.id}
+      key={identityOf(me)}
       tenantName={me.tenant.name}
       menu={menu}
       userMenu={<UserMenu user={me.user} />}
