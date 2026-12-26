@@ -65,6 +65,8 @@ npm run dev:web   # http://127.0.0.1:5173
 | `npm test` / `npm run test:watch` | 単体テスト（DB は不要） |
 | `npm run build` | 画面の build |
 
+PR では CI が同じ検査に加えて、秘密情報、依存、terraform などを検査します。詳しくは [CI の設計書](docs/design/detail/ci.md)を参照してください。
+
 ### 依存を追加するとき
 
 - `npm install <package> -w @groupware-lab/{web,server,contract}` で、使う workspace に追加します。開発用の道具は `npm install -D <package>` で root に追加します。

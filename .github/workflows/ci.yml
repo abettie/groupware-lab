@@ -1,0 +1,207 @@
+name: CI
+on:
+  pull_request:
+permissions: {}
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks を用意
+        run: |
+          .github/scripts/install-tool.sh gitleaks "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: 秘密情報の検出
+        run: .github/scripts/scan-secrets.sh
+
+  deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # install の前に、取得元を検査する
+      - run: .github/scripts/check-lockfile.sh
+      - run: npm ci
+      - run: npm audit signatures
+      # high 以上で失敗させる。moderate 以下は log に出すだけ
+      - run: npm audit --audit-level=high
+
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint と zizmor を用意
+        run: |
+          .github/scripts/install-tool.sh actionlint "$RUNNER_TEMP/bin"
+          .github/scripts/install-tool.sh zizmor "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - run: actionlint
+      - run: zizmor --offline --no-progress .github
+      - run: shellcheck .github/scripts/*.sh
+      - name: ci-ok がすべての job を待つことを確認
+        run: |
+          diff <(yq '.jobs | keys | .[]' .github/workflows/ci.yml | grep -vx ci-ok | sort) \
+            <(yq '.jobs.ci-ok.needs[]' .github/workflows/ci.yml | sort)
+
+  detect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      terraform: ${{ steps.detect.outputs.terraform }}
+      db: ${{ steps.detect.outputs.db }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: detect
+        run: .github/scripts/detect-targets.sh
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    needs: detect
+    if: needs.detect.outputs.terraform == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: terraform と trivy を用意
+        run: |
+          .github/scripts/install-tool.sh terraform "$RUNNER_TEMP/bin"
+          .github/scripts/install-tool.sh trivy "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - run: .github/scripts/terraform-check.sh
+
+  db-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    needs: detect
+    if: needs.detect.outputs.db == 'true'
+    services:
+      postgres:
+        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+        env:
+          # CI の中だけで使うダミーの値
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: postgres
+    steps:
+      # migration を origin/master と比べるので、全履歴を取得する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      # RDS の master user は superuser ではないので、同じ条件の user でテストする
+      - name: DB の user を作成
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci-only
+        run: |
+          psql -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE groupware_admin LOGIN CREATEDB CREATEROLE PASSWORD 'ci-only'"
+      - run: npm run test:db
+        env:
+          PGUSER: groupware_admin
+          PGPASSWORD: ci-only
+
+  # GitHub の必須 check はこの 1 つだけ。job を足したら needs にも足す
+  ci-ok:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    if: always()
+    needs:
+      - check
+      - secrets
+      - deps
+      - workflows
+      - detect
+      - terraform
+      - db-test
+    steps:
+      - name: すべての job の結果を判定
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          # skipped を許すのは、対象がないと判定できた terraform と db-test だけ
+          report=$(jq -r '
+            .detect as $detect
+            | to_entries[]
+            | .key as $job
+            | .value.result as $result
+            | ($result == "skipped" and $detect.result == "success"
+                and (($job == "terraform" and $detect.outputs.terraform == "false")
+                  or ($job == "db-test" and $detect.outputs.db == "false"))) as $no_target
+            | if $result == "success" then "OK \($job): success"
+              elif $no_target then "OK \($job): 対象なし(未検査)"
+              else "NG \($job): \($result)" end
+          ' <<<"$NEEDS")
+          echo "$report"
+          mapfile -t lines <<<"$report"
+          printf -- '- %s\n' "${lines[@]}" >>"$GITHUB_STEP_SUMMARY"
+          [[ -n "$report" ]] && ! grep -q '^NG ' <<<"$report"
