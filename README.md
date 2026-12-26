@@ -45,10 +45,14 @@ AI 向けの詳しいルールは [CLAUDE.md](CLAUDE.md) にあります。
 
 | 文書 | 保存先 | 状態 |
 |---|---|---|
-| 要求定義 | [docs/requirements.md](docs/requirements.md) | ドラフト |
+| 要求定義 | [docs/requirements.md](docs/requirements.md) | 確定 |
 | プロンプト履歴 | [docs/prompts.md](docs/prompts.md) | 自動で追記 |
-| タスク一覧 | `docs/tasks.md` | 未作成 |
-| 作業記録 | `docs/work-log.md` | 未作成 |
-| 基本設計書 | [docs/design/basic-design.md](docs/design/basic-design.md) | 前半を作成（後半は T-03） |
+| タスク一覧 | [docs/tasks.md](docs/tasks.md) | 随時更新 |
+| 作業記録 | [docs/work-log.md](docs/work-log.md) | 随時更新 |
+| 基本設計書 | [docs/design/basic-design.md](docs/design/basic-design.md) | 作成済み（構成、技術選定、DB の分離方式） |
+| 基本設計: データモデル | [docs/design/data-model.md](docs/design/data-model.md) | 作成済み |
+| 基本設計: 認証・認可 | [docs/design/auth-and-permissions.md](docs/design/auth-and-permissions.md) | 作成済み |
+| 基本設計: API と処理の規則 | [docs/design/api-conventions.md](docs/design/api-conventions.md) | 作成済み |
+| 基本設計: 画面と機能の一覧 | [docs/design/screens-and-features.md](docs/design/screens-and-features.md) | 作成済み |
 | 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成 |
 | 結合テスト仕様書（Excel） | `docs/test/integration-test-spec.xlsx` | 未作成 |

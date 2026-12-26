@@ -1,10 +1,19 @@
 # 基本設計書
 
 - 作成日: 2026-12-26
-- 対象: 前半（構成、技術選定、DB の分離方式）。後半（データモデル、認証・認可、画面）は T-03 で追記する
+- 対象: 構成、技術選定、DB の分離方式（前半）。後半は、読む量を減らすため次の 4 つの文書に分けた
 - 入力: [要求定義](../requirements.md)、[local 環境（Floci）の検証結果](detail/local-floci.md)
 
 version、料金、上限は 2026-12-26 に公式の情報で確認した。根拠は「[13. 根拠](#13-根拠)」にまとめ、本文では［番号］で示す。確認できなかったものは「未確認」と書く。
+
+| 後半の文書 | 内容 | 機能タスクで読む範囲 |
+|---|---|---|
+| [データモデル](data-model.md) | table の配置、ER 図、命名、削除と保存、対象者の指定 | 2.3 の該当箇所、3〜5 章 |
+| [認証・認可](auth-and-permissions.md) | ログイン、session、システム管理者、ロール、権限表、監査ログ、脅威 | 5〜7 章（認証のタスクは全体） |
+| [API と処理の規則](api-conventions.md) | URL、エラー、日時、一覧、同時更新、必須のテスト | 全体 |
+| [画面と機能の一覧](screens-and-features.md) | 画面と遷移、共通レイアウト、機能の名前と詳細設計書の対応 | 該当する行、3〜4 章 |
+
+機能タスクは、この文書では 8〜10 章だけを読めばよい。基盤と AWS のタスクは、該当する章も読む。
 
 ## 1. 結論
 
@@ -201,7 +210,7 @@ Cognito を使っても、テナントの所属、無効化、ロールの確認
 
 - 暗号処理を自作しない。パスワードは Argon2id で hash にし、OWASP の推奨の下限（メモリー 19 MiB、2 回、並列 1［8］）以上にする。
 - session と再設定の token は、Node.js の `crypto` で作る 256 bit の乱数とし、DB には SHA-256 の値だけを保存する。JWT は使わない。
-- cookie は `HttpOnly`、`Secure`、`SameSite=Lax`、`__Host-` prefix を基本とし、変更する request では `Origin` も確認する。詳細は T-03 と T-10 で決める。
+- cookie は `HttpOnly`、`Secure`、`SameSite=Lax`、`__Host-` prefix を基本とし、変更する request では `Origin` も確認する。値は[認証・認可](auth-and-permissions.md) 3.1 で定める。
 - 認証の処理を 1 つの directory に集め、T-10 と T-13 で OWASP ASVS の該当項目と照合する。
 
 認証の library（Better Auth など）も検討した。table と API を library が決めるため、「request ごとに接続先の DB が変わる」「テナントごとに ID を持つ」「監査ログと同じ transaction で書く」に合わせるには迂回が多くなる。MFA や SSO が必要になったら、Cognito と合わせて再検討する。
@@ -226,12 +235,12 @@ Cognito を使っても、テナントの所属、無効化、ロールの確認
 | 接続数 | process とテナントの数の積で増える | 4.4 の上限に収める |
 | migration | テナントの数だけ実行し、途中で失敗すると version が混ざる | ops が 1 テナントずつ、1 つの transaction で適用する。失敗したら止め、再実行で続きから進める。1 つ前の version のアプリでも動く変更に分ける。schema が古いテナントは、そのテナントだけ利用を止める |
 | テナントの作成 | DB と user を作る強い権限が必要 | API と worker に持たせず、ops だけが持つ（4.5） |
-| 共通 DB とテナント DB の整合 | 2 つの DB にまたがる transaction は使えない | 1 つの transaction が必要な整合は、テナント DB の中で閉じる。ユーザーと認証の情報はテナント DB に置き、共通 DB はテナントの一覧、session、システム管理の情報に限る（配置の確定は T-03）。session の無効化は下の方法による |
+| 共通 DB とテナント DB の整合 | 2 つの DB にまたがる transaction は使えない | 1 つの transaction が必要な整合は、テナント DB の中で閉じる。ユーザーと認証の情報はテナント DB に置き、共通 DB はテナントの一覧、session、システム管理の情報に限る（[データモデル](data-model.md) 2 章）。session の無効化は下の方法による |
 | 性能 | 1 つのテナントの重い処理が他に影響する | 200 ユーザーでは問題にならない見込み。user ごとの接続数と、SQL の時間に上限を設ける |
 | バックアップ | RDS の snapshot はインスタンス単位で、直接 1 テナントだけは戻せない | 別のインスタンスに復元し、該当の DB だけを `pg_dump` で移す（T-46 で手順にする） |
 | 監視 | テナントごとの DB の状態を見る必要がある | migration の version と失敗した job の数を、テナントごとに metric にする（prod だけ） |
 
-**session の無効化:** パスワードはテナント DB、session は共通 DB にあるため、片方の更新だけが失敗すると古い session が残る。これを防ぐため、テナント DB のユーザーに乱数の `session_stamp` を持たせる。session の作成時に、パスワードの hash と同時に読んだ値を写し、request ごとの確認で照合する。パスワードの変更や無効化では、同じ transaction で `session_stamp` を変えるだけで、すべての session がすぐに使えなくなる。共通 DB の session の行の削除は、後始末として行う。ログインでは、テナント DB に監査ログを commit してから session を作り、後者に失敗したらログインし直してもらう。
+**session の無効化:** パスワードはテナント DB、session は共通 DB にあるため、片方の更新だけが失敗すると古い session が残る。これを防ぐため、テナント DB の `user_credentials` に、ユーザーごとの乱数 `session_stamp` を持たせる。session の作成時に、パスワードの hash と同時に読んだ値を写し、request ごとの確認で照合する。パスワードの変更や無効化では、同じ transaction で `session_stamp` を変えるだけで、すべての session がすぐに使えなくなる。共通 DB の session の行の削除は、後始末として行う。ログインでは、テナント DB に監査ログを commit してから session を作り、後者に失敗したらログインし直してもらう。
 
 見直す目安は、テナントが 10 を超えるか、7.3 のインスタンスで接続数が足りなくなったときとする。その場合は、先に接続 pool の調整やインスタンスの変更を検討する。
 
@@ -271,7 +280,7 @@ sequenceDiagram
 | transaction | `tx` に tenant ID を結び付け、job の登録と監査ログで `ctx` と実行時に照合する。型で拒否できるのは、共通部品を通さない `tx` だけである | 別のテナントの `tx` を渡す |
 | テスト | 2 テナントを並行して動かし、別テナントの ID の指定、書き込み、catalog の参照を試す（T-08） | 上の対策の漏れ |
 
-API の URL、body、header に tenant ID を含めない。含まれていても使わない。ログイン時だけは、利用者が入力したテナントの情報で DB を選ぶ。その DB でパスワードが一致した場合に限り session を作るため、入力だけでテナントが決まることはない（方式は T-03）。
+API の URL、body、header に tenant ID を含めない。含まれていても使わない。ログイン時だけは、利用者が入力したテナントの情報で DB を選ぶ。その DB でパスワードが一致した場合に限り session を作るため、入力だけでテナントが決まることはない（[認証・認可](auth-and-permissions.md) 2 章）。
 
 残る危険:
 
@@ -298,11 +307,11 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 |---|---|---|
 | master | 最初の設定だけ | RDS が作る管理者。password は RDS と Secrets Manager に管理させる |
 | 管理用 | ops | DB と user の作成、各 DB の所有者 |
-| 共通 DB 用 | API、worker | 共通 DB の行の読み書き。監査ログは追加と参照だけ |
-| テナント用（テナントごと） | API、worker | そのテナントの DB の行の読み書き。監査ログは追加と参照だけ |
+| 共通 DB 用 | API、worker | 共通 DB の行の読み書き。範囲は table の区分による |
+| テナント用（テナントごと） | API、worker | そのテナントの DB の行の読み書き。範囲は table の区分による |
 
 - DB 名と user 名には、テナントの実名を使わず、内部で作る ID を使う。外部の入力から組み立てない。
-- table の権限は migration の SQL に書かず、migration の後に ops がテナント用の user に直接与える。規則（通常の table は読み書き、監査ログや打刻の履歴など一覧にした table は追加と参照だけ）はコードの 1 か所に置く。すべての table に区分の指定を必須とし、指定がなければ ops と CI を失敗させる。付け直すときは、先に `REVOKE ALL` してから付与する。全テナント共通の role は使わない。`CONNECT` の取り消しが漏れたときに、他のテナントの table まで読めてしまうためである。
+- table の権限は migration の SQL に書かず、migration の後に ops がテナント用の user に直接与える。規則はコードの 1 か所に置く。区分は、業務データ（`DELETE` を許さない）、対応表、追加と参照だけの記録など 5 つとし、[データモデル](data-model.md) 3.3 で定める。すべての table に区分の指定を必須とし、指定がなければ ops と CI を失敗させる。付け直すときは、先に `REVOKE ALL` してから付与する。全テナント共通の role は使わない。`CONNECT` の取り消しが漏れたときに、他のテナントの table まで読めてしまうためである。
 - ops は、作成、migration、個別の復元の最後に、権限を付け直し、他の user がその DB に接続できないことを検査する。検査に通らないテナントは「利用中」にしない。DB を作り直すと、接続の既定の許可が戻るためである。
 - master 以外の password は SSM に置き、path を ops 用とアプリ用に分ける。API と worker の role からは ops 用を読めなくする。
 - テナント用の password は ops が乱数で作り、SSM Parameter Store の SecureString に保存する。terraform では扱わず、state に残さない。IAM 認証は、DB に 300〜1000 MiB の追加のメモリーが必要なため［18］、小さいインスタンスでは採用しない。
@@ -366,13 +375,13 @@ sequenceDiagram
 
 ### 5.3 削除と長期保存（D-4）
 
-要求定義の NFR-8、NFR-9 と、「利用者が削除したファイルの実体は 30 日後に消す」という回答（`docs/tasks.md` の C-1）に従う。
+要求定義の NFR-8、NFR-9 と、「利用者が削除したファイルの実体は 30 日後に消す」という回答（NFR-14）に従う。table と添付の扱いは[データモデル](data-model.md) 4 章で定める。
 
 ```mermaid
 stateDiagram-v2
     [*] --> 利用可
     利用可 --> 削除済み: 利用者が削除（DB の記録は残す）
-    削除済み --> 利用可: 30 日以内なら戻せる
+    削除済み --> 利用可: 30 日以内なら運用者が戻せる
     削除済み --> 実体を削除: 30 日後に worker が S3 の object を削除
     実体を削除 --> 完全に消滅: S3 の旧版（7 日）、バックアップの旧版（35 日）の期限
 ```
@@ -382,7 +391,7 @@ stateDiagram-v2
 | ファイル | S3 Intelligent-Tiering | 使われないファイルは自動で安い層に移り、30 日で約 45%、90 日で約 80% 安くなる。取り出しの待ち時間と取り出し料はない［12］。非同期の archive 層は、すぐに開けなくなるため使わない |
 | ファイルのバックアップ（prod） | 別の bucket に replication、Glacier Deep Archive | 1 GB あたり月 0.002 USD［13］。取り出しに 12 時間以上かかるが、元の bucket が壊れた場合の備えに限る。最低 180 日分が課金されるため、保持期間をそれより短くしても安くならない |
 | 監査ログ、勤怠、業務データ | DB に残し続ける | 200 ユーザーで監査ログは年 1 GB 程度の見込み（1 人 1 日 50 件、1 件 300 byte と仮定）。DB の storage は 1 GB あたり月 0.138 USD なので、別の保存先に移す利点が小さい。100 GB を超えたら見直す |
-| 停止したテナント | DB と S3 にそのまま残す | 詳細は T-03（D-10） |
+| 停止したテナント | DB と S3 にそのまま残す | 詳細は[データモデル](data-model.md) 4.4（D-10） |
 
 - worker には、旧版まで消す権限（`s3:DeleteObjectVersion`）を与えない。誤りや乗っ取りで消されても、旧版の期限までは戻せる。
 - replication は、版を指定しない削除の marker だけを複製する設定にする［14］。バックアップ側の旧版の期限（35 日）は、RDS の自動バックアップの上限［15］に合わせた仮の値で、C-4 の回答に従って T-46 で決める。
@@ -444,7 +453,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 
 - job は、各機能の `jobs.ts` で名前と payload の型を定義し、登録ではその定義を渡す。文字列の名前を直接書かない。
 - 通知は、各機能が `notify(ctx, tx, …)` を 1 回呼ぶ形にする。受信者と表示する内容は呼び出し側が渡し、受信者が見てよいものに限る。通知の機能はそれを table に保存し、job には通知の ID だけを入れる。画面内とメールの振り分けは、通知の機能の中に閉じ込める。
-- job には ID だけを入れ、本文、メールアドレス、token を入れない。再設定メールの token は、worker が送信の直前に作り、hash を保存してから送る。再試行では作り直す。
+- job には ID だけを入れ、本文、メールアドレス、token を入れない。例外は、パスワードの再設定の申請に入れるログイン ID だけである（[認証・認可](auth-and-permissions.md) 3.3）。再設定メールの token は、worker が送信の直前に作り、hash を保存してから送る。再試行では作り直す。
 - 同じ job が 2 回実行されることを前提に、処理を作る。
 - 失敗用の queue の件数と、最も古い未処理の job の経過時間を metric にし、prod で通知する。
 - worker は共通 DB で「利用中」のテナントを定期的に確認し、停止したテナントの処理を止める。
@@ -560,7 +569,7 @@ apps/
       entry/                api.ts、worker.ts、ops.ts（起動だけ）
       platform/             共通部品。外部の client はここだけが使う
         config/ db/ tenant/ http/ auth/ authz/ audit/ jobs/ storage/ mail/ log/
-      features/{機能}/       routes.ts、service.ts、repository.ts、schema.ts、jobs.ts
+      features/{機能}/       routes.ts、service.ts、policy.ts、repository.ts、schema.ts、jobs.ts、index.ts
       control/              共通 DB を使う処理（テナント管理など）
     migrations/
       control/              共通 DB
@@ -593,7 +602,7 @@ flowchart LR
 - `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
 - ユーザー、ロール、session の table と読み書きの関数は `platform/auth` と `platform/authz` が持つ。ユーザー管理（T-17）とテナントの作成（T-16）は、その関数を使う。
 - `schema.ts` に限り、外部キーのための機能間の参照を許す。ほかの機能の table を直接問い合わせることは禁止する。
-- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → 組織・グループ・通知 → `platform`。通知は業務機能を参照しない。ここにない機能（掲示板、メッセージなど）も、組織・グループ・通知だけを参照する。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
+- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → `directory`（組織とグループ）・通知 → `platform`。通知は業務機能を参照しない。ここにない機能（掲示板、メッセージなど）も、`directory` と通知だけを参照する。機能の名前は[画面と機能の一覧](screens-and-features.md) 5 章による。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
 - ほかの機能から呼ばれる書き込みの関数は `(ctx, tx, input)` を受け取り、自分では transaction を始めない。予定と設備の同時予約（T-26）を 1 つの transaction にするためである。
 - 機能ごとに file を分け、並行するタスクが同じ file を触る機会を減らす。共通の一覧（route、menu、権限、通知）への追加は 1 行で済むようにする。
 
@@ -603,7 +612,7 @@ flowchart LR
 
 | 起きやすい誤り | 止める仕組み |
 |---|---|
-| 認証、認可の付け忘れ | API は共通の `defineRoute` で定義し、`access`（公開、ログイン済み、必要な権限）を必須の項目にする。省いた場合や、存在しない権限名を書いた場合は型の error になる。Hono に直接 route を足すと lint の error になる |
+| 認証、認可の付け忘れ | API は共通の `defineRoute` で定義し、`access`（公開、ログイン済み、必要な権限、システム管理者）を必須の項目にする。省いた場合や、存在しない権限名を書いた場合は型の error になる。Hono に直接 route を足すと lint の error になる |
 | 入力の検証漏れ | `defineRoute` に Zod の schema を必須にし、処理には検証済みの値だけを渡す。未知の項目は拒否する |
 | 応答に余分な項目が混ざる | 応答も schema に通し、定義にない項目を落とす |
 | テナントの取り違え | 4.3 の仕組み |
@@ -616,13 +625,13 @@ flowchart LR
 
 | context | 持つもの | 使う場所 |
 |---|---|---|
-| `PublicContext` | `log` | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
-| `TenantContext` | テナント、`db`、`jobs`、`log` | worker の job |
+| `PublicContext` | `now`、`log` | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
+| `TenantContext` | テナント、`db`、`jobs`、`now`、`log` | worker の job |
 | `UserContext` | `TenantContext` とユーザー | 通常の API |
-| `ControlContext` | 共通 DB、`jobs`、`log` | 共通 DB の job |
+| `ControlContext` | 共通 DB、`jobs`、`now`、`log` | 共通 DB の job |
 | `SystemContext` | `ControlContext` とシステム管理者 | テナント管理（T-16） |
 
-`access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の service の 1 か所で判定する。
+`access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の `policy.ts` で定義し、service と repository が使う（[認証・認可](auth-and-permissions.md) 6.4）。
 
 機能の処理の形（名前などの細部は T-08、T-10、T-12 で決める）:
 
@@ -631,7 +640,7 @@ flowchart LR
 export const createEventRoute = defineRoute({
   method: 'post',
   path: '/api/events',
-  access: { permission: 'schedule.write' },
+  access: { permission: 'schedule.use' },
   request: { json: CreateEventInput },
   response: EventOutput,
   handler: (ctx, { json }) => createEvent(ctx, json),
@@ -647,7 +656,7 @@ export async function createEvent(ctx: UserContext, input: CreateEventInput) {
       title: row.title,
       targetId: row.id,
     });
-    return toEventOutput(row); // 日時の変換はここで行う（形式は T-03）
+    return toEventOutput(row); // 日時の変換はここで行う
   });
 }
 ```
@@ -665,9 +674,13 @@ route が増えると型の計算が重くなるため、機能ごとに client 
 | 画面 | Vitest、Testing Library | 部品の動作 | 使わない |
 | E2E | Playwright | 主要な操作。PC とスマートフォンの幅 | local の全構成 |
 
+機能タスクで必ず確認する項目は、[API と処理の規則](api-conventions.md) 10 章にまとめた。
+
 DB を mock にしない。制約、権限、分離が結果に関わるためである。Floci で確認できないもの（IAM、security group、暗号化、CloudFront のキャッシュ）は dev で確認する（T-52）。
 
 ## 11. セキュリティのまとめ
+
+認証と認可の脅威は、[認証・認可](auth-and-permissions.md) 8 章に詳しく書いた。
 
 | 脅威 | 対策 | 確認するタスク |
 |---|---|---|
@@ -686,8 +699,6 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 
 | 内容 | 決める時期 |
 |---|---|
-| テナント DB と共通 DB の table の配置、ログイン時のテナントの指定方法、ロールと権限の表 | T-03 |
-| システム管理者の認証の場所と、テナントのデータを見られる範囲（D-6）。4.3 の流れはテナントのユーザーだけを示している | T-03 |
 | 独自ドメインの有無（C-3）。使わない場合は 7.2 の CloudFront → ALB の扱いを確認する | T-43 の前 |
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
 | pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
@@ -695,7 +706,10 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
 | `tx` の入れ子を禁止するか、印を引き継ぐか | T-08 |
 | storage の自動拡張の上限、Extended Support の無効化、S3 endpoint の policy | T-42、T-43 |
-| 設備の予約は、繰り返しでも 1 回ごとに 1 行を持つ（除外制約の前提）。展開の上限と、取消済みの扱い | T-03、T-23、T-25、T-26 |
+| 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |
+| 削除の取り消しを運用者が行う手順 | T-46 |
+| 試行の回数の制限と、同時に計算する hash の数の確定 | T-10 |
+| 無記名のアンケートで、DB の内部の情報（transaction の番号など）から回答者を推測できるか | T-37 |
 | ALB から API への HTTPS（自己署名証明書）が Floci で動くか。動かない場合も、設定値で切り替えて dev で確認する | T-07、T-52 |
 | RDS の実際の接続数の上限、復旧と復元にかかる時間 | T-52、T-53 |
 
