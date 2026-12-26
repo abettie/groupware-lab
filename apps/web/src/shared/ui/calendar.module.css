@@ -1,0 +1,24 @@
+.day.day {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+/* 既定の赤は、白の背景で 4.5:1 に足りない */
+.day.day[data-weekend]:not([data-selected], [data-outside]) {
+  color: var(--mantine-color-red-9);
+}
+
+.day.day[data-outside]:not([data-selected]) {
+  color: var(--mantine-color-dimmed);
+  /* 既定の半透明のままだと、色を濃くしても 4.5:1 に足りない */
+  opacity: 1;
+}
+
+.header.header {
+  min-width: 2.75rem;
+  height: 2.75rem;
+}
+
+.cell.cell {
+  min-height: 2.75rem;
+}

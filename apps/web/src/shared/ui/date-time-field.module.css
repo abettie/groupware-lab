@@ -1,0 +1,12 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* 値がないときも押しやすい幅にする。11rem なら、幅 360px で時刻と 1 行に並ぶ */
+.date {
+  flex: 1 1 11rem;
+  min-width: 11rem;
+}

@@ -154,6 +154,13 @@ export default {
       to: { path: webTestSupport },
     },
     {
+      name: 'gallery-is-isolated',
+      comment: 'app/gallery は見本の画面です。本番の code から参照できません。',
+      severity: 'error',
+      from: { pathNot: '^apps/web/src/app/gallery/' },
+      to: { path: '^apps/web/src/app/gallery/' },
+    },
+    {
       name: 'platform-is-lowest',
       comment:
         'platform は features、control、entry を参照できません。必要な処理は引数で受け取ってください。',
@@ -263,7 +270,7 @@ export default {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '^(apps|packages)/[^/]+/dist/|^tools/lint/fixtures/' },
+    exclude: { path: '^(apps|packages)/[^/]+/(gallery/)?dist/|^tools/lint/fixtures/' },
     tsPreCompilationDeps: true,
     combinedDependencies: true,
     enhancedResolveOptions: {

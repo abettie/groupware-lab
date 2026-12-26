@@ -64,6 +64,7 @@ npm run dev:web   # http://127.0.0.1:5173
 | `npm run typecheck` | 型チェック |
 | `npm test` / `npm run test:watch` | 単体テスト（DB は不要） |
 | `npm run build` | 画面の build |
+| `npm run gallery -w @groupware-lab/web` | 共通部品の見本を build して表示（本番の build には含まれない） |
 
 PR では CI が同じ検査に加えて、秘密情報、依存、terraform などを検査します。詳しくは [CI の設計書](docs/design/detail/ci.md)を参照してください。
 

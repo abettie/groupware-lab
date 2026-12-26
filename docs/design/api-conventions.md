@@ -66,7 +66,7 @@
 ```
 
 - `fields` は `invalid_request` のときだけ付ける。入力された値は返さない。
-- API は日本語の文を返さない。画面が、`packages/contract` にある code と日本語の対応表から表示する。
+- API は日本語の文を返さない。画面が、`packages/contract` にある code と日本語の対応表から表示する。共通の code は `common/error.ts`、`fields` の code は `common/field-error.ts` にあり、server も `toFieldErrorCode` で同じ code を付ける。
 - 画面には `requestId` も表示し、利用者からの問い合わせをログと結び付けられるようにする。
 
 | HTTP | code | 使う場面 | 画面の動き |
@@ -79,7 +79,7 @@
 | 404 | `not_found` | 存在しない、見る権限がない、削除済み、別のテナント | 「見つかりません」。4 つを区別しない |
 | 409 | `version_conflict` | ほかの人が先に変更した | 最新の内容の読み込みを案内 |
 | 409 | `invalid_state` | 今の状態ではできない（締め切り後の回答など） | 最新の状態を表示 |
-| 409 | 機能ごとの code | 一意制約や除外制約の違反（`facility_already_reserved` など） | 項目の近くに表示 |
+| 409 | 機能ごとの code | 一意制約や除外制約の違反（`facility_already_reserved` など） | form の先頭に表示 |
 | 413 | `payload_too_large` | body やファイルが大きすぎる、容量の上限 | 上限を表示 |
 | 429 | `rate_limited` | 回数の制限。`Retry-After` を付ける | 待つ時間を表示 |
 | 500 | `internal_error` | 想定外 | 共通の画面 |
@@ -143,7 +143,7 @@
 | CORS | 許可しない |
 | request ID | server が作る。クライアントの値は使わない |
 
-- `style-src` は、Mantine が inline の style を使うため `'unsafe-inline'` が必要になる見込みで、T-11 で確認する。
+- `style-src` は `'self' 'unsafe-inline'` とする。Mantine が `<style>` で変数を入れるためで、ブラウザーで確認した（[画面の共通部品](detail/ui-common.md) 8 章）。
 - メールなどに載せる URL は `APP_ORIGIN` から作り、request の `Host` を使わない。
 - CSV は UTF-8（BOM つき）、改行は CRLF とする。`=`、`+`、`-`、`@`、tab、改行で始まる値には `'` を付け、Excel で数式にならないようにする。ただし、server が計算した数値には付けない。作成は `platform/http` の共通の関数を使う。
 

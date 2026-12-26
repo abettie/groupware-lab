@@ -1,0 +1,98 @@
+.layout {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -10rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  background: var(--mantine-color-white);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* focus した要素が、固定した header の下に隠れないようにする */
+:global(html):has(.header) {
+  scroll-padding-top: 4rem;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  background: var(--mantine-color-white);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--mantine-color-gray-4);
+}
+
+.header[data-variant='system'] {
+  background: var(--mantine-color-grape-9);
+  color: var(--mantine-color-white);
+}
+
+.burger {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tenant {
+  flex: 1;
+  min-width: 0;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+}
+
+.side {
+  width: 15rem;
+  flex-shrink: 0;
+  border-right: 1px solid var(--mantine-color-gray-4);
+}
+
+/* 長い画面でも menu が見えるようにし、入りきらなければ中だけを動かす */
+.sideMenu {
+  position: sticky;
+  top: calc(3.5rem + 1px);
+  max-height: calc(100dvh - 3.5rem - 1px);
+  overflow-y: auto;
+  padding: 0.5rem;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.section {
+  margin: 0.75rem 0.75rem 0.25rem;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+}
+
+.menuList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

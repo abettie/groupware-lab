@@ -79,6 +79,7 @@ const cases: Record<string, string[]> = {
   'config-value-outside-entry': ['config-only-from-entry'],
   'web-node-module': ['web-no-node-modules'],
   'web-test-support-from-src': ['test-support-only-from-tests'],
+  'web-gallery-from-app': ['gallery-is-isolated'],
 };
 
 describe('dependency-cruiser の規則', () => {

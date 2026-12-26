@@ -111,7 +111,51 @@ const violations: Case[] = [
   ],
 ];
 
+const page = 'apps/web/src/app/home.tsx';
+for (const filePath of [web, page, 'apps/web/src/app.tsx', 'apps/web/src/main.tsx']) {
+  for (const code of [
+    "export { Modal } from '@mantine/core';",
+    "import { Drawer } from '@mantine/core'; export const a = Drawer;",
+    "export { MantineProvider } from '@mantine/core';",
+    "import * as core from '@mantine/core'; export const a = core;",
+    "export { DatePickerInput } from '@mantine/dates';",
+    "export { useForm } from '@mantine/form';",
+    "export { notifications } from '@mantine/notifications';",
+    "export { default } from 'dayjs';",
+    "import 'dayjs/locale/ja';",
+    "export { ModalRoot } from '@mantine/core';",
+    "export { ModalBase } from '@mantine/core';",
+    "export { DrawerRoot } from '@mantine/core';",
+    "export { InlineStyles } from '@mantine/core';",
+  ]) {
+    violations.push(['no-restricted-imports', filePath, code]);
+  }
+}
+
+for (const code of [
+  "export const a = import('@mantine/dates');",
+  "export const a = import('@mantine/core');",
+  "export const a = import('@mantine/form');",
+  "export const a = import('@mantine/notifications');",
+  "export const a = import('dayjs/locale/ja');",
+]) {
+  violations.push(['no-restricted-syntax', web, code]);
+}
+violations.push(['local/no-raw-html', web, 'export const a = <style>{""}</style>;']);
+violations.push([
+  'local/no-raw-html',
+  'apps/web/src/shared/ui/page.tsx',
+  'export const a = <style />;',
+]);
+
 const allowed: [name: string, filePath: string, code: string][] = [
+  ['画面の分割の import', web, "export const a = import('./b.tsx');"],
+  ['機能の Mantine の部品', web, "export { Button } from '@mantine/core';"],
+  [
+    'shared の Modal',
+    'apps/web/src/shared/ui/dialog.tsx',
+    "export { Modal } from '@mantine/core';",
+  ],
   ['設定の file の環境変数', config, 'export const a = process.env;'],
   ['process のほかの項目', server, 'export const a = process.pid;'],
   ['ほかの object の env', server, 'export const a = (x: { env: string }) => x.env;'],

@@ -1,30 +1,24 @@
-import { useEffect, useState } from 'react';
-import { fetchHealth } from './shared/api/health.ts';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { createBrowserRouter, RouterProvider } from 'react-router';
+import { features } from './app/features.ts';
+import { Home } from './app/home.tsx';
+import { layoutRoutes } from './app/routes.tsx';
+import { createQueryClient } from './shared/api/query-client.ts';
+import { rootRoute } from './shared/layout/root-route.tsx';
+import { UiProvider } from './shared/ui/ui-provider.tsx';
 
-const messages = {
-  checking: '確認しています',
-  connected: 'API に接続しました',
-  failed: 'API に接続できません',
-};
+const routes = [rootRoute(layoutRoutes(features, <Home />))];
 
 export function App() {
-  const [state, setState] = useState<keyof typeof messages>('checking');
-
-  useEffect(() => {
-    fetchHealth().then(
-      () => {
-        setState('connected');
-      },
-      () => {
-        setState('failed');
-      },
-    );
-  }, []);
+  const [client] = useState(createQueryClient);
+  const [router] = useState(() => createBrowserRouter(routes));
 
   return (
-    <main>
-      <h1>groupware-lab</h1>
-      <p role="status">{messages[state]}</p>
-    </main>
+    <QueryClientProvider client={client}>
+      <UiProvider>
+        <RouterProvider router={router} />
+      </UiProvider>
+    </QueryClientProvider>
   );
 }
