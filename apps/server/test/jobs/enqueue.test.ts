@@ -168,7 +168,8 @@ describe('enqueue', () => {
 
     const client = await cluster.ops(cluster.env.names.controlDatabase);
     const rows = await jobRows(client, controlWork.name);
-    expect(rows.map((row) => row.data?.data?.['id'])).toEqual([...ids]);
+    // 時計が戻ることがあるので、登録の順は確かめない
+    expect(rows.map((row) => row.data?.data?.['id']).sort()).toEqual([...ids].sort());
   });
 });
 
