@@ -274,6 +274,7 @@ terraform state list                    # 何も出ない（data. で始まる�
 
 - 途中で失敗したら、原因を直して最後までやり直す。止まったままにすると、最大で月約 67 USD がかかり続ける。
 - terraform の外で作ったもの（復元の確認に使った RDS、手動の snapshot など）は消えない。console で RDS（instance、snapshot、残した自動バックアップ）、ECS、load balancer、CloudWatch の log group が残っていないことを確かめ、数日後に Cost Explorer で費用が止まったことを見る。
+- ops が作った SSM の parameter（`/groupware-lab/`）も残る。無料で、次に作り直したときに使われる。
 - 取得したドメインの更新料は止まらない。
 - 数日だけ止めるなら、T-44 が用意する設定で task の数を 0 にする（月約 25 USD の割合で減り、データは残る）。
 
@@ -351,6 +352,7 @@ T-43 で単価と構成を見直し、**月額は変わらない**。DB の log 
 |---|---|
 | Intelligent-Tiering への移行 | 1,000 個ごとに 0.01 USD（1 回だけ）。T-15 が送信時に指定すれば 0（[データの設計](aws-data.md) 3 章） |
 | ECR の image | 約 0.07 GB × 0.10 USD × 残す世代の数。10 世代で月約 0.07 USD |
+| 削除したファイルの旧版（7 日） | 削除 100 GB ごとに約 0.58 USD |
 | prod の API から、別の AZ の DB への通信 | 少量の見込み。実測は T-53 |
 
 独自ドメイン（C-3）ごとの差:
@@ -366,7 +368,7 @@ T-43 で単価と構成を見直し、**月額は変わらない**。DB の log 
 | 案 | 月額（prod） |
 |---|---|
 | 7 日 | ほぼ 0。確保した storage と同じ量（20 GB）まで無料［7］ |
-| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている）。変更が 1 日 1 GB なら約 3.33 USD |
+| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている）。変更が 1 日 1 GB なら約 3.33 USD。**transaction log の量は未確認**で、圧縮されない最悪の場合は約 60 USD。T-52 で測る |
 | 35 日と月次の長期保存 | 上に加えて、世代の数に比例して増える（次の表） |
 
 | 月次の長期保存の月額（最大） | 1 年後 | 2 年後 | 5 年後 |
@@ -423,11 +425,11 @@ Floci と mock では確かめられない。DB、ファイル、メール、秘
 | タスク | 内容 |
 |---|---|
 | T-44、T-47 | アプリの SSM parameter は `/groupware-lab/` に置き、role に `parameter/gwlab/*` を許可しない。広い範囲に書き込める role には、`parameter/gwlab/environment` の変更と削除の Deny を付ける |
-| T-14 | `module.mail` の `sender_address` と `configuration_set_name` を環境変数で worker に渡す（T-44 が配線する）。local には `infra/modules/mail` を足す。Floci は送信元の条件（`ses:FromAddress`）を評価できず送信を拒否するので、local の worker の権限だけは条件を外せるようにする |
-| T-15 | CORS を `infra/modules/storage` に足す（origin は `https://{domain}`、local は画面の origin）。送信時に `x-amz-storage-class: INTELLIGENT_TIERING` を署名に含める。S3 の操作が増えたら `infra/modules/permissions` に足す。一覧の権限（`s3:ListBucket`）がないので、存在しない object の確認は 404 ではなく 403 になる |
+| T-14 | `module.mail` の `sender_address` と `configuration_set_name` を環境変数で worker に渡す（T-44 が配線する）。local には `infra/modules/mail` を足す。Floci は送信元の条件（`ses:FromAddress`）を評価できず送信を拒否するので、local の worker の権限だけは条件を外せるようにする。既定は条件ありとし、dev と prod の `main.tf` でその変数を使ったらテストを失敗させる |
+| T-15 | CORS を `infra/modules/storage` に足す（origin は `https://{domain}`、local は画面の origin）。送信時に `x-amz-storage-class: INTELLIGENT_TIERING` と `If-None-Match: *` を署名に含める（後者がないと policy が拒否する。分割送信では `CompleteMultipartUpload` に付ける）。Floci は分割送信の開始の条件（`s3:ObjectCreationOperation`）を評価できず拒否するので、local の API の権限だけは条件を外せるようにする（T-14 と同じ扱い）。S3 の操作が増えたら `infra/modules/permissions` に足す。一覧の権限（`s3:ListBucket`）がないので、存在しない object の確認は 404 ではなく 403 になる |
 | T-44 | `module.permissions.policy_arns` を role に付ける。master の secret（`module.database.master_user_secret_arn`）を読む role は、`ops bootstrap` 専用に分ける。`DB_CA` には東京の CA を渡す（[データの設計](aws-data.md) 2 章）。証明書と DNS を作る。DNS を Route 53 に委任する場合は、`module.mail.dns_records` も terraform で登録する |
 | T-44 | `alb` の受信を足す（VPC origin を作ると AWS が作る `CloudFront-VPCOrigins-Service-SG` を許可する）。task の subnet は `public_subnet_ids`、`assign_public_ip = true`。CloudFront の証明書用に `us-east-1` の provider を足すときも `allowed_account_ids` を付け（ないとテストが失敗する）、`*.tftest.hcl` にその alias の `mock_provider` も足す。ECR は残す世代の数を決める。task の数を `settings.tf` で 0 にできるようにする |
-| T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |
+| T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる（dev の予算は約 4 日で超える）。`CPUSurplusCreditsCharged` の alarm を dev にも置き、予算には予測の通知も付ける。DB の log group（`/aws/rds/instance/gwlab/postgresql`）を読める人を運用者に限る。DB の空き容量の alarm は、自動拡張（空き 10%）より前に鳴らす。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |
 | T-46 | 別アカウントに snapshot を複製する場合は、自分で管理する KMS の鍵が必要で、prod を作る前に変える。PostgreSQL の復元では、master の password の管理を同時に指定できないので、復元の後で有効にする。復元した DB に切り替える手順では、削除防止（`prevent_destroy`）と terraform の state の扱いを決める。復元で作る DB にも Extended Support の無効化を指定する。復元の確認に使った DB は、その日に消す（prod と同じ大きさで月約 39 USD） |
 | T-47 | GitHub Actions の role に、state の bucket への権限を与えない |
 | T-52 | 全資源がある状態で、dev の destroy と再作成を確かめる |

@@ -33,11 +33,26 @@ locals {
         Action = [
           "s3:GetObject",
           "s3:GetObjectVersion",
-          "s3:PutObject",
           "s3:AbortMultipartUpload",
           "s3:ListMultipartUploadParts",
         ]
         Resource = local.tenant_files
+      },
+      # 上書きされた中身は旧版になって期限で消えるので、If-None-Match のない書き込みは拒む
+      {
+        Sid       = "CreateFiles"
+        Effect    = "Allow"
+        Action    = ["s3:PutObject"]
+        Resource  = local.tenant_files
+        Condition = { Null = { "s3:if-none-match" = "false" } }
+      },
+      {
+        # 分割送信の開始と part には、header を付けられない
+        Sid       = "UploadParts"
+        Effect    = "Allow"
+        Action    = ["s3:PutObject"]
+        Resource  = local.tenant_files
+        Condition = { Bool = { "s3:ObjectCreationOperation" = "false" } }
       },
     ]
     worker = [
@@ -67,6 +82,14 @@ locals {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter", "ssm:PutParameter"]
         Resource = "${local.parameters}/groupware-lab/*"
+      },
+      {
+        # password は作るだけで、書き換えない
+        Sid       = "DenyParameterOverwrite"
+        Effect    = "Deny"
+        Action    = ["ssm:PutParameter"]
+        Resource  = "${local.parameters}/groupware-lab/*"
+        Condition = { StringEquals = { "ssm:Overwrite" = "true" } }
       },
       {
         Sid      = "DenyEnvironmentMarkerChange"

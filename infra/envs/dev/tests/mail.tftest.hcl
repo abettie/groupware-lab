@@ -31,7 +31,7 @@ run "mail" {
         type  = "CNAME"
         value = "${t}.dkim.amazonses.com"
       }],
-      [{ name = "_dmarc.gw.example.com", type = "TXT", value = "v=DMARC1; p=quarantine" }],
+      [{ name = "_dmarc.gw.example.com", type = "TXT", value = "v=DMARC1; p=reject" }],
     )
     error_message = "DNS の record が違う"
   }

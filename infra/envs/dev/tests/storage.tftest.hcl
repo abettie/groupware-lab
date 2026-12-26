@@ -49,6 +49,22 @@ run "storage" {
 
   assert {
     condition = (
+      jsondecode(aws_s3_bucket_policy.tls_only[0].policy).Statement[0].Principal == "*" &&
+      jsondecode(aws_s3_bucket_policy.tls_only[0].policy).Statement[0].Action == "s3:*" &&
+      toset(jsondecode(aws_s3_bucket_policy.tls_only[0].policy).Statement[0].Resource) == toset([
+        "arn:aws:s3:::gwlab-files-test", "arn:aws:s3:::gwlab-files-test/*",
+      ])
+    )
+    error_message = "TLS の拒否の対象が欠けている"
+  }
+
+  assert {
+    condition     = aws_s3_bucket_ownership_controls.this.rule[0].object_ownership == "BucketOwnerEnforced"
+    error_message = "ACL が使える"
+  }
+
+  assert {
+    condition = (
       one([for r in aws_s3_bucket_lifecycle_configuration.this.rule : r if r.id == "expire-old-versions"]).noncurrent_version_expiration[0].noncurrent_days == 7 &&
       one([for r in aws_s3_bucket_lifecycle_configuration.this.rule : r if r.id == "expire-old-versions"]).expiration[0].expired_object_delete_marker == true &&
       one(one([for r in aws_s3_bucket_lifecycle_configuration.this.rule : r if r.id == "intelligent-tiering"]).transition).storage_class == "INTELLIGENT_TIERING" &&

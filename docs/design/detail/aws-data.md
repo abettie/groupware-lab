@@ -46,7 +46,7 @@ flowchart LR
 |---|---|---|
 | 公開 | private subnet、`publicly_accessible = false`、受信は API、worker、ops の 5432 だけ | 外から届く経路を作らない |
 | version | `18` だけを指定し、minor は自動で更新する | 修正が日曜 3:00〜3:30 に入る。local は `18.7` に固定している |
-| storage | gp3 20 GB。prod だけ 100 GB まで自動で広がる | [AWS の構成](aws-infrastructure.md) 6 章 |
+| storage | gp3 20 GB。prod だけ 100 GB まで自動で広がる。**広がると縮められず**、戻すには別の DB への移行が要る | [AWS の構成](aws-infrastructure.md) 6 章 |
 | 保存時の暗号化 | 有効（鍵は `aws/rds`）。snapshot と自動バックアップも暗号化される | NFR-1 |
 | 通信の暗号化 | `rds.force_ssl = 1`。CA は `rds-ca-rsa2048-g1` に固定する | 接続する側は `verify-full` で検証する |
 | 自動バックアップ | 2:00〜2:30（日本時間）。dev 1 日、prod 35 日 | C-4 の回答。NFR-6 の時間帯に収める |
@@ -115,15 +115,18 @@ flowchart LR
 
 | 対象 | API | worker | ops |
 |---|---|---|---|
-| SSM `/groupware-lab/app/*` | 読む | 読む | 読む、作る |
-| SSM `/groupware-lab/ops/*` | - | - | 読む、作る |
+| SSM `/groupware-lab/app/*` | 読む | 読む | 読む、作る（上書きは不可） |
+| SSM `/groupware-lab/ops/*` | - | - | 読む、作る（上書きは不可） |
 | SSM `/gwlab/environment`（環境の印） | - | - | 変更と削除を明示的に拒否 |
-| S3 `tenants/*` | 読む、書く、分割送信の中止 | 消す、分割送信の中止 | - |
+| S3 `tenants/*` | 読む、新しく書く（上書きは不可）、分割送信の中止 | 消す、分割送信の中止 | - |
 | SES | - | `no-reply@{ドメイン}` から送る | - |
 | S3 の一覧、旧版の削除、bucket の設定、Secrets Manager、DB の作成 | - | - | - |
 
 - `/gwlab/` は terraform が使う印、`/groupware-lab/` はアプリの値で、path を分けている。
 - SES の宛先を policy で絞らないのは、sandbox では確認済みの宛先に対する権限も必要になるためである。代わりに、送信元の address を条件で固定する。
+- S3 への書き込みは、`If-None-Match` のない request を拒む。上書きされると、元の中身は旧版になり 7 日で消えるためである。分割送信では、最後の `CompleteMultipartUpload` に付ける。
+- password を変える処理を作るときは、ops の上書きの拒否を見直す。
+- **受け入れる危険:** API と worker は 1 つの process で全テナントを扱うため、乗っ取られると全テナントの DB の password とファイルに及ぶ。
 - 必要な操作が増えたら、使う機能を作るタスクが `infra/modules/permissions` に足す。
 
 ### S3 の権限をテナントごとに絞る案（STS）
@@ -161,12 +164,13 @@ sequenceDiagram
 | record | 数 | 目的 |
 |---|---|---|
 | `{token}._domainkey.{ドメイン}` の CNAME | 3 | 所有の確認と、送信元の署名（DKIM） |
-| `_dmarc.{ドメイン}` の TXT | 1 | なりすましのメールを、受信側で隔離させる |
+| `_dmarc.{ドメイン}` の TXT | 1 | なりすましのメールを、受信側で拒否させる（`p=reject`） |
 
 - apply は DNS の登録を待たない。登録するまで、メールは送れない。
 - 相手のメールサーバーが TLS に対応していない場合は送らない（`tls_policy = REQUIRE`）。再設定の URL などを平文で送らないためである。
 - 届かなかった宛先と、苦情のあった宛先には、以後は送らない（suppression list）。
 - 送信元の独自の MAIL FROM は設定しない。DMARC は DKIM だけで通り、DNS の作業を減らせるためである。
+- DMARC の報告は受け取らない（受信用の address が必要なため）。
 - 新しいアカウントは sandbox で、確認済みの宛先にしか送れない。prod は本番利用の申請が要る（U-6）。
 - メールの受信はしない。`no-reply@` への返信は届かない。
 
@@ -184,7 +188,8 @@ sequenceDiagram
 
 - RDS の削除防止だけでは、`terraform destroy` は途中まで進み、ほかの資源が先に消える。そのため、DB と bucket に依存する空の資源に `prevent_destroy` を付け、始める前に止める。
 - `-target` で DB や bucket だけを指定しても止まる。`protect_data` を `false` にする変更も止まる。
-- 本当に消すときは、`infra/modules/{database,storage}` の `prevent_destroy` を外す commit と、`protect_data = false` の apply を先に行う。
+- 本当に消すときは、`infra/modules/{database,storage}` の `prevent_destroy` を外す commit と、`protect_data = false` の apply を先に行う。最後の snapshot（`gwlab-final`）と自動バックアップは残り、1 GB あたり月 0.095 USD かかるので、不要になったら消す。
+- **`main.tf` から module を消す変更と、`moved` を書かない module の改名は、plan の時点では止まらない**（terraform の仕様）。DB は RDS の削除防止で、bucket は中身があれば残るが、bucket の公開の防止などの設定は先に消えうる。module があることは単体テストで確かめる。
 - 防げないもの: DB の識別子の変更（データは残るが、接続先の名前が変わって止まる）、管理者が console で削除防止を外す操作、`terraform state rm` の後の操作、object の削除。
 
 ## 7. 確認した結果
@@ -195,7 +200,7 @@ local の Floci に mail と permissions を一時的に足し、mock の `terra
 |---|---|
 | local の `up` の後の plan | 差分がない |
 | local の state の中の password | master と ops の値はどちらも入っていない。入っているのは secret の ARN だけ |
-| API、worker、ops の role での S3 と SSM の許可と拒否 | 4 章の表のとおり。ops に `ssm:*` を足しても、環境の印は変えられない |
+| API、worker、ops の role での S3 と SSM の許可と拒否 | 4 章の表のとおり。ops に `ssm:*` を足しても、環境の印は変えられない。既存の object と password の上書きは拒否される |
 | prod と同じ削除防止を付けた destroy、DB の作り直し、bucket 名の変更、`protect_data` を `false` にする変更 | すべて plan の時点で失敗する |
 | DB の識別子（`identifier`）の変更 | **plan は止まらない。** データを保ったままの改名になり、作り直しではないため |
 | PostgreSQL 18 が log の設定値を受け付ける | 受け付ける |
@@ -203,6 +208,7 @@ local の Floci に mail と permissions を一時的に足し、mock の `terra
 Floci で確かめられなかったもの:
 
 - `ses:FromAddress` の条件。Floci は評価できず、許可すべき送信も拒否する。
+- 分割送信の開始の許可（`s3:ObjectCreationOperation` の条件）。Floci は開始を拒否する。最後の `CompleteMultipartUpload` は、`If-None-Match` があれば成功し、なければ拒否された。
 - log の設定の効果。Floci は parameter group の値を PostgreSQL に反映しない。
 
 ### dev で確かめること（T-52）
@@ -215,7 +221,8 @@ Floci で確かめられなかったもの:
 | parameter group の log の設定（`SHOW log_connections` など） | 2 章のとおり。`apply` が値を拒否した場合は、PostgreSQL 18 用の値に直す |
 | 失敗する SQL を実行した後の CloudWatch の log | 行の値と SQL が出ない |
 | log の 1 日の量 | 10 MB 程度 |
-| API、worker、ops の role での許可と拒否 | 4 章の表のとおり |
+| バックアップの量（`TransactionLogsGeneration` と、請求の `ChargedBackupUsage` を数日見る） | 35 日分に換算して、prod の見込み（超過 20 GB）に収まる。更新がなくても増える transaction log の量が未確認のため、prod を作る前に測る |
+| API、worker、ops の role での許可と拒否 | 4 章の表のとおり。分割送信が最後まで成功し、`If-None-Match` のない書き込みは拒否される |
 | KMS の権限なしで SSM の SecureString を読む | 読める（`aws/ssm` の鍵は、SSM を使える人に許可されている） |
 | SES の `Verified`、届いたメールの header | DKIM と DMARC が `pass` |
 | 許可していない送信元からの送信 | 拒否される |

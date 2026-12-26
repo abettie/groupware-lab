@@ -2,9 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const infra = new URL('../../infra/', import.meta.url);
-const tfFiles = readdirSync(infra, { recursive: true, encoding: 'utf8' }).filter(
-  (path) => path.endsWith('.tf') && !path.includes('.terraform/'),
+const allFiles = readdirSync(infra, { recursive: true, encoding: 'utf8' }).filter(
+  (path) => !path.includes('.terraform/'),
 );
+const tfFiles = allFiles.filter((path) => path.endsWith('.tf'));
+// JSON の書き方は下の検査をすり抜けるので、使わない
+const jsonFiles = (paths: string[]) => paths.filter((path) => path.endsWith('.tf.json'));
 
 // 秘密の値が state に入る書き方
 const forbidden: [string, RegExp][] = [
@@ -13,8 +16,12 @@ const forbidden: [string, RegExp][] = [
   ['secret_string', /secret_string/],
   ['secret_binary', /secret_binary/],
   ['SecureString', /SecureString/],
-  ['password の指定', /^\s*(master_)?password\s*=/m],
+  ['password の指定', /(^|[{,\s])(master_)?password\s*=/m],
   ['secret の値の読み取り', /data\s+"aws_secretsmanager_secret_version"/],
+  ['secret の版の一覧', /aws_secretsmanager_secret_versions/],
+  ['secret の生成', /aws_secretsmanager_random_password/],
+  ['access key', /aws_iam_access_key/],
+  ['DKIM の秘密鍵', /domain_signing_private_key/],
 ];
 
 // 環境の印のほかの parameter の読み取りは、値が state に残る
@@ -39,6 +46,11 @@ describe('terraform の state に秘密の値を入れない', () => {
     }
   });
 
+  it('.tf.json を使わない', () => {
+    expect(jsonFiles(allFiles)).toEqual([]);
+    expect(jsonFiles(['envs/prod/extra.tf.json'])).toHaveLength(1);
+  });
+
   it.each([
     'resource "random_password" "db" {}',
     'resource "tls_private_key" "key" {}',
@@ -51,6 +63,12 @@ describe('terraform の state に秘密の値を入れない', () => {
     'data "aws_ssm_parameter" "key" {\n  name = "/groupware-lab/ops/db-password"\n}',
     'data "aws_ssm_parameter" "environment" {\n  name = "/groupware-lab/app/x"\n}',
     'data "aws_ssm_parameters_by_path" "all" {}',
+    'login = { password = "x" }',
+    'login = {name="a",master_password="x"}',
+    'resource "aws_iam_access_key" "app" {}',
+    'data "aws_secretsmanager_random_password" "db" {}',
+    'data "aws_secretsmanager_secret_versions" "db" {}',
+    '  domain_signing_private_key = var.key',
   ])('%s を見つける', (tf) => {
     expect(secretProblems(tf)).not.toEqual([]);
   });

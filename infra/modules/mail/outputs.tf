@@ -9,7 +9,7 @@ output "dns_records" {
     [{
       name  = "_dmarc.${var.domain}"
       type  = "TXT"
-      value = "v=DMARC1; p=quarantine"
+      value = "v=DMARC1; p=reject"
     }],
   )
 }

@@ -31,6 +31,11 @@ run "database" {
   }
 
   assert {
+    condition     = aws_db_instance.this.ca_cert_identifier == "rds-ca-rsa2048-g1"
+    error_message = "アプリに渡す CA と違う"
+  }
+
+  assert {
     condition = (
       aws_db_instance.this.db_subnet_group_name == "gwlab" &&
       toset(aws_db_subnet_group.this[0].subnet_ids) == toset(var.subnet_ids) &&
