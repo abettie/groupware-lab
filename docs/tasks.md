@@ -949,7 +949,7 @@ T-01 と T-02 の着手を妨げる事項はない。
 | No. | 作業 | 必要な時期 |
 |---|---|---|
 | U-1 | GitHub App に Workflows（read and write）の権限があるかを確認し、なければ追加する。CI の結果を読むため Actions と Checks の read も必要。**2026-12-26 にユーザーが対応済み** | T-05 の前 |
-| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない）。手順は [ci.md](design/detail/ci.md) 6 章。設定後に、AI が直接 push と、失敗する PR のマージが止まることを確かめる。**2026-12-26 に設定済み**（失敗する PR が BLOCKED になることと、AI の直接 push が通ることを確認）。残りは `master-ci` の「merge 前に branch を最新にする」の有効化だけ | できるだけ早く |
+| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない）。手順は [ci.md](design/detail/ci.md) 6 章。設定後に、AI が直接 push と、失敗する PR のマージが止まることを確かめる。**2026-12-26 に設定済み**（失敗する PR が BLOCKED になることと、AI の直接 push が通ることを確認）。「merge 前に branch を最新にする」も有効 | 完了 |
 | U-3 | 6.1 の確認事項への回答 | 各期限 |
 | U-4 | dev 用と prod 用の AWS アカウントの用意、MFA などの保護、操作用の認証情報の設定 | T-52 の前（prod は T-53 の前） |
 | U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合） | T-52 の前 |
