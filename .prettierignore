@@ -1,0 +1,11 @@
+# 文書は手で整えており、hook も追記する
+docs/
+*.md
+infra/
+package-lock.json
+dist/
+coverage/
+tools/lint/fixtures/
+.claude/
+# drizzle-kit が作る
+apps/server/migrations/

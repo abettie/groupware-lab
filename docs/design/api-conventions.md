@@ -138,7 +138,7 @@
 |---|---|
 | `Cache-Control` | API は `no-store` |
 | `Content-Security-Policy` | `default-src 'self'` を基本に、S3 への接続だけを足す。`script-src` に `unsafe-inline` を許さない。`frame-ancestors 'none'`、`object-src 'none'`、`base-uri 'none'`、`form-action 'self'` |
-| その他 | `Strict-Transport-Security`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` |
+| その他 | `Strict-Transport-Security: max-age=15552000; includeSubDomains`（180 日）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`。ほかは Hono の `secureHeaders` の既定による |
 | `Origin` | GET と HEAD 以外は、設定値の `APP_ORIGIN` と完全に一致しなければ拒否する。ない場合も拒否する |
 | CORS | 許可しない |
 | request ID | server が作る。クライアントの値は使わない |

@@ -1,0 +1,40 @@
+node_modules/
+dist/
+coverage/
+
+# 環境変数と秘密情報
+.env*
+!.env.example
+*.pem
+*.key
+
+# terraform の state、変数の値、plan
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+.terraform/
+
+# Claude Code の手元の file
+.claude/reviews/
+.claude/settings.local.json
+.claude/worktrees/
+
+# テストの出力と、login 済みの状態
+test-results/
+playwright-report/
+blob-report/
+.auth/
+
+# そのほかの秘密情報、log、dump
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials.json
+.aws/
+tfplan
+crash.log
+*.log
+*.dump
