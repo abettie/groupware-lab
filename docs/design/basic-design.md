@@ -19,7 +19,7 @@ version、料金、上限は 2026-12-26 に公式の情報で確認した。根�
 | キャッシュ | 置かない | 200 ユーザーでは不要。分離の対象も減る |
 | ファイル | S3 の 1 bucket をテナントごとの prefix で分ける | 署名付き URL で直接送受信し、アプリに大きいファイルを通さない（5.2） |
 | AWS の構成 | CloudFront → 内部の ALB → ECS Fargate → RDS。NAT gateway は置かない | 常時かかる費用を抑え、入口を CloudFront だけにできる（7 章） |
-| 月額の概算 | dev 約 67 USD、prod 約 111 USD（ファイルなし）〜約 178 USD（4 TB） | 7.4 |
+| 月額の概算 | dev 約 67 USD、prod 約 114 USD（ファイルなし）〜約 180 USD（4 TB） | 7.4 |
 
 要件の変更は必要ない。
 
@@ -95,7 +95,8 @@ flowchart TB
 ```
 
 - ALB は private subnet に置き、CloudFront の VPC origin からだけ受ける。public IP address を持つ入口は CloudFront だけになる。東京 region は対応しているが、AZ `apne1-az3` は対象外である［1］。
-- ECS task は public subnet に置き、送信用の public IP address を付ける。NAT gateway（起動しているだけで月約 45 USD）を避けるためである。受信は ALB の security group からだけ許可し、worker と ops は受信を一切許可しない。送信は 443 と DB の port に絞る。
+- ALB の受信は CloudFront の VPC origin 用の security group に、RDS の受信は 3 種類の task の security group に限る。
+- ECS task は public subnet に置き、送信用の public IP address を付ける。NAT gateway（起動しているだけで月約 45 USD）を避けるためである。受信は ALB の security group からだけ許可し、worker と ops は受信を一切許可しない。送信は 443 と DB の port に絞る。443 の宛先は絞らないため、乗っ取られた場合のデータの持ち出しは防げない。
 - S3 へは gateway endpoint（無料）を通す。
 
 ### 2.3 local（WSL2）
@@ -129,7 +130,7 @@ T-04 で導入し、exact version を lockfile で固定する。major が公開
 | 言語 | TypeScript（strict） | 6.0.3 | 7.1.2 が最新だが、typescript-eslint 8.77.0 の対応は 6.1 未満まで［2］。対応後に上げる。Java、PHP、Python は、画面と API で型を共有できない |
 | 実行環境 | Node.js 24（LTS） | 24.24.0 | 26 も LTS だが、開発用 PC が 24 で、24 は 2028-04 まで保守される［3］ |
 | package 管理 | npm workspaces | Node.js に付属 | pnpm は依存の分離が厳密だが、追加の導入が必要。依存の境界は lint で守る |
-| API | Hono、`@hono/zod-openapi` | 4.13.28、1.7.0 | NestJS は機能が多く記述量も増える。Fastify は同等の候補だが、画面側の型付き client は別に用意する必要がある。Hono 5 は 2026-12-08 に出たばかりなので見送る |
+| API | Hono | 4.13.28 | NestJS は機能が多く記述量も増える。Fastify は同等の候補だが、画面側の型付き client は別に用意する必要がある。Hono 5 は 2026-12-08 に出たばかりなので見送る。OpenAPI の文書は使う相手がいないため作らない |
 | 入力の検証、API の型 | Zod | 4.6.7 | - |
 | 画面 | React、Vite、React Router | 19.3.1、8.4.6、8.5.5 | Next.js は server が画面と API の 2 つに分かれ、認可の場所が増える。ログイン後の画面だけなので SSR の利点が小さい |
 | 画面のデータ取得 | TanStack Query | 5.108.10 | - |
@@ -178,6 +179,9 @@ T-01 の検証は 17.4 だったため、18.4 でも Floci で次のことを確
 Drizzle 0.45 の migration は「最後に適用したものより新しい日時の file」だけを適用する。並行する branch を後から merge すると、**古い日時の migration が何も言わずに飛ばされる**（source で確認［6］）。次の規則で防ぐ。
 
 - 後から merge する側は、`master` に rebase してから自分の migration を作り直す。除外制約、権限、データの変更は、生成される file と分けて書く。
+- `meta/` の競合は手で直さず、自分の migration を消して生成し直す。手書きの SQL は `drizzle-kit generate --custom` で作る。
+- CI の成功は、その時点の `master` に対するものである。merge の前に branch を最新にして CI を通し直す（GitHub の設定で必須にするのが確実）。
+- Drizzle は、未適用の file をまとめて 1 つの transaction で実行する。同じ transaction で使えない変更を避けるため、種類や状態には PostgreSQL の enum を使わず、`text` と `CHECK` 制約を使う。
 - CI で、日時の順序が正しいことと、「空の DB への全適用」と「`master` の状態からの追加適用」の結果が同じになることを確認する（T-05、T-08）。
 
 ### 3.4 認証
@@ -222,10 +226,12 @@ Cognito を使っても、テナントの所属、無効化、ロールの確認
 | 接続数 | process とテナントの数の積で増える | 4.4 の上限に収める |
 | migration | テナントの数だけ実行し、途中で失敗すると version が混ざる | ops が 1 テナントずつ、1 つの transaction で適用する。失敗したら止め、再実行で続きから進める。1 つ前の version のアプリでも動く変更に分ける。schema が古いテナントは、そのテナントだけ利用を止める |
 | テナントの作成 | DB と user を作る強い権限が必要 | API と worker に持たせず、ops だけが持つ（4.5） |
-| 共通 DB とテナント DB の整合 | 2 つの DB にまたがる transaction は使えない | 1 つの操作で両方を更新しない。ユーザーと認証の情報はテナント DB に置き、共通 DB はテナントの一覧と session などに限る（配置の確定は T-03） |
+| 共通 DB とテナント DB の整合 | 2 つの DB にまたがる transaction は使えない | 1 つの transaction が必要な整合は、テナント DB の中で閉じる。ユーザーと認証の情報はテナント DB に置き、共通 DB はテナントの一覧、session、システム管理の情報に限る（配置の確定は T-03）。session の無効化は下の方法による |
 | 性能 | 1 つのテナントの重い処理が他に影響する | 200 ユーザーでは問題にならない見込み。user ごとの接続数と、SQL の時間に上限を設ける |
 | バックアップ | RDS の snapshot はインスタンス単位で、直接 1 テナントだけは戻せない | 別のインスタンスに復元し、該当の DB だけを `pg_dump` で移す（T-46 で手順にする） |
-| 監視 | テナントごとの DB の状態を見る必要がある | migration の version と失敗した job の数を、テナントごとに metric にする |
+| 監視 | テナントごとの DB の状態を見る必要がある | migration の version と失敗した job の数を、テナントごとに metric にする（prod だけ） |
+
+**session の無効化:** パスワードはテナント DB、session は共通 DB にあるため、片方の更新だけが失敗すると古い session が残る。これを防ぐため、テナント DB のユーザーに乱数の `session_stamp` を持たせる。session の作成時に写し、request ごとの確認で照合する。パスワードの変更や無効化では、同じ transaction で `session_stamp` を変えるだけで、すべての session がすぐに使えなくなる。共通 DB の session の行の削除は、後始末として行う。ログインでは、テナント DB に監査ログを commit してから session を作り、後者に失敗したらログインし直してもらう。
 
 見直す目安は、テナントが 10 を超えるか、7.3 のインスタンスで接続数が足りなくなったときとする。その場合は、先に接続 pool の調整やインスタンスの変更を検討する。
 
@@ -250,7 +256,7 @@ sequenceDiagram
     R->>T: DB 内の tenant ID を照合（新しい接続ごと）
     Note over R,T: 一致しなければ接続を破棄して失敗
     R-->>M: TenantContext
-    M->>T: ユーザーの状態とロールを確認
+    M->>T: ユーザーの状態、session_stamp、ロールを確認
     M->>H: TenantContext と検証済みの入力
     H->>T: ctx.db だけを使う
 ```
@@ -261,12 +267,18 @@ sequenceDiagram
 | lint | `pg`、接続管理の内部、S3 と SES の client の import を、共通部品の外では error にする | 共通部品の迂回 |
 | 接続 | テナントごとに pool と user を分ける。1 つの接続を別のテナントに使い回さない | 接続の使い回しによる混入 |
 | 照合 | 各テナント DB に自分の tenant ID を 1 行持たせ、新しい接続ごとに照合する | 接続先の設定の誤り、復元先の誤り |
-| DB の権限 | 他のテナントの DB と `postgres` DB への `CONNECT` を外す | アプリの不具合や SQL injection による越境 |
+| DB の権限 | 自分の DB 以外（他のテナント、共通 DB、`postgres`）への `CONNECT` を外す。共通 DB 用の user も、テナントの DB に接続できなくする。`template1` で外せるかは T-08 で確認する | テナント DB を使う処理の不具合や SQL injection による越境 |
+| transaction | `tx` に tenant ID を結び付け、job の登録と監査ログで `ctx` と実行時に照合する。型で拒否できるのは、共通部品を通さない `tx` だけである | 別のテナントの `tx` を渡す |
 | テスト | 2 テナントを並行して動かし、別テナントの ID の指定、書き込み、catalog の参照を試す（T-08） | 上の対策の漏れ |
 
 API の URL、body、header に tenant ID を含めない。含まれていても使わない。ログイン時だけは、利用者が入力したテナントの情報で DB を選ぶ。その DB でパスワードが一致した場合に限り session を作るため、入力だけでテナントが決まることはない（方式は T-03）。
 
-残る危険: API と worker の process は、全テナントの接続情報を持つ。process が乗っ取られた場合は、DB の分離では防げない。依存の更新、最小の権限、監視で可能性を下げる。
+残る危険:
+
+- API と worker の process は、全テナントの接続情報と、bucket 全体への権限を持つ。process が乗っ取られた場合、この設計の分離では防げない。依存の更新、最小の権限、監視で可能性を下げる。
+- 共通 DB を使う処理に SQL injection があると、session を偽造される可能性がある。共通 DB への問い合わせは `control/` と `platform/auth` に限り、lint で守る。
+
+**接続情報の読み込み:** テナントの接続情報は最初に使うときに読み、pool と一緒に process 内に保持する。DB の認証に失敗したら読み直し、停止したテナントの pool は閉じる。テナントの追加や停止に、アプリの再起動は必要ない。
 
 ### 4.4 接続数
 
@@ -286,10 +298,12 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 |---|---|---|
 | master | 最初の設定だけ | RDS が作る管理者。password は RDS と Secrets Manager に管理させる |
 | 管理用 | ops | DB と user の作成、各 DB の所有者 |
-| 共通 DB 用 | API、worker | 共通 DB の行の読み書き |
+| 共通 DB 用 | API、worker | 共通 DB の行の読み書き。監査ログは追加と参照だけ |
 | テナント用（テナントごと） | API、worker | そのテナントの DB の行の読み書き。監査ログは追加と参照だけ |
 
 - DB 名と user 名には、テナントの実名を使わず、内部で作る ID を使う。外部の入力から組み立てない。
+- 権限は、login できない共通の role（例: `app_rw`）に与え、テナント用の user を所属させる。migration の SQL を全テナントで同じにするためである。`CONNECT` だけは user ごとに与える。追加だけを許す table（監査ログ、打刻の履歴）は、テストで権限を確認する。
+- master 以外の password は SSM に置き、path を ops 用とアプリ用に分ける。API と worker の role からは ops 用を読めなくする。
 - テナント用の password は ops が乱数で作り、SSM Parameter Store の SecureString に保存する。terraform では扱わず、state に残さない。IAM 認証は、DB に 300〜1000 MiB の追加のメモリーが必要なため［18］、小さいインスタンスでは採用しない。
 
 ```mermaid
@@ -303,14 +317,16 @@ stateDiagram-v2
 
 画面からの登録は「作成待ち」を記録するだけにし、DB の作成は ops が行う。API や worker に ECS task を起動する権限を与えると、起動時の command と環境変数を差し替えて［11］、ops の強い権限を使えてしまう。そのため、起動する内容を固定した EventBridge の rule を使い、worker にはイベントを送る権限だけを与える案を第一候補とする。Floci での動作は未検証なので T-16 で確認し、動かない場合は運用者が ops を起動する。
 
+「作成待ち」の行は API が書くため、ops は中身を信用しない。tenant ID の形式を検証し、SQL の識別子は必ず quote し、同時の実行は advisory lock で防ぐ。イベントの内容は command にも環境変数にも渡さない。
+
 ## 5. DB 以外の分離（D-2）
 
 ### 5.1 一覧
 
 | 対象 | 分け方 | 取り違えを防ぐ方法 |
 |---|---|---|
-| ファイル | 1 bucket、`tenants/{tenant ID}/` の prefix | key は `TenantContext` を受け取る共通部品だけが作る。key をクライアントから受け取らない |
-| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定だけ。session、権限、業務データは保存しない |
+| ファイル | 1 bucket、`tenants/{tenant ID}/` の prefix | key は `TenantContext` を受け取る共通部品だけが作り、クライアントから受け取らない。URL の発行と削除の直前に、DB から読んだ key も含めて、自テナントの prefix で始まることを照合する |
+| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定と、テナントごとの接続（4.3）だけ。session、権限、業務データは保存しない |
 | 非同期処理 | テナントの DB の中に job を置く | job はその DB の接続からしか取り出せない。message に tenant ID を入れて信用する必要がない（6 章） |
 | メール | テナントの worker の処理から送る | 宛先と内容は、`ctx.db` から読んだものだけを使う |
 | 監査ログ | テナントの DB の table | 閲覧 API は自テナントの DB だけを読む。システム管理者の操作は共通 DB に記録する |
@@ -328,21 +344,24 @@ sequenceDiagram
     B->>A: 送信の開始（名前、サイズ、種類）
     A->>A: 権限と制限を確認
     A->>T: 「送信中」として記録
-    A-->>B: 署名付き URL（短い期限）
+    A-->>B: 署名付き URL（短い期限、上書き禁止）
     B->>S: 直接送信
     B->>A: 完了の通知
-    A->>S: サイズなどを照合
-    A->>T: 「利用可」に変更
+    A->>S: サイズなどを照合し、版の ID を取得
+    A->>T: 版の ID を記録し「利用可」に変更
     B->>A: 取得の要求
     A->>T: 添付先を見る権限を確認
     A-->>B: 署名付き URL（短い期限）
     B->>S: 直接取得
 ```
 
+- 送信用の URL は期限内なら繰り返し使えるため、照合の後に中身を差し替えられる。`If-None-Match: *` を署名に含めて上書きを拒否し［20］、取得用の URL は照合した版の ID に固定する。サイズも署名に含める。大きいファイルの分割送信と Floci での動作は T-15 で確認する。
+- 添付を見る権限は、保存の共通部品では判定しない。掲示板、メッセージなどの各機能が自分の認可を終えてから、URL の発行を呼ぶ。ファイルの ID だけで取得できる共通の API は作らない。
+- 途中で止まった分割送信は lifecycle（7 日）で、「送信中」のまま残った object は worker で片付ける。
 - bucket は公開せず、保存時の暗号化は SSE-S3（追加費用なし）とする。TLS でない通信は bucket policy で拒否する。
 - S3 はアプリと別の origin なので、利用者の HTML や SVG はアプリの権限で動かない。取得は原則として `Content-Disposition: attachment` にする。
 - テナントごとの bucket と KMS の鍵は採用しない。テナントの作成のたびに AWS の資源と権限が増え、アプリの権限は結局すべての bucket に及ぶためである。
-- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。Floci では拒否を確かめられないため初期は採用せず、T-15 と T-50 で key の共通部品をテストする。
+- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増え、Floci では拒否を確かめられないため、初期は採用しない。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストし、T-43 で採否を再検討する。
 
 ### 5.3 削除と長期保存（D-4）
 
@@ -360,12 +379,13 @@ stateDiagram-v2
 | データ | 保存先 | 費用を抑える方法 |
 |---|---|---|
 | ファイル | S3 Intelligent-Tiering | 使われないファイルは自動で安い層に移り、30 日で約 45%、90 日で約 80% 安くなる。取り出しの待ち時間と取り出し料はない［12］。非同期の archive 層は、すぐに開けなくなるため使わない |
-| ファイルのバックアップ（prod） | 別の bucket に replication、Glacier Deep Archive | 1 GB あたり月 0.002 USD［13］。取り出しに 12 時間以上かかるが、元の bucket が壊れた場合の備えに限る |
+| ファイルのバックアップ（prod） | 別の bucket に replication、Glacier Deep Archive | 1 GB あたり月 0.002 USD［13］。取り出しに 12 時間以上かかるが、元の bucket が壊れた場合の備えに限る。最低 180 日分が課金されるため、保持期間をそれより短くしても安くならない |
 | 監査ログ、勤怠、業務データ | DB に残し続ける | 200 ユーザーで監査ログは年 1 GB 程度の見込み（1 人 1 日 50 件、1 件 300 byte と仮定）。DB の storage は 1 GB あたり月 0.138 USD なので、別の保存先に移す利点が小さい。100 GB を超えたら見直す |
 | 停止したテナント | DB と S3 にそのまま残す | 詳細は T-03（D-10） |
 
 - worker には、旧版まで消す権限（`s3:DeleteObjectVersion`）を与えない。誤りや乗っ取りで消されても、旧版の期限までは戻せる。
 - replication は、版を指定しない削除の marker だけを複製する設定にする［14］。バックアップ側の旧版の期限（35 日）は、RDS の自動バックアップの上限［15］に合わせた仮の値で、C-4 の回答に従って T-46 で決める。
+- API と worker には、bucket の lifecycle と versioning を変える権限も与えない。バックアップは同じアカウントに置くため、管理者の権限が漏れた場合は守れない。別アカウントへの複製や Object Lock の要否は T-46 で判断する。
 - 上の旧版の期限は、利用者が削除した後の後始末であり、NFR-9 が禁じる「保存期限による自動削除」には当たらない。
 
 ### 5.4 ログの扱い（D-8）
@@ -378,7 +398,7 @@ stateDiagram-v2
 | アプリケーションログ | CloudWatch Logs（local は標準出力） | prod 1 年、dev 14 日 |
 | 完了した job、期限切れの session | DB | library の既定の期間か、期限後に消す。業務の記録は業務の table に残す |
 
-アプリケーションログには、パスワード、token、cookie、メールアドレス、本文、署名付き URL を出さない。pino の redact と共通の serializer で除く。
+アプリケーションログには、パスワード、token、cookie、メールアドレス、本文、署名付き URL を出さない。pino の redact と共通の serializer で除く。DB の error は値を含むことがあるので、code と制約名だけを残す。再設定の token を URL の query に置かない（access log に残るため）。
 
 ## 6. 非同期処理
 
@@ -421,6 +441,8 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 
 ### 6.2 規則
 
+- job は、各機能の `jobs.ts` で名前と payload の型を定義し、登録ではその定義を渡す。文字列の名前を直接書かない。
+- 通知は、各機能が `notify(ctx, tx, …)` を 1 回呼ぶ形にする。画面内とメールの振り分けは、通知の機能の中に閉じ込める。
 - job には ID だけを入れ、本文、メールアドレス、token を入れない。
 - 同じ job が 2 回実行されることを前提に、処理を作る。
 - 失敗用の queue の件数と、最も古い未処理の job の経過時間を metric にし、prod で通知する。
@@ -432,7 +454,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 
 ### 7.1 環境差分の扱い（INF-7）
 
-- 差分は環境変数だけで渡し、起動時に Zod で検証する。不足や誤りがあれば起動しない。アプリのコードで環境名による分岐をしない（lint で `process.env` の参照を設定の file だけに限る）。
+- 差分は環境変数だけで渡し、起動時に、役割ごとの schema（Zod）で検証する。不足や誤りがあれば起動しない。アプリのコードで環境名による分岐をしない（lint で `process.env` の参照を設定の file だけに限る）。
 - AWS SDK の接続先は、SDK の標準の環境変数 `AWS_ENDPOINT_URL` で変える。ブラウザーに渡す署名付き URL 用の endpoint は、別の設定値にする（T-01 の制約）。
 - 同じ image を dev と prod で使う。
 
@@ -441,11 +463,11 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | 区間 | 方法 |
 |---|---|
 | ブラウザー → CloudFront、S3 | HTTPS だけを許可し、HTTP は転送か拒否にする |
-| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書が必要。C-3 で独自ドメインを使わない場合は、公的な証明書を発行できないため、この区間だけ AWS 内の非公開の経路を HTTP で通ることになり、ユーザーへの確認が必要になる |
+| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書が必要。C-3 で独自ドメインを使わない場合は、公的な証明書を発行できないため、この区間だけ AWS 内の非公開の経路を HTTP で通り、CloudFront の既定の証明書では TLS の最低 version も選べない（後者は未確認）。その場合はユーザーへの確認が必要になる |
 | ALB → API | HTTPS。container の起動時に OpenSSL で作る自己署名証明書を使う。ALB は証明書の発行元を検証しないので、暗号化が目的で、相手の確認は security group で補う |
 | API、worker、ops → RDS | TLS を必須（`rds.force_ssl`）とし、RDS の CA で証明書と host 名を検証する |
 | 各 task → AWS の API | HTTPS |
-| local | PC の中の通信なので、アプリの TLS を設定値で切る。DB は `verify-full` で接続できる |
+| local | PC の中の通信なので、ALB → API の TLS だけは設定値で切れるようにする。既定は有効とし、切る場合だけ明示する。DB は local でも `verify-full` で接続する |
 
 保存データは、RDS と snapshot が AWS 管理の KMS の鍵、S3 が SSE-S3、SSM と Secrets Manager が KMS で暗号化する。
 
@@ -461,6 +483,8 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | ログ | 14 日 | 1 年 |
 | 監視の通知 | 予算アラートだけ | alarm と予算アラート |
 | 削除防止 | なし | DB と bucket で有効 |
+
+**prod の API を 2 つにする理由:** 1 つに比べて月約 14 USD 増えるが、task の障害と入れ替えで止まらない。また、パスワードの hash は CPU を使うため、始業時にログインが集中しても、ほかの request への影響を抑えられる。数は変数で変えられるようにする。
 
 **prod の RDS を Single-AZ にする理由:** 稼働率の数値目標がなく、夜間の停止も許される（NFR-5、NFR-6）。Multi-AZ は月 40 USD 程度の追加になる。host の障害では RDS が自動で復旧し、AZ の障害では snapshot から別の AZ に戻す。復旧時間は未確認で、T-53 の復元の検証で測る。変数 1 つで Multi-AZ に変えられるようにする。
 
@@ -485,17 +509,20 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | ALB | 18.32 | 18.32 | 0.0243 × 730 と、少量の LCU（0.1 × 0.008 × 730） |
 | Fargate | 17.99 | 30.21 | vCPU 0.04045、メモリー 0.00442 |
 | public IPv4 | 7.30 | 10.95 | 1 つ 0.005 × 730。task の数だけ |
-| CloudWatch | 1.26 | 7.28 | ログ dev 1 GB、prod 5 GB / 月 × 0.76、保存、alarm など |
+| CloudWatch | 1.26 | 9.98 | dev: ログ 1 GB × 0.76 と、その他の予備 0.50。prod: ログ 5 GB × 0.76、保存 60 GB × 0.033、alarm 15 個 × 0.10、独自の metric 9 個 × 0.30 |
 | Secrets Manager、SES など | 0.65 | 3.40 | secret 1 個、prod はメール 3 万通 |
-| **小計（ファイルを除く）** | **約 67** | **約 111** | |
+| **小計（ファイルを除く）** | **約 67** | **約 114** | |
 | S3（ファイル 4 TB） | - | 46.57 | 利用中 20%、30 日未使用 20%、90 日未使用 60%、100 万 object と仮定 |
 | S3 のバックアップ | - | 8.19 | 4 TB × 0.002 |
 | S3 からの転送 | - | 11.40 | 月 200 GB、無料の 100 GB を引く |
-| **合計（4 TB）** | **約 67** | **約 178** | すべてのファイルを使い続ける場合は約 236 |
+| **合計（4 TB）** | **約 67** | **約 180** | すべてのファイルを使い続ける場合は約 239 |
 
-- 4 TB を最初に保存するとき、replication の request 料が 1 回だけ約 70 USD かかる（100 万 object と仮定）。
-- 4 TB をバックアップから取り出すと、一括（bulk）で約 20 USD、標準で約 90 USD かかる。
-- 含めていないもの: ドメイン、WAF（使う場合は月 5 USD + rule ごとに 1 USD + request 料）、deploy 時の一時的な task、税。WAF の要否は T-44 で決める。
+- 安い層への移動には 30〜90 日かかる。4 TB を一度に入れると、最初の 1 か月は約 239 USD で、約 180 USD に落ち着くのは 90 日より後になる。
+- S3 の費用は object の数でも変わる。4 TB を最初に保存するとき、request 料が 1 回だけかかる。100 万個（平均約 4 MB）なら約 70 USD、1,000 万個（平均約 400 KB）なら約 700 USD。1,000 万個の場合は、使用状況の監視料も月 2.5 USD から 25 USD に増える。小さい object をバックアップの archive に送らない案を T-46 で検討する。
+- 4 TB をバックアップから取り出すと、取り出し料だけで一括（bulk）約 20 USD、標準約 90 USD かかる。取り出した分の一時的な保存と書き込みの料金は別にかかる。
+- `db.t4g` は、CPU を使い続けると 1 vCPU 時間あたり 0.075 USD が加算される。通常は 0 の見込みだが、T-45 の alarm で CPU credit を監視する。
+- 独自の metric は、分類の項目を tenant ID までに限る。Container Insights は使わない。
+- 含めていないもの: ドメインと hosted zone（月 0.50 USD）、ECR（1 GB あたり月 0.10 USD。古い image を消す設定を入れる）、削除待ちのファイルの保存、WAF（使う場合は月 5 USD + rule ごとに 1 USD + request 料）、deploy 時の一時的な task、税。WAF の要否は T-44 で決める。
 - 実際の構成での再計算は T-42 で行う。
 
 費用を抑えるために選んだこと:
@@ -508,7 +535,11 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | SSM Parameter Store | Secrets Manager（テナントごと） | 1 個 0.40 USD |
 | Single-AZ | Multi-AZ | 約 40 USD |
 
-dev はさらに、使わない間の停止や Fargate Spot で下げられる。必須にはせず、T-42 で設定値として用意する。Spot は中断されることがある［16］。
+dev を使わない期間が長い場合は、ユーザーが `terraform destroy` で消すと、ほぼ 0 にできる（dev のデータは消える）。RDS の停止は 7 日で自動的に再開するので向かない。Fargate Spot も選べる。必須にはせず、T-42 で手順と設定値を用意する。Spot は中断されることがある［16］。
+
+ファイルの取得を CloudFront 経由にすると、転送料（月 11.40 USD）は無料枠に収まる。署名の鍵の管理が増え、local と経路が変わるため、転送量が増えたら切り替えを検討する。
+
+CloudFront の定額プランは、VPC origin に対応する Business が月 200 USD なので使わない［19］。
 
 ALB を使わず、API Gateway の VPC link から接続すれば固定費を減らせる可能性がある。しかし local で確認しておらず、health check や入れ替えの動きも変わるため、T-01 で確認済みの ALB を選ぶ。
 
@@ -521,7 +552,7 @@ apps/
   web/                      画面（React）
     src/
       features/{機能}/       画面、部品、API の呼び出し。route と menu の定義を持つ
-      shared/               共通 UI、API client、レイアウト
+      shared/               共通 UI（対象者の選択、添付など）、API client、レイアウト
   server/                   API、worker、ops（1 つの image）
     Dockerfile              画面の build 結果も含める
     src/
@@ -535,7 +566,7 @@ apps/
       tenant/               テナント DB
     test/                   DB を使うテスト、分離テストの共通部品
 packages/
-  contract/                 API の入出力（Zod）、権限と通知の種類の定義
+  contract/                 API の入出力（Zod）、権限と通知の種類。機能ごとに file を分ける
 infra/
   modules/
   envs/{local,dev,prod}/
@@ -558,7 +589,11 @@ flowchart LR
     P --> CON
 ```
 
-- `platform` は `features` を参照しない。機能どうしは、公開用の `index.ts` だけを通して参照する。lint で守る。
+- `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
+- ユーザー、ロール、session の table と読み書きの関数は `platform/auth` と `platform/authz` が持つ。ユーザー管理（T-17）とテナントの作成（T-16）は、その関数を使う。
+- `schema.ts` に限り、外部キーのための機能間の参照を許す。ほかの機能の table を直接問い合わせることは禁止する。
+- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → 組織・グループ → `platform`。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
+- ほかの機能から呼ばれる書き込みの関数は `(ctx, tx, input)` を受け取り、自分では transaction を始めない。予定と設備の同時予約（T-26）を 1 つの transaction にするためである。
 - 機能ごとに file を分け、並行するタスクが同じ file を触る機会を減らす。共通の一覧（route、menu、権限、通知）への追加は 1 行で済むようにする。
 
 ## 9. AI が分担して実装するための規則
@@ -567,7 +602,7 @@ flowchart LR
 
 | 起きやすい誤り | 止める仕組み |
 |---|---|
-| 認証、認可の付け忘れ | API は共通の `defineRoute` で定義し、`access`（公開、ログイン済み、必要な権限）を必須の項目にする。省くと型の error になる。Hono に直接 route を足すと lint の error になる |
+| 認証、認可の付け忘れ | API は共通の `defineRoute` で定義し、`access`（公開、ログイン済み、必要な権限）を必須の項目にする。省いた場合や、存在しない権限名を書いた場合は型の error になる。Hono に直接 route を足すと lint の error になる |
 | 入力の検証漏れ | `defineRoute` に Zod の schema を必須にし、処理には検証済みの値だけを渡す。未知の項目は拒否する |
 | 応答に余分な項目が混ざる | 応答も schema に通し、定義にない項目を落とす |
 | テナントの取り違え | 4.3 の仕組み |
@@ -576,27 +611,43 @@ flowchart LR
 | Promise の待ち忘れ | typescript-eslint の `no-floating-promises` |
 | 環境による分岐 | 設定の file だけが環境変数を読む |
 
-機能の処理の形（詳細は T-08、T-10、T-12 で決める）:
+`access` の値で、処理が受け取る context の型が決まる。使えないものは型に現れない。
+
+| context | 持つもの | 使う場所 |
+|---|---|---|
+| `PublicContext` | `log` | ログイン、パスワードの再設定の申請 |
+| `TenantContext` | テナント、`db`、`jobs`、`log` | worker の job |
+| `UserContext` | `TenantContext` とユーザー | 通常の API |
+| `SystemContext` | 共通 DB、システム管理者、`log` | テナント管理（T-16） |
+
+`access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の service の 1 か所で判定する。
+
+機能の処理の形（名前などの細部は T-08、T-10、T-12 で決める）:
 
 ```ts
-export const createEvent = defineRoute({
+// routes.ts: 入口の定義だけ
+export const createEventRoute = defineRoute({
   method: 'post',
   path: '/api/events',
   access: { permission: 'schedule.write' },
-  request: { body: CreateEventInput },
+  request: { json: CreateEventInput },
   response: EventOutput,
-  handler: async (ctx, { body }) =>
-    ctx.db.transaction(async (tx) => {
-      const event = await insertEvent(tx, ctx.user, body);
-      await ctx.jobs.enqueue(tx, 'notify.event-invited', { eventId: event.id });
-      return event;
-    }),
+  handler: (ctx, { json }) => createEvent(ctx, json),
 });
+
+// service.ts: 行ごとの認可と transaction
+export async function createEvent(ctx: UserContext, input: CreateEventInput) {
+  return ctx.db.transaction(async (tx) => {
+    const row = await insertEvent(ctx, tx, input);
+    await notify(ctx, tx, { type: 'event-invited', eventId: row.id });
+    return toEventOutput(row); // 日時の変換はここで行う（形式は T-03）
+  });
+}
 ```
 
-`tx` も `ctx.db` からしか得られない型にし、別のテナントの `tx` を渡せないようにする。
+`defineRoute` の定義から、画面で使う Hono の client（`hc`）の型を組み立てる。TypeScript 6.0.3、Hono 4.13.28、Zod 4.6.7 で小さな見本を作り、応答と入力の型が画面側に届くこと、`access` の省略、権限名の誤り、公開 API での `ctx.user` の使用が型の error になることを確認した。`method`、`path`、`access` を literal の型のまま返すことが条件なので、T-08 で型のテストを置く。
 
-API の型は、画面から Hono の client（`hc`）で使う。route が増えると型の計算が重くなるため、機能ごとに client を分ける［17］。画面から server を import できるのは型だけとし、lint で守る。
+route が増えると型の計算が重くなるため、機能ごとに client を分ける［17］。画面から server を import できるのは型だけとし、lint で守る。
 
 ## 10. テストの方針
 
@@ -615,11 +666,11 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 |---|---|---|
 | テナント間の漏えい | 4.3、5.1 | T-08、T-50 |
 | 認可の漏れ | 9 章の `defineRoute`、既定で拒否 | T-12、T-50 |
-| パスワードの漏えい、総当たり | Argon2id、試行の制限 | T-10、T-13 |
+| パスワードの漏えい、総当たり、hash の計算による過負荷 | Argon2id、試行の回数と同時計算数の制限、入力の最大長 | T-10、T-13 |
 | session の盗用 | 乱数の token、hash で保存、cookie の属性、即時の無効化 | T-10 |
 | XSS、CSRF | React の escape、CSP、`SameSite` と `Origin` の確認 | T-10、T-11 |
 | ALB への直接のアクセス | 内部 ALB、CloudFront の VPC origin | T-44、T-52 |
-| 強い権限の悪用 | ops を分離し、API と worker には DB の作成と ECS の起動を許可しない。task ごとに IAM role を分ける | T-16、T-44 |
+| 強い権限の悪用 | ops を分離し、API と worker には DB の作成と ECS の起動を許可しない。task ごとに IAM role を分ける。prod では ECS Exec を無効にする | T-16、T-44 |
 | 秘密情報の混入 | SSM と Secrets Manager、CI での検出。値を terraform の変数と state に置かない | T-05、T-43 |
 | 依存 package の改ざん | lockfile、install 時の script を既定で実行しない、脆弱性の検査 | T-04、T-05 |
 | データの破壊 | 版の管理、別 bucket のバックアップ、版を消す権限を与えない | T-46 |
@@ -629,9 +680,13 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 内容 | 決める時期 |
 |---|---|
 | テナント DB と共通 DB の table の配置、ログイン時のテナントの指定方法、ロールと権限の表 | T-03 |
+| システム管理者の認証の場所と、テナントのデータを見られる範囲（D-6）。4.3 の流れはテナントのユーザーだけを示している | T-03 |
 | 独自ドメインの有無（C-3）。使わない場合は 7.2 の CloudFront → ALB の扱いを確認する | T-43 の前 |
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
-| pg-boss がテナントの pool を共有できるか、接続数が 4.4 に収まるか | T-14 |
+| pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
+| 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順 | T-46 |
+| storage の自動拡張の上限、Extended Support の無効化、S3 endpoint の policy | T-42、T-43 |
+| 設備の予約は、繰り返しでも 1 回ごとに 1 行を持つ（除外制約の前提）。展開の上限と、取消済みの扱い | T-03、T-23、T-25、T-26 |
 | ALB から API への HTTPS（自己署名証明書）が Floci で動くか。動かない場合も、設定値で切り替えて dev で確認する | T-07、T-52 |
 | RDS の実際の接続数の上限、復旧と復元にかかる時間 | T-52、T-53 |
 
@@ -659,5 +714,7 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 16 | Fargate Spot の中断 | https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html |
 | 17 | Hono の client と型の計算 | https://hono.dev/docs/guides/rpc |
 | 18 | RDS の IAM 認証の制限 | https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html |
+| 19 | CloudFront の定額プラン | https://aws.amazon.com/cloudfront/pricing/ |
+| 20 | S3 の条件付き書き込み | https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html |
 
 pg-boss の機能は https://pgboss.io/ と、12.43.0 を実際に動かした結果で確認した。
