@@ -89,6 +89,8 @@ sequenceDiagram
 
 上限の 25 秒は、ECS の `stopTimeout`（30 秒）より短くしている。request を送っていない接続が残る場合も、25 秒で閉じる（終了 code は 0）。
 
+stdout の読み手が消えていても終了する。log を書いた直後に `process.exit` を呼ぶと、log の library が書き込みを再試行し続けて終わらないためである。entry では `process.exit` を直接呼ばず、`entry/lifecycle.ts` の `exitAfterLog` を使う。最後の log の書き込みの結果を最大 200ms 待って終了する（API の通常の停止と打ち切り、worker の停止、捕まえていない例外）。
+
 ## 5. local での使い方
 
 普段の開発は `npm run local -- exec -- npm run dev:api` を使う。AWS と同じ image の確認だけ、Floci の ECS と ALB で行う。

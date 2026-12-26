@@ -9,7 +9,7 @@ import { createSesMailer } from '../platform/mail/index.ts';
 import { controlPasswordName, createSsmSecretStore } from '../platform/secrets/index.ts';
 import { createTenantConnections, loadTenantSchemaVersion } from '../platform/tenant/index.ts';
 import { controlJobs, tenantJobs } from './jobs.ts';
-import { logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
+import { exitAfterLog, logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
 
 // 設定の誤りは message を読む必要があるので、log の handler を入れる前に読む
 const config = loadWorkerConfigFromProcess();
@@ -55,4 +55,4 @@ log.info('worker_stopping', { signal: await stopped });
 await Promise.race([worker.stop(), sleep(23_000)]);
 await Promise.race([Promise.all([connections.close(), control.close()]), sleep(5_000)]);
 log.info('worker_stopped');
-process.exit(0);
+exitAfterLog(0);
