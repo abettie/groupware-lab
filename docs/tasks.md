@@ -11,7 +11,7 @@
 1. 「[4. タスク一覧表](#4-タスク一覧表)」で「進行中」のタスクを確認し、Issue、PR、branch の実際の状態を `gh` と `git` で照合する。
 2. 「[6. 未決事項](#6-未決事項)」で、次のタスクの前に必要な回答が残っていないかを確認する。
 3. 利用枠の消費率を確認する（CLAUDE.md の「利用枠による割り当ての制限」）。
-4. 依存タスクがすべて「完了」のタスクから、ID の小さい順に割り当てる。並行できる組は一覧表の「並行」列で判断する。
+4. 依存タスクがすべて「完了」のタスクから、ID の小さい順に **1 つだけ** 割り当てる。進行中のタスクがあるうちは割り当てない（CLAUDE.md の「利用枠による割り当ての制限」）。
 5. タスク担当には、タスク ID と、このファイルの該当する節、共通の完了条件（5.1）、[基本設計書](design/basic-design.md)（特に 9 章の実装の規則と 12 章の残っている事項。設計書は 5 文書あり、タスクごとに読む範囲は冒頭にある）を読むよう伝える。
 
 ## 2. 全体の方針
@@ -34,7 +34,7 @@
 | P4 AWS 構築コード | dev / prod の terraform、deploy | T-42〜T-47 | ユーザーが apply できる状態になっている |
 | P5 総合確認 | 結合テスト、分離の確認、AWS での確認 | T-48〜T-53 | 結合テストが完了し、dev / prod で動く |
 
-P4 は T-06 の完了後、P3 と並行して進められる。
+P4 は T-06 の完了後であれば、P2、P3 の合間に進められる。
 
 ```mermaid
 flowchart LR
@@ -236,14 +236,14 @@ flowchart LR
 - 入っていないツールは、project の依存関係、Docker image、`npx`、`uvx` で補う。sudo が必要な場合は司令塔を通じてユーザーに依頼する。
 - リポジトリは public なので、AWS アカウント ID、実在のドメイン、メールアドレス、秘密情報を commit、Issue、PR に書かない。
 - この PC には別の目的の AWS profile が設定されている。local のアプリ、terraform、AWS CLI は、必ず `npm run local -- exec -- <command>` などの `npm run local` 経由で実行する（[local 環境](design/detail/local-floci.md)）。`infra/envs/local` の外で `aws` や `terraform` を直接実行すると守られない。
-- 並行するタスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。同時に進めるタスクのうち、npm の依存を追加するのは 1 つだけにする。
+- タスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
 - PR は CI の `ci-ok` の成功を確認してからマージする（[CI の設計](design/detail/ci.md)）。`--admin` や API でのマージはしない。`master` への push のたびに進行中の PR が古くなるので、文書の push はまとめる。
 
 ## 4. タスク一覧表
 
-状態は「未着手」「進行中」「完了」「保留」のいずれか。「並行」列は、依存タスクが完了していれば同時に進められる相手を示す。
+状態は「未着手」「進行中」「完了」「保留」のいずれか。タスクは 1 つずつ割り当てる。「並行」列は、変更箇所が重ならない組の参考情報で、並列での割り当てには使わない。
 
 | ID | 内容 | 要件 | 依存 | 並行 | 状態 | Issue | PR |
 |---|---|---|---|---|---|---|---|
@@ -303,7 +303,7 @@ flowchart LR
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
-「並行」が広く取れる P3 でも、同時に進めるのは 2 つまでを目安とする。migration の番号、画面のメニュー、権限の定義、通知の種類は複数のタスクが触るため、後から merge する側が `master` に rebase して直す。
+P3 でもタスクは 1 つずつ進める。migration の番号、画面のメニュー、権限の定義、通知の種類は複数のタスクが触るため、後から merge する側が `master` に rebase して直す。
 
 ## 5. タスクの詳細
 
