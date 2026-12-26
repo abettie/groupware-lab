@@ -1,0 +1,48 @@
+# T-01 の検証専用。Docker socket を渡すコンテナは PC の root 相当の権限を持つ。
+name: gwspike
+
+services:
+  floci:
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    container_name: gwspike-floci
+    ports:
+      - "127.0.0.1:${FLOCI_PORT:-4566}:4566"
+      - "127.0.0.1:${RDS_PORT_BASE:-7001}-${RDS_PORT_MAX:-7005}:${RDS_PORT_BASE:-7001}-${RDS_PORT_MAX:-7005}"
+      - "127.0.0.1:${CACHE_PORT_BASE:-6379}-${CACHE_PORT_MAX:-6381}:${CACHE_PORT_BASE:-6379}-${CACHE_PORT_MAX:-6381}"
+      - "127.0.0.1:${ALB_HTTP_PORT:-8080}:${ALB_HTTP_PORT:-8080}"
+      - "127.0.0.1:${ALB_HTTPS_PORT:-8443}:${ALB_HTTPS_PORT:-8443}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - floci-data:/app/data
+    environment:
+      # 右辺のない項目は、実行した shell に変数があるときだけ渡る。
+      - FLOCI_BASE_URL
+      - FLOCI_AUTH_VALIDATE_SIGNATURES
+      - FLOCI_SERVICES_S3_ENFORCE_AUTH
+      - FLOCI_SERVICES_CLOUDFRONT_ALLOWED_PRIVATE_ORIGIN_HOSTS
+      - FLOCI_SERVICES_SES_SMTP_HOST
+      - FLOCI_SERVICES_SES_SMTP_PORT
+      - FLOCI_SERVICES_ECS_DOCKER_NETWORK
+      - FLOCI_SERVICES_ECS_TASK_ROLE_CREDENTIALS_ENABLED
+      - FLOCI_SERVICES_ECR_URI_STYLE
+      - FLOCI_DEFAULT_REGION=ap-northeast-1
+      - FLOCI_STORAGE_MODE=${FLOCI_STORAGE_MODE:-hybrid}
+      - FLOCI_STORAGE_PERSISTENT_PATH=/app/data
+      - FLOCI_STORAGE_PRUNE_VOLUMES_ON_DELETE=true
+      - FLOCI_DOCKER_RESOURCE_NAMESPACE=gwspike
+      - FLOCI_SERVICES_DOCKER_NETWORK=gwspike-net
+      - FLOCI_DOCKER_PUBLISHED_PORT_BIND_ADDRESS=127.0.0.1
+      - FLOCI_SERVICES_ECS_HOST_PORT_BIND_ADDRESS=127.0.0.1
+      - FLOCI_SERVICES_RDS_PROXY_BASE_PORT=${RDS_PORT_BASE:-7001}
+      - FLOCI_SERVICES_RDS_PROXY_MAX_PORT=${RDS_PORT_MAX:-7005}
+      - FLOCI_SERVICES_ELASTICACHE_PROXY_BASE_PORT=${CACHE_PORT_BASE:-6379}
+      - FLOCI_SERVICES_ELASTICACHE_PROXY_MAX_PORT=${CACHE_PORT_MAX:-6381}
+    networks:
+      - default
+
+volumes:
+  floci-data:
+
+networks:
+  default:
+    name: gwspike-net

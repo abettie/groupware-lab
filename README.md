@@ -50,5 +50,5 @@ AI 向けの詳しいルールは [CLAUDE.md](CLAUDE.md) にあります。
 | タスク一覧 | `docs/tasks.md` | 未作成 |
 | 作業記録 | `docs/work-log.md` | 未作成 |
 | 基本設計書 | `docs/design/basic-design.md` | 未作成 |
-| 詳細設計書 | `docs/design/detail/` | 未作成 |
+| 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成 |
 | 結合テスト仕様書（Excel） | `docs/test/integration-test-spec.xlsx` | 未作成 |
