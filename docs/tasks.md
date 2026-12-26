@@ -237,7 +237,8 @@ flowchart LR
 - この PC には別の目的の AWS profile が設定されている。local の terraform と AWS CLI は、必ず Floci の endpoint とダミーの認証情報を明示して実行する（T-06 で仕組みにする）。
 - 並行するタスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。同時に進めるタスクのうち、npm の依存を追加するのは 1 つだけにする。
 - メモリーが 8 GB なので、Floci を使うタスクの同時実行は 2 つまでを目安とする。port とコンテナ名が重ならないようにする方法は T-06 で用意し、それまでは並行して Floci を起動しない。
-- GitHub App の権限（U-1）は、2026-12-26 にユーザーが変更済み。Workflows の書き込みは読み取りでは確認できないため、T-05 で最初に push して確かめる。
+- GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
+- PR は CI の `ci-ok` の成功を確認してからマージする（[CI の設計](design/detail/ci.md)）。`--admin` や API でのマージはしない。`master` への push のたびに進行中の PR が古くなるので、文書の push はまとめる。
 
 ## 4. タスク一覧表
 
@@ -249,13 +250,13 @@ flowchart LR
 | T-02 | 基本設計 1: 構成、技術選定、DB 分離方式 | INF-1, INF-3, INF-4, INF-7, TNT-0, TNT-2, NFR-5 | T-01 | 不可 | 完了 | #3 | #4 |
 | T-03 | 基本設計 2: データモデル、認証・認可、画面 | TNT-3, TNT-5, NFR-1, NFR-2, NFR-8, NFR-9, NFR-12 | T-02 | 不可 | 完了 | #5 | #6 |
 | T-04 | リポジトリの雛形と静的チェック・単体テスト | NFR-3, NFR-12 | T-03 | 不可 | 完了 | #7 | #8 |
-| T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 進行中 | - | - |
-| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 進行中 | - | - |
+| T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 完了 | #9 | #10 |
+| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 進行中 | #12 | - |
 | T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 未着手 | - | - |
 | T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 未着手 | - | - |
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 未着手 | - | - |
 | T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 未着手 | - | - |
-| T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 進行中 | - | - |
+| T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 進行中 | #11 | #15 |
 | T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 未着手 | - | - |
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 未着手 | - | - |
@@ -415,6 +416,7 @@ flowchart LR
   - 分離テストには、別テナントの DB への読み取りだけでなく、書き込みと、catalog からの DB 名・user 名の参照も含める（T-01 の結果。DB 名と user 名にテナントの実名を使わない）。
   - 型のテスト、`tx` の照合、table の権限の区分、接続の検査を含める（基本設計書 4.3、4.5、9 章）。
   - T-04 で未対応の lint 規則を入れる: `defineRoute` の強制、`platform` 内部と共通 DB の境界、`sql.raw`、SQL の `now()`、`entry` が参照できる file の限定。`ctx.now` を作る file と、必要なら DB テストでの `loadConfig` を例外に加える。
+  - `test:db` を用意し、CI の `db-test` で動くようにする（ci.md 4 章の約束）。migration の順序と適用結果の比較も含める。
 - やらないこと: ログイン（T-10）、テナント管理の画面（T-16）。
 - 成果物: DB 接続と migration のコード、分離テストの部品、`docs/design/detail/tenant-isolation.md`。
 - 完了条件: テナントが決まらない状態で接続すると失敗する。同時に別テナントの処理を動かしても取り違えないことをテストで確認している。
@@ -933,7 +935,7 @@ T-01 と T-02 の着手を妨げる事項はない。
 | No. | 作業 | 必要な時期 |
 |---|---|---|
 | U-1 | GitHub App に Workflows（read and write）の権限があるかを確認し、なければ追加する。CI の結果を読むため Actions と Checks の read も必要。**2026-12-26 にユーザーが対応済み** | T-05 の前 |
-| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない） | CI の必須化は T-05 の後 |
+| U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない）。手順は [ci.md](design/detail/ci.md) 6 章。設定後に、AI が直接 push と、失敗する PR のマージが止まることを確かめる | できるだけ早く（T-05 は完了） |
 | U-3 | 6.1 の確認事項への回答 | 各期限 |
 | U-4 | dev 用と prod 用の AWS アカウントの用意、MFA などの保護、操作用の認証情報の設定 | T-52 の前（prod は T-53 の前） |
 | U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合） | T-52 の前 |
