@@ -1,7 +1,7 @@
 # 文書は手で整えており、hook も追記する
 docs/
 *.md
-infra/
+/infra/
 package-lock.json
 dist/
 coverage/

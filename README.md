@@ -96,7 +96,7 @@ PR では CI が同じ検査に加えて、秘密情報、依存、terraform な
 | `apps/server` | API（Hono）。外部の client は `src/platform/` だけが使う |
 | `packages/contract` | 画面と server で共有する入出力の定義 |
 | `tools/lint` | lint の規則とそのテスト |
-| `infra` | terraform（`modules/` と `envs/`） |
+| `infra` | terraform（`modules/`、`bootstrap/`、`envs/`）。AWS の構成と手順は [aws-infrastructure.md](docs/design/detail/aws-infrastructure.md) |
 | `scripts/local` | local の AWS 環境を操作する道具 |
 
 `lint:deps` の対象には、`scripts/` と、まだない `e2e/` も含めています。直下にほかの code の directory を足す場合は、`lint:deps` の対象にも足します。
