@@ -167,8 +167,9 @@
 
 - `notify(ctx, tx, …)` には、受信者が見てよい内容だけを渡す。通知は発生した時点の写しで、後から業務データを読み直さない。
 - 見られる期間が決まっているもの（お知らせ）は、`visibleUntil` を渡す。
-- 元のデータの削除、受信者を対象から外す変更、掲載の取りやめでは、同じ transaction で `retractNotifications(ctx, tx, { type, targetId, recipientIds? })` を呼ぶ。取り消した通知は一覧にも件数にも出さず、メールは送信の直前に確認して止める。
+- 元のデータの削除、受信者を対象から外す変更、掲載の取りやめ、掲載期間の変更では、同じ transaction で `retractNotifications(ctx, tx, { targetType, targetId, recipientIds? })` を呼ぶ。掲載期間を変えた場合は、新しい期間で通知し直す。取り消した通知は一覧にも件数にも出さず、メールは送信の直前に確認して止める。
 - 通知の種類は NTF-3 の 5 つに限る。日程調整の回答の依頼は「予定への招待」に含める。
+- 移動先は、`targetType`（`event`、`poll`、`announcement` など）と `targetId` で表す。画面とメールの path は、`packages/contract` にある `targetType` ごとの対応表から作り、URL を通知に保存しない。
 
 **job**
 

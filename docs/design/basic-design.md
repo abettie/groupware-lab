@@ -656,6 +656,7 @@ export async function createEvent(ctx: UserContext, input: CreateEventInput) {
       type: 'event_invited',
       recipientIds: attendeeIds,
       title: row.title,
+      targetType: 'event',
       targetId: row.id,
     });
     return toEventOutput(row); // 日時の変換はここで行う
