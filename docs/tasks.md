@@ -289,7 +289,7 @@ flowchart LR
 | T-40 | 勤怠の集計と CSV 出力 | ATT-3, ATT-4, ATT-6 | T-18, T-39 | ATT 以外 | 未着手 | - | - |
 | T-41 | ポータル | PTL-1, PTL-2 | T-24, T-30, T-32, T-38 | ATT、FIL、ADR、RSV、ADJ、P4 | 未着手 | - | - |
 | T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 完了 | #22 | #23 |
-| T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 進行中 | #24 | #27 |
+| T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 完了 | #24 | #27 |
 | T-44 | AWS 3: アプリの実行環境と公開経路 | INF-2, INF-4, NFR-1, NFR-5 | T-07, T-43 | P3 | 未着手 | - | - |
 | T-45 | AWS 4: 監視、通知、予算アラート | NFR-10, NFR-11 | T-44 | T-46, T-47, P3 | 未着手 | - | - |
 | T-46 | AWS 5: バックアップ、復元、長期保存 | NFR-6, NFR-7, NFR-8, NFR-9, NFR-13, NFR-14 | T-44 | T-45, T-47, P3 | 未着手 | - | - |
@@ -513,6 +513,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - AWS SDK を最初に入れるタスクでは、local で endpoint が `127.0.0.1` でなければ起動しない検証を入れる。
   - CSP の `connect-src` に S3 を追加する。
   - T-08 からの引き継ぎ: 分離テストに偽の storage を注入できるようにする。`ctx.tenant.id` を使う前に `assertContext` を呼ぶ。
+  - T-43 からの引き継ぎ: upload 時に `If-None-Match: *`（ないと policy が拒否する）と `x-amz-storage-class: INTELLIGENT_TIERING` を付け、テストで確認する。bucket の CORS は未設定。local は分割送信の開始の条件も外す必要がある。
 - やらないこと: フォルダと検索（T-33）、ウイルス検査（D-9 の結論に従う）。
 - 成果物: 保存機能、`docs/design/detail/file-storage.md`。
 - 完了条件: 添付先のデータを見る権限がないユーザーは取得できない。削除の扱いが C-1 の回答に従っている。
@@ -827,6 +828,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - ECR の権限、証明書、ECS の role の信頼 policy の条件（アカウントの限定）、deploy 済み image の定期検査を含める（[container.md](design/detail/container.md) 8 章）。
   - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - RDS の CA は `DB_CA`（PEM の内容）で渡し、`AWS_TARGET=aws` にする。
+  - T-43 からの引き継ぎ: IAM policy を role に付ける。master の secret を読む role は `ops bootstrap` 専用に分ける。DNS は C-9 の回答に従う。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -838,6 +840,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: prod の異常と、両アカウントの費用の増加に気づけるようにする。
 - やること: ログとメトリクスの収集、prod の alarm（エラー、応答時間、DB、pg-boss の job の滞留、worker の失敗）、メールでの通知、アカウントごとの予算アラート。
   - 予算アラートは `infra/bootstrap/` に置く。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
+  - T-43 からの引き継ぎ: DB の log の閲覧者の制限、CPU credit（dev も）と空き容量の alarm、予算の予測通知。
 - やらないこと: 外部の監視サービスの導入。
 - 成果物: terraform の module、alarm ごとの対応手順、設計書の更新。
 - 完了条件: C-5 の値を変数で渡せる。alarm の一覧と閾値の理由が設計書にある。
@@ -851,6 +854,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - 利用者が削除したファイルなどを、30 日以内に運用者が戻す手順を作る。
   - snapshot の tag を決める。
   - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
+  - T-43 からの引き継ぎ: RDS の自動バックアップの日数と時間帯は設定済み。別アカウントに複製する場合は、自分で管理する KMS の鍵を prod の作成前に決める。
 - やらないこと: 別 region への複製（必要ならユーザーに確認する）。
 - 成果物: terraform の module、`docs/design/detail/backup-restore.md`。
 - 完了条件: 失うデータが約 1 日分以内に収まる。保存期限による自動削除の設定がない（バックアップの世代と、C-1 で決めた削除済みデータの扱いを除く）。バックアップは 2:00〜4:00 に行う。
@@ -918,6 +922,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: ユーザー向けの apply と deploy の手順の提示、ユーザーから受け取った結果に基づく修正、ネットワーク、IAM、HTTPS、メール、監視、予算アラート、復元の確認、dev が対象の結合テスト。
   - Floci で確認できなかった点を必ず確認する: IAM の権限不足、S3 の暗号化、security group の通信制限、Cognito を使う場合はアカウントのロック（`docs/design/detail/local-floci.md` の未検証の項目）。
   - [aws-infrastructure.md](design/detail/aws-infrastructure.md) 9 章の「dev で確かめること」をすべて確認する。
+  - [aws-data.md](design/detail/aws-data.md) 7 章の項目を確認する。35 日バックアップの transaction log の量を測る（理論上の最悪は月約 60 USD 増）。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
@@ -948,6 +953,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 | C-6 | 本人以外が見られる範囲: 勤怠の閲覧と CSV 出力、アンケートの結果 | T-38 と T-40 の前（できれば T-03 の前） | 勤怠: (a) 本人とテナント管理者 (b) 組織の上長も含む。アンケート: (a) 作成者だけ (b) 作成者が回答者への公開も選べる。**推奨はどちらも (a)**。要件に上長の役割がないため | 勤怠は (b) 組織の上長も含む（閲覧と CSV 出力の両方）、アンケートは (a) 作成者だけ。2026-12-26 回答 |
 | C-7 | AWS の dev / prod アカウントの有無と、実際に構築する時期 | T-52 の前 | (a) P5 で dev、prod の順に構築 (b) P4 の完了時に dev だけ先に構築。**推奨は (a)**。早く作るほど費用がかかる | 未回答 |
 | C-8 | local の Floci は、WSL の中のブラウザーで悪意のあるページを開くと、コンテナの IP を直接使って操作される可能性が残る（T-06 のレビューの Medium）。受け入れてよいか | 早めに（着手は妨げない） | (a)「WSL の中のブラウザーで外部のサイトを開かない」運用で受け入れる (b) network を作り替えて塞ぐ。**推奨は (a)**。local にはダミーのデータしかなく、Windows 側のブラウザーは対象外 | (a) 運用で受け入れる。2026-12-26 回答 |
+| C-9 | subdomain の DNS をどこで管理するか | T-44 の前 | (a) 今の DNS に record を手で登録（0 USD） (b) subdomain を Route 53 に委任して terraform で管理（2 環境で月 1 USD）。**推奨は (b)**。最初の委任だけ手で行えば、証明書とメールの record の登録と更新を自動にできる | 未回答 |
 
 T-01 と T-02 の着手を妨げる事項はない。
 
@@ -978,7 +984,7 @@ T-01 と T-02 の着手を妨げる事項はない。
 | U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない）。手順は [ci.md](design/detail/ci.md) 6 章。設定後に、AI が直接 push と、失敗する PR のマージが止まることを確かめる。**2026-12-26 に設定済み**（失敗する PR が BLOCKED になることと、AI の直接 push が通ることを確認）。「merge 前に branch を最新にする」も有効 | 完了 |
 | U-3 | 6.1 の確認事項への回答 | 各期限 |
 | U-4 | dev 用と prod 用の AWS アカウントの用意、MFA などの保護、操作用の認証情報の設定 | T-52 の前（prod は T-53 の前） |
-| U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合） | T-52 の前 |
+| U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合）。`infra/envs/*/terraform.tfvars` に `domain` を書く（dev と prod は別の名前。commit しない） | T-52 の前 |
 | U-6 | SES の本番利用の申請（sandbox では確認済みの宛先にしか送れない） | dev は確認済みの宛先で足りる。prod は T-53 の前。審査の時間を見込む |
 | U-7 | state 用の資源の作成と、dev / prod への terraform plan / apply、deploy の実行 | T-52、T-53 |
 | U-8 | 秘密情報、予算額、通知先の値の設定と、届いた確認メールの承認 | T-52、T-53 |
