@@ -15,6 +15,11 @@ coverage/
 *.tfvars.json
 *.tfplan
 .terraform/
+.terraform.tfstate.lock.info
+# backend の bucket 名と、手元だけの上書き
+backend.hcl
+override.tf
+*_override.tf
 
 # Claude Code の手元の file
 .claude/reviews/

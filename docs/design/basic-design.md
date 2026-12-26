@@ -69,7 +69,7 @@ flowchart LR
 
 ### 2.2 AWS（dev / prod 共通）
 
-dev と prod は別の AWS アカウントに、同じ module で作る。差は設定値だけにする（7.3）。region は東京（`ap-northeast-1`）とする。CloudFront 用の証明書など、AWS の仕様で必要なものだけを `us-east-1` に置く。
+dev と prod は別の AWS アカウントに、同じ module で作る。差は設定値だけにする（7.3）。詳細は [AWS の構成](detail/aws-infrastructure.md)に書いた。region は東京（`ap-northeast-1`）とする。CloudFront 用の証明書など、AWS の仕様で必要なものだけを `us-east-1` に置く。
 
 ```mermaid
 flowchart TB
@@ -474,7 +474,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | 区間 | 方法 |
 |---|---|
 | ブラウザー → CloudFront、S3 | HTTPS だけを許可し、HTTP は転送か拒否にする |
-| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書が必要。C-3 で独自ドメインを使わない場合は、公的な証明書を発行できないため、この区間だけ AWS 内の非公開の経路を HTTP で通り、CloudFront の既定の証明書では TLS の最低 version も選べない（後者は未確認）。その場合はユーザーへの確認が必要になる |
+| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書が必要。C-3 で独自ドメインを使わない場合は、公的な証明書を発行できないため、この区間だけ AWS 内の非公開の経路を HTTP で通り、CloudFront の既定の証明書では TLS の最低 version も選べない（TLSv1 に固定される。T-42 で確認）。その場合はユーザーへの確認が必要になる |
 | ALB → API | HTTPS。container の起動時に OpenSSL で作る自己署名証明書を使う。ALB は証明書の発行元を検証しないので、暗号化が目的で、相手の確認は security group で補う |
 | API、worker、ops → RDS | TLS を必須（`rds.force_ssl`）とし、RDS の CA で証明書と host 名を検証する |
 | 各 task → AWS の API | HTTPS |
@@ -534,7 +534,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 - `db.t4g` は、CPU を使い続けると 1 vCPU 時間あたり 0.075 USD が加算される。通常は 0 の見込みだが、T-45 の alarm で CPU credit を監視する。
 - 独自の metric は、分類の項目を tenant ID までに限る。Container Insights は使わない。
 - 含めていないもの: ドメインと hosted zone（月 0.50 USD）、ECR（1 GB あたり月 0.10 USD。古い image を消す設定を入れる）、削除待ちのファイルの保存、WAF（使う場合は月 5 USD + rule ごとに 1 USD + request 料）、deploy 時の一時的な task、税。WAF の要否は T-44 で決める。
-- 実際の構成での再計算は T-42 で行う。
+- T-42 で単価を確かめ直し、額は変わらなかった。state の bucket とネットワークの資源は、合わせて月 0.01 USD 未満である（[AWS の構成](detail/aws-infrastructure.md) 7 章）。
 
 費用を抑えるために選んだこと:
 
@@ -546,7 +546,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | SSM Parameter Store | Secrets Manager（テナントごと） | 1 個 0.40 USD |
 | Single-AZ | Multi-AZ | 約 40 USD |
 
-dev を使わない期間が長い場合は、ユーザーが `terraform destroy` で消すと、ほぼ 0 にできる（dev のデータは消える）。RDS の停止は 7 日で自動的に再開するので向かない。Fargate Spot も選べる。必須にはせず、T-42 で手順と設定値を用意する。Spot は中断されることがある［16］。
+dev を使わない期間が長い場合は、ユーザーが `terraform destroy` で消すと、ほぼ 0 にできる（dev のデータは消える）。RDS の停止は 7 日で自動的に再開するので向かない。手順は [AWS の構成](detail/aws-infrastructure.md) 4 章にある。Fargate Spot も選べる。必須にはせず、設定値で切り替える（同 6 章）。Spot は中断されることがある［16］。
 
 ファイルの取得を CloudFront 経由にすると、転送料（月 11.40 USD）は無料枠に収まる。署名の鍵の管理が増え、local と経路が変わるため、転送量が増えたら切り替えを検討する。
 
@@ -581,6 +581,7 @@ packages/
   contract/                 API の入出力（Zod）、権限と通知の種類。機能ごとに file を分ける
 infra/
   modules/
+  bootstrap/{dev,prod}/     state の bucket と環境の印（最初に 1 回だけ作る）
   envs/{local,dev,prod}/
 e2e/                        Playwright
 scripts/
@@ -727,7 +728,7 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
 | 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
 | `tx` の入れ子を禁止するか、印を引き継ぐか | T-08 |
-| storage の自動拡張の上限、Extended Support の無効化、S3 endpoint の policy | T-42、T-43 |
+| storage の自動拡張の上限と Extended Support の無効化は T-42 で決定した（[AWS の構成](detail/aws-infrastructure.md) 6 章）。設定は T-43 で入れる | T-43 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |
 | 削除の取り消しを運用者が行う手順 | T-46 |
 | 試行の回数の制限と、同時に計算する hash の数の確定 | T-10 |

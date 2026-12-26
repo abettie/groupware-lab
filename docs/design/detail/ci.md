@@ -34,12 +34,12 @@ flowchart LR
 | `workflows` | actionlint、zizmor、shellcheck、`ci-ok` の `needs` の漏れ | 指摘がある | `actionlint`、`zizmor --offline .github`、`shellcheck .github/scripts/*.sh` |
 | `image` | image の build、中身と起動と停止の確認、trivy（HIGH 以上の脆弱性と秘密情報。修正版のないものは除く） | 確認の失敗、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml`・`trivy-secret.yaml`・`trivy-secret.yml` がある | `docker build -f apps/server/Dockerfile -t app:ci .`、`.github/scripts/image-check.sh app:ci` |
 | `detect` | `terraform` と `db-test` の対象の有無 | `infra/` の外の `.tf`、`*.tf.json`、`apps/server/test/` に file があるのに `test:db` がない | `.github/scripts/detect-targets.sh` |
-| `terraform` | `fmt`、`validate`、trivy（HIGH 以上） | 形式の違い、lock file の不足や不一致、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml`・`trivy-secret.yaml`・`trivy-secret.yml` がある | `.github/scripts/terraform-check.sh` |
+| `terraform` | `fmt`、`validate`、`terraform test`（mock だけ）、trivy（HIGH 以上） | 形式の違い、テストの失敗、mock を使わないテスト、lock file の不足や不一致、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml`・`trivy-secret.yaml`・`trivy-secret.yml` がある | `.github/scripts/terraform-check.sh` |
 | `db-test` | PostgreSQL を使うテスト | テストが失敗 | `npm run test:db`（`PG*` を指定） |
 | `ci-ok` | 全 job の結果 | 成功でない job がある（4 章の例外を除く） | - |
 
 - ツールは `.github/scripts/install-tool.sh <tool> <directory>` で、sha256 を照合して取得する（linux x86_64 専用）。
-- `terraform` は AWS の認証情報を使わず、plan / apply をしない。どの root module からも使われない `.tf` は、validate していないことを警告する。
+- `terraform` は AWS の認証情報を使わず、AWS に対する plan / apply をしない。`terraform test` は mock provider だけを使う（[AWS の構成](aws-infrastructure.md) 9 章）。どの root module からも使われない `.tf` は、validate していないことを警告する。
 
 秘密情報の検出には、次の範囲は含まれない。
 
