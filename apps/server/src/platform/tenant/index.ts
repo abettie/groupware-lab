@@ -1,0 +1,17 @@
+export { assertContext } from '../db/internal.ts';
+export {
+  createTenantConnections,
+  type TenantConnections,
+  type TenantConnectionsOptions,
+} from './connections.ts';
+export {
+  withUser,
+  type AuthenticatedUser,
+  type ControlContext,
+  type PublicContext,
+  type SystemContext,
+  type TenantContext,
+  type UserContext,
+} from './context.ts';
+export { loadTenantSchemaVersion } from './schema-version.ts';
+export { TenantUnavailableError, type TenantUnavailableReason } from './unavailable.ts';

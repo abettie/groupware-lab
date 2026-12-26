@@ -33,7 +33,16 @@ async function violatedRules(name: string): Promise<string[]> {
 
 // 外部の client は、install の有無で同時に報告される規則が変わるため、この規則の有無だけを見る
 const externalRule = 'external-client-only-in-platform';
-const externalFiles = ['pg', 'drizzle', 'pg-boss', 'aws-sdk', 'argon2', 'pino'];
+const externalFiles = [
+  'pg',
+  'drizzle',
+  'postgres-js',
+  'pg-proxy',
+  'pg-boss',
+  'aws-sdk',
+  'argon2',
+  'pino',
+];
 
 const cases: Record<string, string[]> = {
   ok: [],
@@ -80,6 +89,21 @@ const cases: Record<string, string[]> = {
   'web-node-module': ['web-no-node-modules'],
   'web-test-support-from-src': ['test-support-only-from-tests'],
   'web-gallery-from-app': ['gallery-is-isolated'],
+  'platform-allowed': [],
+  'platform-part-internal': ['platform-public-only'],
+  'platform-part-internal-from-platform': ['platform-public-only'],
+  'platform-root-to-internal': ['platform-public-only'],
+  'schema-to-platform-schema': [],
+  'schema-to-platform-schema-directory': ['platform-public-only'],
+  'platform-schema-from-service': ['platform-public-only'],
+  'schema-to-platform-internal': ['platform-public-only'],
+  'platform-db-internal': ['platform-public-only'],
+  'control-db-from-feature': ['control-db-restricted'],
+  'control-schema-from-entry': ['control-db-restricted'],
+  'tenant-value-from-feature': ['tenant-connection-restricted'],
+  'ops-from-api': ['ops-only-from-entry'],
+  'secrets-from-feature': ['secrets-restricted'],
+  'entry-to-internal': ['entry-imports'],
 };
 
 describe('dependency-cruiser の規則', () => {

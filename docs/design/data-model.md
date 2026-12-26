@@ -26,7 +26,7 @@ flowchart LR
         C5["control_audit_logs、job（pg-boss）"]
     end
     subgraph T["テナント DB（テナントごと）"]
-        T1["tenant_info（tenant ID の照合用、1 行）"]
+        T1["tenant_info（tenant ID と schema の版の照合用、1 行）"]
         T2["users、user_credentials<br/>user_roles、user_tokens"]
         T3["組織、グループ"]
         T4["業務データ"]
@@ -262,7 +262,7 @@ erDiagram
 | 日時、日付、真偽 | `_at`、`_date`、`is_` / `has_` | `closes_at`、`work_date` |
 | 期間 | 開始を含み、終了を含まない。`starts_at` と `ends_at` に `CHECK (starts_at < ends_at)` | |
 | 種類、状態 | `text` と `CHECK`。値は英小文字の snake_case。PostgreSQL の enum は使わない。**機能の追加で増える値**（`files.purpose`、通知の種類、監査ログの操作名）には `CHECK` を付けず、`packages/contract` の型で守る。複数のタスクが同じ制約を作り直して、互いの値を消すのを防ぐ | `status` |
-| 制約、index | `{table}_{内容}_{種類}`。種類は `pk`、`uq`、`fk`、`ck`、`ex`、`ix` | `reservations_period_ex` |
+| 制約、index | `{table}_{内容}_{種類}`。種類は `pk`、`uq`、`fk`、`ck`、`ex`、`ix`。1 列の主キーだけは、自動の `{table}_pkey` のままにする | `reservations_period_ex` |
 
 - 外部キーは必ず付け、`ON DELETE` は指定しない（既定の拒否）。DB をまたぐ ID だけは、外部キーなしで持つ。
 - 制約名は API のエラーへの変換に使う（[API の規則](api-conventions.md) 4 章）ため、自動生成の名前に任せない。
@@ -391,10 +391,11 @@ DB の保存料は 1 GB あたり月 0.138 USD で、ファイルは自動で安
 | 関数 | 返すもの |
 |---|---|
 | `resolveAudience(ctx, tx, { userIds, organizationIds, groupIds })` | **有効なユーザーだけ**の ID（重複なし）。存在しない ID があれば 400 |
-| `listOrganizationIdsOf(ctx, userId)` | 所属する組織と、その上位の組織の ID |
-| `listManagedUserIds(ctx)` | 自分が上長として勤怠を見られるユーザーの ID。下位の組織と、無効なユーザーも含む |
-| `isManagerOf(ctx, userId)` | 1 人についての判定 |
+| `listOrganizationIdsOf(ctx, db, userId)` | 所属する組織と、その上位の組織の ID |
+| `listManagedUserIds(ctx, db)` | 自分が上長として勤怠を見られるユーザーの ID。下位の組織と、無効なユーザーも含む |
+| `isManagerOf(ctx, db, userId)` | 1 人についての判定 |
 
+- 読み取りの関数の `db` には `ctx.db` か `tx` を渡す。transaction の中では必ず `tx` を渡す（`ctx.db` は error になる）。
 - 一般ユーザーが人を探す API（`GET /api/directory/users`）と、対象者を選ぶ画面の部品も `directory` が持つ。`/api/users` は、`user-admin` が持つ管理用の API とする。
 - `users` は `platform` の table なので、氏名での検索や並び替えのために、各機能が join してよい。使ってよい列は `platform/auth` が公開するものに限り、`user_credentials` は join しない。
 - お知らせの通知は、掲載開始の時点で対象になる人へ送る。

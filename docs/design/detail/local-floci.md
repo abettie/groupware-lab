@@ -127,7 +127,7 @@ flowchart TD
 **守れない経路:**
 
 - `infra/envs/local` の外で `aws` や `terraform` を直接実行した場合。この PC の profile がそのまま使われる。AWS CLI は必ず `npm run local -- aws` で使う。
-- `exec` を通さずにアプリや script を起動した場合。shell の `AWS_*` が優先されるため、AWS SDK を導入した後は実 AWS に届く可能性がある。いまは AWS SDK の依存がなく、届かない。SDK を最初に入れるタスクで、endpoint を検証してから起動する仕組みを設定の schema に入れる。
+- `exec` を通さずにアプリや script を起動した場合。shell の `AWS_*` が優先されるため、AWS SDK を導入した後は実 AWS に届く可能性がある。ops は `AWS_TARGET=local`（既定）のとき、`AWS_ENDPOINT_URL` が Floci を指していなければ起動しない（[テナントの分離](tenant-isolation.md) 4 章）。API と worker で SDK を使うタスクも、同じ検証を通す。
 - `providers.tf` や scripts を書き換えた場合。必要な設定が残っていることは、単体テストで確かめる。
 
 ## 4. T-01 からの引き継ぎへの結論

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { buildAppImage, removeAppImages } from './app-image.ts';
 import { appUrl, waitForApp } from './app-http.ts';
 import { parseAppArgs } from './args.ts';
@@ -13,6 +14,7 @@ async function start(context: Context, config: SlotConfig): Promise<void> {
   await applyTerraform(context, config, {
     app_image: image,
     alb_http_port: String(config.albHttpPort),
+    db_ca: readFileSync(context.paths.ca, 'utf8'),
   });
   await waitForApp(config);
   console.log(`アプリを起動しました: ${appUrl(config)}(image: ${image})`);

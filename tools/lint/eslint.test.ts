@@ -114,6 +114,212 @@ const violations: Case[] = [
   ],
 ];
 
+const columns = 'apps/server/src/platform/db/columns.ts';
+const dbFile = 'apps/server/src/platform/db/tables.ts';
+const tenantFile = 'apps/server/src/platform/tenant/connections.ts';
+const clockFile = 'apps/server/src/platform/clock/index.ts';
+const routes = 'apps/server/src/features/schedule/routes.ts';
+const serveRoutes = 'apps/server/src/platform/http/serve-routes.ts';
+const importSql = "import { sql } from 'drizzle-orm'; ";
+
+for (const code of [
+  'export const a = sql.raw("x");',
+  'export const a = sql["raw"]("x");',
+  'const { raw } = sql; export const a = raw;',
+  'const q = sql; export const a = q.raw("x");',
+  'export const a = sql`select now()`;',
+  'export const a = sql<Date>`CURRENT_TIMESTAMP`;',
+  'export const a = sql`select clock_timestamp ()`;',
+  'export const a = sql`select statement_timestamp(), transaction_timestamp()`;',
+  'export const a = sql`localtimestamp`;',
+  'export const a = sql`localtime`;',
+  'export const a = sql`current_date`;',
+  'export const a = sql`current_time`;',
+  'export const a = sql`timeofday()`;',
+  "export const a = sql`'now'::timestamptz`;",
+  'export const a = sql`begin`;',
+  'export const a = sql`COMMIT`;',
+  'export const a = sql` rollback`;',
+  'export const a = sql`set role x`;',
+  'export const a = sql`select 1; set role x`;',
+]) {
+  violations.push(['local/no-unsafe-sql', server, importSql + code]);
+}
+violations.push(
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import { sql as q } from 'drizzle-orm'; export const a = q.raw('x');",
+  ],
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import * as d from 'drizzle-orm'; export const a = d.sql.raw('x');",
+  ],
+  [
+    'local/no-unsafe-sql',
+    server,
+    'export const a = (c: { defaultNow(): void }) => c.defaultNow();',
+  ],
+  ['local/no-unsafe-sql', columns, 'export const a = (c: { $onUpdate(): void }) => c.$onUpdate();'],
+  ['local/no-unsafe-sql', columns, `${importSql}export const a = sql.raw('x');`],
+  ['local/no-ambient-now', server, 'export const a = () => new Date();'],
+  ['local/no-direct-route', http, 'declare const app: any; app.get("/api/a", () => 1);'],
+  ['local/no-direct-route', http, 'declare const app: any; app.on("GET", ["/api/a"], 1);'],
+  ['local/no-direct-route', http, 'declare const app: any; app.route(`/api`, app);'],
+  [
+    'local/define-route-in-routes',
+    server,
+    "import { defineRoute } from '../../platform/http/index.ts'; export const a = defineRoute;",
+  ],
+  [
+    'local/define-route-in-routes',
+    entry,
+    "import * as http from '../platform/http/index.ts'; export const a = http.defineRoute;",
+  ],
+);
+
+for (const code of [
+  "export { pgTable } from 'drizzle-orm/pg-core';",
+  "import { pgSchema as s } from 'drizzle-orm/pg-core'; export const a = s;",
+  "export { pgEnum, pgTableCreator } from 'drizzle-orm/pg-core';",
+  "export { timestamp } from 'drizzle-orm/pg-core';",
+  "export { serial, bigserial, smallserial } from 'drizzle-orm/pg-core';",
+  "import * as core from 'drizzle-orm/pg-core'; export const a = core;",
+  "export * from 'drizzle-orm/pg-core';",
+  "export const a = import('drizzle-orm/pg-core');",
+]) {
+  violations.push(['local/no-raw-table', server, code]);
+}
+
+for (const type of [
+  'TenantContext',
+  'UserContext',
+  'ControlContext',
+  'SystemContext',
+  'TenantDb',
+  'TenantTx',
+  'ControlDb',
+  'ControlTx',
+]) {
+  violations.push([
+    'local/no-forged-context',
+    serverTest,
+    `declare const x: unknown; export const a = x as ${type};`,
+  ]);
+}
+violations.push(
+  ['local/no-forged-context', server, 'declare const x: unknown; export const a = <UserContext>x;'],
+  [
+    'local/no-forged-context',
+    http,
+    "import type { UserContext as U } from '../tenant/index.ts'; declare const x: unknown; export const a = x as Readonly<U>;",
+  ],
+);
+
+for (const code of [
+  'export const a = (tx: { execute(q: string): void }, id: string) => tx.execute(`SELECT ${id}`);',
+  'export const a = (tx: { execute(q: string): void }) => tx.execute("COMMIT");',
+  'export const a = (tx: { execute(q: string): void }, id: string) => tx.execute("x" + id);',
+  "import { SQL } from 'drizzle-orm'; export const a = new SQL([]);",
+  "import { StringChunk as C } from 'drizzle-orm'; export const a = (s: string) => new C(s);",
+  "import * as d from 'drizzle-orm'; export const a = new d.StringChunk('x');",
+  `${importSql}export const a = (s: string) => sql.identifier(s);`,
+  `${importSql}export const a = sql\`select set_config(\${1}, \${2}, false)\`;`,
+  `${importSql}export const a = sql\`select set_config('a', lower('B'), \${true})\`;`,
+  `${importSql}export const a = sql\`select pg_advisory_lock(1)\`;`,
+  `${importSql}export const a = sql\`select pg_try_advisory_lock(1)\`;`,
+  `${importSql}export const a = sql\`select pg_advisory_lock_shared(1)\`;`,
+]) {
+  violations.push(['local/no-unsafe-sql', server, code]);
+}
+
+for (const code of [
+  'let cache: unknown; export const a = () => cache;',
+  'export var cache = 1;',
+  'export const cache = new Map();',
+  'export const cache = new Set<string>();',
+  'export const cache = new WeakMap<object, string>();',
+  'export const cache: string[] = [];',
+  'export const cache = {};',
+  'export const cache = [] as string[];',
+  'export const state = { byId: new Map() };',
+]) {
+  violations.push(['local/no-module-state', server, code]);
+}
+
+for (const code of [
+  'type C = TenantContext; declare const x: unknown; export const a = x as C;',
+  'declare const x: unknown; export const a = x as D; type D = C[]; type C = UserContext;',
+  'interface C extends UserContext {} declare const x: unknown; export const a = x as C;',
+  'declare const x: unknown; export const a = x as AuthenticatedUser;',
+]) {
+  violations.push(['local/no-forged-context', server, code]);
+}
+
+for (const code of [
+  'export const a = (s: string[]) => sql(Object.assign(s, { raw: s }));',
+  'export const a = () => { let s; s = sql; return s; };',
+  'const { identifier } = sql; export const a = identifier;',
+  'export const a = (f: (x: unknown) => void) => f(sql);',
+  "const key = 'raw'; export const a = sql[key]('x');",
+  "export const a = sql['join'];",
+  'export const a = sql.join;',
+  'export const a = sql.placeholder("x");',
+  'export { sql };',
+  "export * from 'drizzle-orm';",
+  "export { sql as q } from 'drizzle-orm';",
+  'export const a = sql`/* x */ SET search_path = pg_catalog`;',
+  'export const a = sql`-- x\\n reset all`;',
+  'export const a = sql`/* a /* b */ c */ commit`;',
+  'export const a = sql`START TRANSACTION`;',
+  'export const a = sql`listen x`;',
+  'export const a = sql`PREPARE p AS SELECT 1`;',
+  'export const a = sql`DECLARE c CURSOR WITH HOLD FOR SELECT 1`;',
+  'export const a = sql`ALTER ROLE CURRENT_USER SET search_path = x`;',
+  'export const a = sql`discard all`;',
+  'export const a = sql`select pg_advisory_lock/* x */(1)`;',
+]) {
+  violations.push(['local/no-unsafe-sql', server, importSql + code]);
+}
+violations.push(
+  ['local/no-unsafe-sql', server, "import * as d from 'drizzle-orm'; export const a = d.sql;"],
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import * as d from 'drizzle-orm'; const { sql } = d; export const a = sql;",
+  ],
+  ['local/no-unsafe-sql', server, "export const a = import('drizzle-orm');"],
+);
+
+for (const code of [
+  'export const a = x as never;',
+  'export const a = <never>x;',
+  'declare const ctx: string; export const a = x as typeof ctx;',
+  'declare function f(a: string): void; export const a = x as Parameters<typeof f>[0];',
+  'type N = never; export const a = x as N;',
+  'declare const ctx: string; type T = typeof ctx; export const a = x as T;',
+]) {
+  violations.push(['local/no-forged-context', server, `declare const x: unknown; ${code}`]);
+}
+
+for (const code of [
+  'const m: { c?: string } = { c: "" }; export const a = (v: string) => { m.c = v; };',
+  'const m = { c: "" }; export const a = (k: "c") => { m[k] = k; };',
+  'const m = { n: 0 }; export const a = () => { m.n++; };',
+  'const m = { c: "" }; export const a = () => { delete (m as { c?: string }).c; };',
+  "const m = new Map([['a', 'b']]); export const a = (v: string) => m.set(v, v);",
+  "const s = new Set(['a']); export const a = () => { s.add('b'); s.clear(); };",
+  "const q = ['a']; export const a = () => q.shift();",
+  'declare const make: () => Map<string, string>; const c = make(); export const a = () => c.delete("a");',
+  'const m = { list: ["a"] }; export const a = () => m.list.splice(0);',
+  'class Holder { static value = ""; } export const a = (v: string) => { Holder.value = v; };',
+  'export function f(v: string) { f.last = v; } f.last = "";',
+  'export const a = (() => { let db: string | undefined; return (v: string) => (db ??= v); })();',
+]) {
+  violations.push(['local/no-module-state', server, code]);
+}
+
 const page = 'apps/web/src/app/home.tsx';
 for (const filePath of [web, page, 'apps/web/src/app.tsx', 'apps/web/src/main.tsx']) {
   for (const code of [
@@ -177,6 +383,88 @@ const allowed: [name: string, filePath: string, code: string][] = [
   ['画面の Math.random', web, 'export const a = Math.random();'],
   ['DB を使うテストの環境変数', dbTest, 'export const a = process.env;'],
   ['道具の設定の環境変数', toolConfig, 'export const a = process.env;'],
+  ['clock の現在時刻', clockFile, 'export const a = () => new Date();'],
+  ['列の部品の now()', columns, `${importSql}export const a = sql\`now()\`;`],
+  ['sql の埋め込み', server, `${importSql}export const a = (x: number) => sql\`offset \${x}\`;`],
+  ['String.raw', server, 'export const a = String.raw`x`;'],
+  ['platform/db の pgTable', dbFile, "export { pgTable } from 'drizzle-orm/pg-core';"],
+  ['pg-core のほかの部品', server, "export { text, index } from 'drizzle-orm/pg-core';"],
+  [
+    'platform/tenant の context の型の指定',
+    tenantFile,
+    'declare const x: unknown; export const a = x as TenantContext;',
+  ],
+  [
+    'DB を使うテストの型の指定',
+    dbTest,
+    'declare const x: unknown; export const a = x as TenantContext;',
+  ],
+  [
+    'routes.ts の defineRoute',
+    routes,
+    "export { defineRoute } from '../../platform/http/index.ts';",
+  ],
+  [
+    'serve-routes の /api の route',
+    serveRoutes,
+    'export const a = (app: { all(p: string): void }) => app.all("/api/*");',
+  ],
+  [
+    'platform/http の use',
+    http,
+    'export const a = (app: { use(p: string): void }) => app.use("/api/*");',
+  ],
+  [
+    'transaction の中だけの設定と lock',
+    server,
+    `${importSql}export const a = sql\`select set_config('a', lower('B'), true), pg_advisory_xact_lock(1), pg_try_advisory_xact_lock(2)\`;`,
+  ],
+  [
+    'sql の execute と、書いたとおりの identifier',
+    server,
+    `${importSql}export const a = (tx: { execute(q: unknown): void }) => tx.execute(sql\`select \${sql.identifier('a')}\`);`,
+  ],
+  [
+    '変更しない定数',
+    server,
+    "export const a = new Set(['x']); export const b: ReadonlyMap<string, number> = new Map(); export const c = [] as const; export const d: readonly string[] = []; export const e = { x: ['y'] };",
+  ],
+  [
+    '関数の中の状態',
+    server,
+    'export const a = () => { let n = 0; const m = new Map(); n += 1; return [n, m]; };',
+  ],
+  ['platform の module の状態', dbFile, 'export const a = new WeakMap();'],
+  [
+    '保護しない型の別名',
+    server,
+    'type C = { id: string }; declare const x: unknown; export const a = x as C;',
+  ],
+  [
+    'sql の join、identifier、empty と型の参照',
+    server,
+    `${importSql}export const a = (x: number[]) => sql\`\${sql.join([sql.empty()], sql\`, \`)} \${sql.identifier('a')} \${x}\`; export type S = typeof sql;`,
+  ],
+  [
+    'comment と列の名前',
+    server,
+    `${importSql}export const a = sql\`select started_at, settings, '-- set' from t /* commit */\`;`,
+  ],
+  [
+    '引数と局所変数の変更',
+    server,
+    'export const a = (m: Map<string, string>, o: { n: number }) => { const s = new Set<string>(); s.add("a"); m.set("a", "b"); o.n++; return [s, m, o]; };',
+  ],
+  [
+    'import した module の関数',
+    server,
+    "import * as repository from './repository.ts'; export const a = () => repository.add();",
+  ],
+  [
+    'as const と、表の型',
+    server,
+    "export const codes = ['a'] as const; export const a = (x: string) => x as (typeof codes)[number];",
+  ],
   ['script の環境変数と console', script, 'console.log(process.env);'],
 ];
 

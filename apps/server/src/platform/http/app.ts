@@ -1,12 +1,26 @@
 import { HealthOutput } from '@groupware-lab/contract/common/health';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
+import { defineRoute } from './define-route.ts';
+import { serveRoutes, type ServeOptions } from './serve-routes.ts';
 import { serveWeb } from './static.ts';
 
 /** route を外から足せないように、公開するのは request の入口だけにする */
 export type App = Pick<Hono, 'fetch' | 'request'>;
 
-export function createApp({ webDistDir }: { webDistDir?: string | undefined } = {}): App {
+const health = defineRoute({
+  method: 'get',
+  path: '/api/health',
+  access: 'public',
+  response: HealthOutput,
+  handler: () => ({ status: 'ok' as const }),
+});
+
+export interface AppOptions extends ServeOptions {
+  webDistDir?: string | undefined;
+}
+
+export function createApp({ webDistDir, ...options }: AppOptions): App {
   const app = new Hono();
 
   app.use(
@@ -33,7 +47,7 @@ export function createApp({ webDistDir }: { webDistDir?: string | undefined } = 
     c.header('Cache-Control', 'no-store');
   });
 
-  app.get('/api/health', (c) => c.json(HealthOutput.parse({ status: 'ok' })));
+  serveRoutes(app, { ...options, routes: [health, ...options.routes] });
 
   if (webDistDir !== undefined) serveWeb(app, webDistDir);
 

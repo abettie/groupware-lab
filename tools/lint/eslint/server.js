@@ -28,4 +28,55 @@ export default defineConfig(
     files: ['apps/server/src/entry/**'],
     rules: { 'local/restrict-hono-imports': ['error', { allow: ['@hono/node-server'] }] },
   },
+  {
+    // 現在時刻を取得してよいのは、ctx.now の元になる clock だけ
+    files: ['apps/server/src/platform/clock/index.ts'],
+    rules: { 'local/no-ambient-now': 'off' },
+  },
+  {
+    // DB を使うテスト(apps/server/test/)は、守りの確認のために生の SQL などを使うので対象外
+    files: ['apps/server/src/**'],
+    rules: {
+      'local/no-unsafe-sql': 'error',
+      'local/no-raw-table': 'error',
+      'local/no-forged-context': 'error',
+      'local/define-route-in-routes': 'error',
+    },
+  },
+  {
+    // 列の既定値に now() を使う
+    files: ['apps/server/src/platform/db/columns.ts'],
+    rules: { 'local/no-unsafe-sql': ['error', { allowNow: true }] },
+  },
+  {
+    files: ['apps/server/src/platform/db/**'],
+    rules: { 'local/no-raw-table': 'off' },
+  },
+  {
+    files: ['apps/server/src/platform/{db,tenant}/**'],
+    rules: { 'local/no-forged-context': 'off' },
+  },
+  {
+    files: [
+      'apps/server/src/**/routes.ts',
+      'apps/server/src/**/routes/**',
+      'apps/server/src/platform/**',
+      'apps/server/src/**/*.test.ts',
+    ],
+    rules: { 'local/define-route-in-routes': 'off' },
+  },
+  {
+    files: ['apps/server/src/{features,control}/**'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'local/no-module-state': 'error' },
+  },
+  {
+    files: ['apps/server/src/platform/http/**'],
+    ignores: ['apps/server/src/platform/http/serve-routes.ts'],
+    rules: { 'local/no-direct-route': 'error' },
+  },
+  {
+    files: ['apps/server/src/{features,platform}/*/{schema.ts,schema/**}'],
+    rules: { 'local/no-schema-reexport': 'error' },
+  },
 );

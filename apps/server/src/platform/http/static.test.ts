@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
+import { testOptions } from './test-options.ts';
 import { startServer, type RunningServer } from './server.ts';
 
 const INDEX = '<!doctype html><title>index</title>';
@@ -18,7 +19,7 @@ writeFileSync(join(dist, 'index.html'), INDEX);
 writeFileSync(join(dist, 'assets/app-abc123.js'), SCRIPT);
 writeFileSync(join(root, 'secret.txt'), SECRET);
 
-const app = createApp({ webDistDir: dist });
+const app = createApp({ ...testOptions, webDistDir: dist });
 let server: RunningServer;
 
 beforeAll(async () => {
@@ -145,6 +146,8 @@ describe('画面の配信', () => {
   });
 
   it('index.html がない directory を指定すると起動に失敗する', () => {
-    expect(() => createApp({ webDistDir: join(dist, 'assets') })).toThrow('WEB_DIST_DIR');
+    expect(() => createApp({ ...testOptions, webDistDir: join(dist, 'assets') })).toThrow(
+      'WEB_DIST_DIR',
+    );
   });
 });

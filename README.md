@@ -60,6 +60,8 @@ DB や S3 を使う場合に起動します。Docker、terraform 1.14 以上、A
 
 ```bash
 npm run local -- up                          # 起動。接続情報を .env.local に作る
+npm run local -- exec --ops -- npm run ops -- bootstrap   # DB の user と共通 DB を作る（初回だけ）
+npm run local -- exec -- npm run ops -- seed              # 見本のテナントを 2 つ作る
 npm run local -- exec -- npm run dev:api     # 接続情報を渡して起動
 npm run local -- app                         # AWS と同じ image を ECS と ALB で起動
 npm run local -- down                        # 停止（データは残る）。消すときは destroy
@@ -76,6 +78,7 @@ npm run local -- down                        # 停止（データは残る）。
 | `npm run lint` | ESLint（`lint:code`）と import の境界の検査（`lint:deps`） |
 | `npm run typecheck` | 型チェック |
 | `npm test` / `npm run test:watch` | 単体テスト（DB は不要） |
+| `npm run local -- exec --ops -- npm run test:db` | DB を使うテスト（テナントの分離を含む） |
 | `npm run build` | 画面の build |
 | `npm run gallery -w @groupware-lab/web` | 共通部品の見本を build して表示（本番の build には含まれない） |
 
