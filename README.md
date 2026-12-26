@@ -54,6 +54,18 @@ npm run dev:web   # http://127.0.0.1:5173
 
 画面を開いて「API に接続しました」と表示されれば、準備は完了です。
 
+### local の AWS 環境（Floci）
+
+DB や S3 を使う場合に起動します。Docker、terraform 1.14 以上、AWS CLI v2 が必要です。
+
+```bash
+npm run local -- up                          # 起動。接続情報を .env.local に作る
+npm run local -- exec -- npm run dev:api     # 接続情報を渡して起動
+npm run local -- down                        # 停止（データは残る）。消すときは destroy
+```
+
+**AWS CLI と terraform は、必ず `npm run local -- aws ...` / `npm run local -- terraform ...` で実行します。** 接続先が Floci であることを確認してから実行します。詳しくは[local 環境](docs/design/detail/local-floci.md)を参照してください。
+
 ### 共通コマンド
 
 | コマンド | 内容 |
@@ -83,8 +95,10 @@ PR では CI が同じ検査に加えて、秘密情報、依存、terraform な
 | `apps/server` | API（Hono）。外部の client は `src/platform/` だけが使う |
 | `packages/contract` | 画面と server で共有する入出力の定義 |
 | `tools/lint` | lint の規則とそのテスト |
+| `infra` | terraform（`modules/` と `envs/`） |
+| `scripts/local` | local の AWS 環境を操作する道具 |
 
-`lint:deps` の対象には、まだない `scripts/` と `e2e/` も含めています。直下にほかの code の directory を足す場合は、`lint:deps` の対象にも足します。
+`lint:deps` の対象には、`scripts/` と、まだない `e2e/` も含めています。直下にほかの code の directory を足す場合は、`lint:deps` の対象にも足します。
 
 詳しい構成と依存の向きは[基本設計書](docs/design/basic-design.md) 8 章を参照してください。
 

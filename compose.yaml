@@ -1,0 +1,63 @@
+# Docker socket を渡すので、このコンテナは PC の root 相当の権限を持つ。
+name: ${GW_NAMESPACE:?npm run local -- up で起動する}
+
+services:
+  floci:
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    container_name: ${GW_NAMESPACE:?npm run local -- up で起動する}-floci
+    ports:
+      - '127.0.0.1:${GW_RDS_PORT_BASE:?}-${GW_RDS_PORT_MAX:?}:${GW_RDS_PORT_BASE:?}-${GW_RDS_PORT_MAX:?}'
+      - '127.0.0.1:${GW_ALB_HTTP_PORT:?}:${GW_ALB_HTTP_PORT:?}'
+      - '127.0.0.1:${GW_ALB_HTTPS_PORT:?}:${GW_ALB_HTTPS_PORT:?}'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - floci-data:/app/data
+    environment:
+      FLOCI_HOSTNAME: ${GW_NAMESPACE:?}-floci
+      FLOCI_SERVICES_RDS_ENDPOINT_HOST: ${GW_NAMESPACE:?}-floci
+      FLOCI_BASE_URL: http://127.0.0.1:${GW_FLOCI_PORT:?}
+      FLOCI_AUTH_VALIDATE_SIGNATURES: 'true'
+      FLOCI_SERVICES_S3_ENFORCE_AUTH: 'true'
+      FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: 'true'
+      FLOCI_SERVICES_ECS_TASK_ROLE_CREDENTIALS_ENABLED: 'true'
+      FLOCI_SERVICES_ECS_DOCKER_NETWORK: ${GW_NAMESPACE:?}-net
+      FLOCI_SERVICES_ECR_URI_STYLE: path
+      FLOCI_DEFAULT_REGION: ap-northeast-1
+      FLOCI_STORAGE_MODE: persistent
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
+      FLOCI_STORAGE_PRUNE_VOLUMES_ON_DELETE: 'true'
+      FLOCI_DOCKER_RESOURCE_NAMESPACE: ${GW_NAMESPACE:?}
+      FLOCI_SERVICES_DOCKER_NETWORK: ${GW_NAMESPACE:?}-net
+      FLOCI_DOCKER_PUBLISHED_PORT_BIND_ADDRESS: 127.0.0.1
+      FLOCI_SERVICES_ECS_HOST_PORT_BIND_ADDRESS: 127.0.0.1
+      FLOCI_SERVICES_RDS_PROXY_BASE_PORT: ${GW_RDS_PORT_BASE:?}
+      FLOCI_SERVICES_RDS_PROXY_MAX_PORT: ${GW_RDS_PORT_MAX:?}
+      FLOCI_SERVICES_RDS_DEFAULT_POSTGRES_IMAGE: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+      FLOCI_SERVICES_ECR_REGISTRY_IMAGE: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+
+  # ブラウザーの悪意のあるページは、公知の test/test で署名できる。
+  # Floci の API は host に直接公開せず、Host と Origin を確かめるここだけを通す。
+  gateway:
+    image: nginx:1.29.4-alpine@sha256:4870c12cd2ca986de501a804b4f506ad3875a0b1874940ba0a2c7f763f1855b2
+    container_name: ${GW_NAMESPACE:?}-gateway
+    depends_on:
+      - floci
+    ports:
+      - '127.0.0.1:${GW_FLOCI_PORT:?}:4566'
+    volumes:
+      - ./scripts/local/gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      # nginx の変数($host など)を置換させない
+      NGINX_ENVSUBST_FILTER: ^GW_
+      GW_NAMESPACE: ${GW_NAMESPACE:?}
+      GW_FLOCI_PORT: ${GW_FLOCI_PORT:?}
+      GW_WEB_PORT: ${GW_WEB_PORT:?}
+      GW_APP_PORT: ${GW_APP_PORT:?}
+      GW_ALB_HTTP_PORT: ${GW_ALB_HTTP_PORT:?}
+
+volumes:
+  floci-data: {}
+
+networks:
+  default:
+    name: ${GW_NAMESPACE:?}-net

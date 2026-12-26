@@ -66,6 +66,4 @@ for dir in "${tf_dirs[@]}"; do
 done
 
 echo "== trivy config"
-# infra/spike は検証用で T-06 で削除するため、静的検査だけ除外する(path は infra からの相対)
-trivy config --skip-check-update --skip-version-check --severity HIGH,CRITICAL --exit-code 1 \
-  --skip-dirs spike infra
+trivy config --skip-check-update --skip-version-check --severity HIGH,CRITICAL --exit-code 1 infra

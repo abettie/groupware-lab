@@ -9,3 +9,4 @@ tools/lint/fixtures/
 .claude/
 # drizzle-kit が作る
 apps/server/migrations/
+.local/
