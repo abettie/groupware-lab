@@ -56,3 +56,29 @@ describe('PlainText', () => {
     },
   );
 });
+
+describe('PlainText の link の制限', () => {
+  it.each([
+    'https://example.com%2F@example.org/',
+    'https://%65xample.com/',
+    'https://example%2Ecom',
+  ])('host の部分に percent がある %s は link にしない', (text) => {
+    renderPage(<PlainText>{text}</PlainText>);
+
+    expect(hrefs()).toEqual([]);
+  });
+
+  it('path の percent は link にする', () => {
+    renderPage(<PlainText>https://example.com/%E3%81%82?q=%20</PlainText>);
+
+    expect(hrefs()).toEqual(['https://example.com/%E3%81%82?q=%20']);
+  });
+
+  it('link は 300 件までにする', () => {
+    const text = 'https://example.com/a '.repeat(310);
+    const { container } = renderPage(<PlainText>{text}</PlainText>);
+
+    expect(container.querySelectorAll('a')).toHaveLength(300);
+    expect(container.textContent).toContain(text);
+  });
+});

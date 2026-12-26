@@ -1,7 +1,7 @@
 import { Button, Card, Group, Stack, Table, VisuallyHidden } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import classes from './data-list.module.css';
-import { ErrorNotice } from './error-notice.tsx';
+import { MessageNotice } from './message-notice.tsx';
 import { useIsMobile } from './use-is-mobile.ts';
 
 export interface DataListColumn<T> {
@@ -123,7 +123,7 @@ function More({ more }: { more: DataListMore }) {
   const next = () => void more.fetchNextPage();
   if (more.isFetchNextPageError) {
     return (
-      <ErrorNotice
+      <MessageNotice
         message="続きを読み込めませんでした"
         retrying={more.isFetchingNextPage}
         onRetry={next}

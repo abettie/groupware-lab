@@ -25,6 +25,10 @@ export default {
         const { name } = /** @type {{ name: { name: string } }} */ (/** @type {unknown} */ (node));
         report(node, name.name);
       },
+      // inline の style は、CSP で許す範囲を広げる
+      'JSXOpeningElement[name.name="style"]'(/** @type {import('estree').Node} */ node) {
+        report(node, '<style>');
+      },
       // spread や createElement に渡す object
       'ObjectExpression > Property:matches([key.name=/^(dangerouslySetInnerHTML|srcDoc)$/], [key.value=/^(dangerouslySetInnerHTML|srcDoc)$/])'(
         /** @type {import('estree').Node} */ node,

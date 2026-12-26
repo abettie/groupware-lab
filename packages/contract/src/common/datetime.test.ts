@@ -5,7 +5,6 @@ import {
   formatDateTime,
   formatMonth,
   formatPeriod,
-  formatTime,
   fromJst,
   InstantString,
   MonthString,
@@ -29,7 +28,6 @@ describe.each(['UTC', 'America/New_York', 'Pacific/Kiritimati'])('日時(TZ=%s)'
     expect(formatDate('2026-12-26')).toBe('2026/12/26(土)');
     expect(formatMonth('2026-12')).toBe('2026年12月');
     expect(formatMonth('2027-01')).toBe('2027年1月');
-    expect(formatTime(iso)).toBe('10:00');
   });
 
   it('日本時間の日付の区切りで変換する', () => {

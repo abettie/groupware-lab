@@ -4,15 +4,17 @@ interface Props {
   opened: boolean;
   onKeep: () => void;
   onDiscard: () => void;
+  returnFocus?: boolean;
 }
 
-export function DiscardDialog({ opened, onKeep, onDiscard }: Props) {
+export function DiscardDialog({ opened, onKeep, onDiscard, returnFocus = true }: Props) {
   return (
     <Modal
       opened={opened}
       onClose={onKeep}
       title="入力中の内容を破棄しますか"
       centered
+      returnFocus={returnFocus}
       // 入力の dialog より手前に出す
       zIndex={300}
     >

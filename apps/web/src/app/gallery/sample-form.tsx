@@ -97,7 +97,7 @@ export function SampleForm({ onSaved, onCancel }: Props) {
       </Radio.Group>
       <TextInput label="件名" withAsterisk {...form.field('title')} />
       <Textarea label="本文" autosize minRows={3} {...form.field('body')} />
-      <NumberInput label="人数" {...form.field('count')} />
+      <NumberInput label="人数" {...form.number('count')} />
       <PasswordInput label="パスワード" withAsterisk {...form.field('password')} />
       <Select
         label="場所"

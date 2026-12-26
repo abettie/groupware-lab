@@ -77,3 +77,15 @@ describe('QueryContent', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('QueryContent の権限の失効', () => {
+  it.each([
+    [401, 'unauthenticated', 'ログインしてください'],
+    [403, 'forbidden', 'この操作を行う権限がありません'],
+  ])('%i は古いデータを出さず、エラーだけを出す', (status, code, message) => {
+    show(state({ data: ['古いデータ'], error: new ApiError({ status, code }) }));
+
+    expect(screen.getByRole('alert').textContent).toContain(message);
+    expect(screen.queryByText('古いデータ')).toBeNull();
+  });
+});

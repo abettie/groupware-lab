@@ -1,5 +1,6 @@
 import { NavLink } from '@mantine/core';
 import { Link, useMatch } from 'react-router';
+import { safePath } from '../ui/index.ts';
 import classes from './app-layout.module.css';
 import { menuSections, type MenuItem } from './types.ts';
 
@@ -10,15 +11,16 @@ interface Props {
 
 function MenuLink({ item, onSelect }: { item: MenuItem; onSelect?: (to: string) => void }) {
   // 子の path でも現在地とする。`/` はすべての path の親なので、完全一致にする
-  const current = useMatch({ path: item.to, end: item.to === '/' }) !== null;
+  const to = safePath(item.to);
+  const current = useMatch({ path: to, end: to === '/' }) !== null;
   return (
     <NavLink
       component={Link}
-      to={item.to}
+      to={to}
       label={item.label}
       active={current}
       {...(current && { 'aria-current': 'page' as const })}
-      onClick={() => onSelect?.(item.to)}
+      onClick={() => onSelect?.(to)}
     />
   );
 }

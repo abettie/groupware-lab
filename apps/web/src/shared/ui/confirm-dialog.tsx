@@ -1,7 +1,7 @@
 import { Button, Group, Modal, Stack } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { describeError, type ErrorDescription } from '../api/error.ts';
-import { ErrorNotice } from './error-notice.tsx';
+import { MessageNotice } from './message-notice.tsx';
 import { notifySuccess } from './notify.ts';
 
 export interface ConfirmDialogProps<T> {
@@ -48,24 +48,25 @@ export function ConfirmDialog<T>({
   };
 
   const confirm = async () => {
-    if (running.current) return;
+    // 閉じる transition の間も button は押せる
+    if (running.current || !opened) return;
     running.current = true;
     setPending(true);
     setFailure(null);
-    let result: T;
     try {
-      result = await onConfirm();
+      const result = await onConfirm();
+      if (successMessage) notifySuccess(successMessage);
+      if (mounted.current) {
+        onClose();
+        onSuccess?.(result);
+      }
     } catch (error) {
       setFailure(describeError(error, errorMessages));
-      return;
     } finally {
+      // 成功のときは、閉じる指示を出した後で解除する
       running.current = false;
       setPending(false);
     }
-    if (successMessage) notifySuccess(successMessage);
-    if (!mounted.current) return;
-    onClose();
-    onSuccess?.(result);
   };
 
   return (
@@ -79,7 +80,7 @@ export function ConfirmDialog<T>({
       closeButtonProps={{ 'aria-label': '閉じる', disabled: pending }}
     >
       <Stack>
-        {failure && <ErrorNotice message={failure.message} requestId={failure.requestId} />}
+        {failure && <MessageNotice message={failure.message} requestId={failure.requestId} />}
         <div>{children}</div>
         <Group justify="flex-end">
           <Button variant="default" data-autofocus disabled={pending} onClick={close}>

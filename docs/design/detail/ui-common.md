@@ -17,6 +17,7 @@
 | 入力や内容を重ねて表示 | `Dialog` |
 | 削除など、取り消せない操作の確認 | `ConfirmDialog` |
 | 利用者が書いた複数行の本文 | `PlainText` |
+| form と dialog の外の操作（打刻など）の失敗の表示 | `<ErrorNotice error={mutation.error} />`。失敗がなければ何も出ない |
 | 成功の通知 | `AppForm`、`ConfirmDialog` の `successMessage`。それ以外は `notifySuccess` |
 | 日時の表示 | `packages/contract` の `formatDateTime`、`formatPeriod` など |
 | 人の名前の表示 | `packages/contract` の `formatUserName`（無効なら「（無効）」が付く） |
@@ -61,7 +62,7 @@ export const bbs: FeatureDefinition = {
 
 - `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。
 - 通知と自分のメニューは、`app.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（T-10、T-20）。`shared` は `features` を参照できないためである。
-- ログイン前の画面は `PublicLayout`、システム管理の画面は `AppLayout` の `variant="system"` を使う。
+- ログイン前の画面は `layout: 'public'`、システム管理の画面は `layout: 'system'` を `FeatureDefinition` に付ける。省くとテナントの枠に入る。枠の部品（`AppLayout`、`PublicLayout`）を機能から使わない。
 - 存在しない URL の表示と、描画中の例外の表示は `app.tsx` にあり、機能では作らない。
 
 ## 3. 一覧の画面
@@ -103,7 +104,24 @@ export function PostListPage() {
 - `QueryContent` の children は、データがあるときだけ呼ばれる。loading や error の分岐を画面に書かない。
 - `title` は行を見分ける列で、カードの見出しになる。行の中の操作は `rowActions` に渡す。
 - `more` は続きのある一覧（cursor）だけに渡す。全件を返す一覧では省く。
-- 詳細の画面では `loading="detail"` を付ける。404 は「見つかりません」と表示され、再試行は出ない。
+- 404 は「見つかりません」と表示され、再試行は出ない。401 と 403 では、取得済みのデータも表示しない。
+
+詳細の画面:
+
+```tsx
+export function PostPage() {
+  const { postId = '' } = useParams();
+  const query = useQuery(postQuery(postId));
+  return (
+    <Page title="投稿" backTo={{ to: '/bbs', label: '掲示板' }}>
+      <QueryContent query={query} loading="detail">
+        {(post) => <PlainText>{post.body}</PlainText>}
+      </QueryContent>
+    </Page>
+  );
+}
+```
+
 - API の応答が成功でないときは、`shared/api/error.ts` の `toApiError(res)` を throw する。ほかの例外にすると、エラーの文と問い合わせ番号を表示できない。
 
 ## 4. 入力の画面
@@ -111,6 +129,7 @@ export function PostListPage() {
 ```tsx
 export function PostNewPage() {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const form = useAppForm({
     schema: CreatePostInput, // packages/contract の schema。画面と API で同じ規則になる
     initialValues: { title: '', body: '', pinned: false, closesAt: null },
@@ -121,7 +140,11 @@ export function PostNewPage() {
         form={form}
         submitLabel="投稿する"
         successMessage="投稿しました"
-        onSubmit={(values) => createPost(values)} // values は検証と変換の後の値
+        onSubmit={async (values) => {
+          const post = await createPost(values); // values は検証と変換の後の値
+          await client.invalidateQueries({ queryKey: ['bbs'] }); // 同じ機能の一覧を読み直す
+          return post;
+        }}
         onSuccess={(post) => void navigate(`/bbs/${post.id}`)}
       >
         <TextInput label="件名" withAsterisk {...form.field('title')} />
@@ -136,14 +159,18 @@ export function PostNewPage() {
 
 | 規則 | 理由 |
 |---|---|
-| 画面の移動は `onSuccess` で行う。`onSubmit` の中で移らない | 送信中は未保存とみなし、確認の dialog が出るため |
-| 未入力は、文字の欄は `''`、日付と選択の欄は `null` を初期値にする | schema が `null` を許さなければ「入力してください」と表示される |
-| `Checkbox` と `Switch` だけ `form.checkbox()` を使う | 値の渡し方が違うため |
+| 画面の移動は `onSuccess` で行う。`onSubmit` の中で移らない | 保存済みになるのは `onSubmit` の後で、その前に移ると未保存の確認が出るため |
+| cache の無効化は `onSubmit` の中で、API の成功の後に行う | `onSuccess` は、利用者が先に画面を離れると呼ばれないため |
+| 未入力は、文字の欄は `''`、日付、選択、数値の欄は `null` を初期値にする | schema が `null` を許さなければ「入力してください」と表示される |
+| `Checkbox` と `Switch` は `form.checkbox()`、`NumberInput` は `form.number()`、ほかは `form.field()` を使う | 値の形が違うため。取り違えは型の error になる |
+| 任意で形式のある文字の欄（URL など）は、schema に `nullIfEmpty(z.url())` を使う（`packages/contract/src/common/text.ts`） | 空の欄は `''` で、そのままでは形式の誤りになるため |
 | 必須の欄に `withAsterisk` を付ける | 必須かどうかの判定は schema が行い、印は自動では付かない |
 | 機能ごとの code の文は `errorMessages` に渡す | `packages/contract/{機能}` の対応表をそのまま渡す |
 | 項目をまたぐ検査（開始 < 終了）は、`refine` に日本語の文と `path` を付ける | 文がその欄の下に出る |
 
 `AppForm` が行うこと: 項目の下へのエラーの表示と最初の誤りへの focus、API の `fields` の対応付け、二重送信の防止、失敗の表示、変更を残して離れるときの確認（画面の移動、戻る操作、tab を閉じる操作、`Dialog` を閉じる操作）。
+
+ほかの欄に応じて値を変えるときは `form.values` と `form.setValue()` を使う。コメントのように送信の後も画面に残る form では、`onSuccess` で `form.reset()` を呼んで空にする。
 
 編集の画面では、`QueryContent` の children の中に form の部品を分けて置き、取得した値を `initialValues` に渡す。`initialValues` は最初の 1 回だけ使われる。別の対象に切り替わる場合は、部品に `key={post.id}` を付ける。
 
@@ -154,12 +181,17 @@ const [opened, setOpened] = useState(false);
 
 <ConfirmDialog
   opened={opened}
-  onClose={() => setOpened(false)}
+  onClose={() => {
+    setOpened(false);
+  }}
   title="投稿を削除しますか"
   confirmLabel="削除する"
   tone="danger"
   successMessage="削除しました"
-  onConfirm={() => deletePost(post.id)}
+  onConfirm={async () => {
+    await deletePost(post.id);
+    await client.invalidateQueries({ queryKey: ['bbs'] });
+  }}
   onSuccess={() => void navigate('/bbs')}
 >
   「{post.title}」とコメントを削除します。
@@ -167,7 +199,14 @@ const [opened, setOpened] = useState(false);
 ```
 
 - `onConfirm` は Promise を返す。失敗は dialog の中に表示され、dialog は開いたままになる。
-- 入力の dialog は、`Dialog` の中に `AppForm` を置く。`onCancel` と `onSuccess` で閉じる。スマートフォンでは全画面になる。
+- 入力の dialog は、`useAppForm` と `AppForm` を **1 つの部品にまとめて** `Dialog` の children に置く。`useAppForm` を `Dialog` の外で呼ぶと、破棄や保存の後に開き直したとき、前の入力が残る。スマートフォンでは全画面になる。
+
+  ```tsx
+  <Dialog title="グループの追加" opened={opened} onClose={close}>
+    <GroupForm onSuccess={close} onCancel={close} /> {/* 中で useAppForm を呼ぶ */}
+  </Dialog>
+  ```
+
 - `opened` を切り替えて使う。条件付きで描画すると、閉じた後に focus が元のボタンに戻らない。
 
 ## 6. 日時
@@ -194,6 +233,8 @@ await user.click(await screen.findByRole('link', { name: '件名' }));
 expect(router.state.location.pathname).toBe('/bbs/1');
 ```
 
+- 移動先の確認や `useParams` を使う画面では、route の配列と `path` を渡す: `renderPage([{ path: '/bbs/:postId', element: <PostPage /> }], { path: '/bbs/1' })`。
+- API の応答は `vi.stubGlobal('fetch', …)` で `Response.json(…)` を返して差し替え、`afterEach` で `vi.unstubAllGlobals()` を呼ぶ（例: `apps/web/src/app.test.tsx`）。API の関数を mock にしない。エラーの変換も一緒に確認するためである。
 - `viewport` の既定は `desktop`（1280px）、`mobile` は 375px。途中の変更は `setViewport` を `act` の中で呼ぶ。
 - console に error か warning が出たテストは失敗する。`act` や `key` の警告を残さないためである。
 - jsdom は layout を計算しない。はみ出しや押す範囲は、ブラウザーで 375px と 1280px の幅にして確認する。
@@ -205,7 +246,8 @@ expect(router.state.location.pathname).toBe('/bbs/1');
 | 色 | 文字は背景に対して 4.5:1 以上。明るい配色だけ |
 | 大きさ | 押す範囲は 44px 以上（`shared/ui/theme.css`）。入力の文字は 16px 以上（iOS の自動の拡大を防ぐ） |
 | keyboard | 「本文へ移動」の link、画面を移った後の本文への focus、dialog の focus の閉じ込めと復帰、Escape |
-| 本文の link | `http` と `https` だけ。ID やパスワードを含む URL は link にしない。`rel="noopener noreferrer"` を付ける |
+| 本文の link | `http` と `https` だけ。ID やパスワードを含む URL と、host に `%` を含む URL は link にしない。`rel="noopener noreferrer"` を付ける |
+| 本文の長さ | `PlainText` に渡す本文は、schema で長さを制限する（目安は 10,000 文字） |
 | エラーの文 | 例外の内容は表示しない。対応表にない code は「エラーが発生しました」とする |
 
 ### CSP
@@ -219,7 +261,7 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 
 | 内容 | タスク |
 |---|---|
-| 401 のときのログイン画面への移動と、cache の消去（`createQueryClient` に足す）。移る前に、未保存の確認が出ないようにする | T-10 |
+| 401 のときのログイン画面への移動と、cache と表示中の通知の消去（`createQueryClient` に足す。通知を消す関数は `shared/ui/notify.ts` に足す）。移る前に、未保存の確認が出ないようにする。ログイン後の戻り先は、同じ origin の path だけに限る | T-10 |
 | `AppLayout` のテナント名（今は仮の文字）と `userMenu` | T-10 |
 | CSP などの header の付与 | T-07 か、`platform/http` を作るタスク |
 | 権限によるメニューの表示（`MenuItem` に権限名を足し、`app.tsx` で絞る） | T-12 |

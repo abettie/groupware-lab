@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { isValidElement, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { rootRoute } from '../layout/root-route.tsx';
-import { UiProvider } from '../ui/index.ts';
+import { UiProvider } from '../ui/ui-provider.tsx';
 import { setViewport, type Viewport } from './viewport.ts';
 
 interface Options {

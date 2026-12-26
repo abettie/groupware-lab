@@ -86,3 +86,22 @@ describe('ConfirmDialog', () => {
     });
   });
 });
+
+describe('閉じている途中の ConfirmDialog', () => {
+  it('もう一度は実行しない', async () => {
+    const original = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      original(query.includes('reduced-motion') ? '(min-width: 9999px)' : query),
+    );
+    const onConfirm = vi.fn(() => Promise.resolve('x'));
+    const { user } = renderPage(<Host onConfirm={onConfirm} />, { portals: true });
+    const button = await screen.findByRole('button', { name: '削除する' });
+
+    await user.click(button);
+    await screen.findByText('閉じた');
+    expect(button.isConnected).toBe(true);
+    button.click();
+
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+});

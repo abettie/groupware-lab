@@ -32,7 +32,12 @@ export default defineConfig(
     },
   },
   {
-    files: ['apps/web/src/features/**', 'apps/web/src/app/**'],
+    files: [
+      'apps/web/src/features/**',
+      'apps/web/src/app/**',
+      'apps/web/src/app.tsx',
+      'apps/web/src/main.tsx',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -40,12 +45,29 @@ export default defineConfig(
           paths: [
             {
               name: '@mantine/core',
-              importNames: ['Modal', 'Drawer', 'MantineProvider'],
+              importNames: [
+                'Modal',
+                'ModalRoot',
+                'ModalBase',
+                'Drawer',
+                'DrawerRoot',
+                'MantineProvider',
+                'InlineStyles',
+              ],
               message:
                 'shared/ui の Dialog、ConfirmDialog、UiProvider を使ってください。メニューは shared/layout にあります。',
             },
           ],
           patterns: sharedOnly,
+        },
+      ],
+      // no-restricted-imports は動的な import を調べない。selector の中の `/` は \u002F で書く
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ImportExpression > Literal[value=/^(@mantine\\u002F(core|dates|form|notifications)|dayjs)($|\\u002F)/]',
+          message: '共通部品は shared/ui と shared/layout から静的に import してください。',
         },
       ],
     },

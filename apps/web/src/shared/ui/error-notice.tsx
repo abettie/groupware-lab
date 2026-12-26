@@ -1,22 +1,23 @@
-import { Alert, Button, Text } from '@mantine/core';
+import { describeError } from '../api/error.ts';
+import { MessageNotice } from './message-notice.tsx';
 
 export interface ErrorNoticeProps {
-  message: string;
-  requestId?: string | null;
+  /** null と undefined は何も描画しない。useMutation の error をそのまま渡せる */
+  error: unknown;
+  errorMessages?: Readonly<Record<string, string>>;
   onRetry?: () => void;
   retrying?: boolean;
 }
 
-export function ErrorNotice({ message, requestId, onRetry, retrying = false }: ErrorNoticeProps) {
+export function ErrorNotice({ error, errorMessages, onRetry, retrying = false }: ErrorNoticeProps) {
+  if (error === null || error === undefined) return null;
+  const { message, requestId } = describeError(error, errorMessages);
   return (
-    <Alert color="red" role="alert">
-      <Text>{message}</Text>
-      {requestId && <Text size="sm">お問い合わせ番号: {requestId}</Text>}
-      {onRetry && (
-        <Button mt="xs" variant="default" loading={retrying} onClick={onRetry}>
-          再試行
-        </Button>
-      )}
-    </Alert>
+    <MessageNotice
+      message={message}
+      requestId={requestId}
+      retrying={retrying}
+      {...(onRetry && { onRetry })}
+    />
   );
 }

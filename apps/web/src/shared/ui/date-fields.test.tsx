@@ -90,6 +90,39 @@ describe.each(['Asia/Tokyo', 'America/New_York'])('日時の入力欄(TZ=%s)', (
     });
   });
 
+  it('分を消している間は値を変えず、離れると直前の表示に戻す', async () => {
+    const onChange = vi.fn();
+    const { user } = renderPage(
+      <Host kind="datetime" initial="2026-12-26T01:15:00.000Z" onChange={onChange} />,
+    );
+
+    await user.click(spin('開始の分'));
+    await user.keyboard('{Backspace}');
+    expect([spin('開始の時').value, spin('開始の分').value]).toEqual(['10', '']);
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(document.body);
+    expect([spin('開始の時').value, spin('開始の分').value]).toEqual(['10', '15']);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('消してから打ち直せる', async () => {
+    const onChange = vi.fn();
+    const { user } = renderPage(
+      <Host kind="datetime" initial="2026-12-26T01:15:00.000Z" onChange={onChange} />,
+    );
+
+    await user.click(spin('開始の分'));
+    await user.keyboard('{Backspace}45');
+
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-26T01:45:00.000Z');
+    await user.click(spin('開始の時'));
+    await user.keyboard('{Backspace}23');
+    await user.click(document.body);
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-26T14:45:00.000Z');
+    expect([spin('開始の時').value, spin('開始の分').value]).toEqual(['23', '45']);
+  });
+
   it('日付を選ぶまで時刻は入力できず、選ぶと 0:00 になる', async () => {
     const onChange = vi.fn();
     const { user } = renderPage(<Host kind="datetime" onChange={onChange} />);

@@ -2,10 +2,11 @@ import { Anchor, Group, Stack, Title } from '@mantine/core';
 import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import classes from './page.module.css';
+import { safePath, type AppPath } from './safe-path.ts';
 
 export interface PageProps {
   title: string;
-  backTo?: { to: string; label: string };
+  backTo?: { to: AppPath; label: string };
   actions?: ReactNode;
   children: ReactNode;
 }
@@ -18,7 +19,7 @@ export function Page({ title, backTo, actions, children }: PageProps) {
   return (
     <Stack>
       {backTo && (
-        <Anchor component={Link} to={backTo.to} className={classes.back}>
+        <Anchor component={Link} to={safePath(backTo.to)} className={classes.back}>
           ← {backTo.label}
         </Anchor>
       )}

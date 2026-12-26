@@ -42,7 +42,7 @@ function TestForm({
       {...(onCancel && { onCancel })}
     >
       <TextInput label="件名" withAsterisk {...form.field('title')} />
-      <NumberInput label="人数" {...form.field('count')} />
+      <NumberInput label="人数" {...form.number('count')} />
       <Radio.Group label="種類" {...form.field('kind')}>
         <Group>
           <Radio value="a" label="甲" />
@@ -237,5 +237,41 @@ describe('AppForm', () => {
     await Promise.resolve();
 
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppForm の二重送信', () => {
+  it('成功後の移動が終わるまでは送れない', async () => {
+    const onSubmit = vi.fn(() => Promise.resolve('/slow'));
+    const { user } = renderPage(
+      [
+        { path: '/', element: <TestForm onSubmit={onSubmit} /> },
+        { path: '/slow', lazy: () => new Promise<never>(() => undefined) },
+      ],
+      {},
+    );
+    await user.type(title(), 'a');
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(save().hasAttribute('disabled')).toBe(true);
+    });
+    title().closest('form')?.requestSubmit();
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('同じ画面に残る form は、成功後にもう一度送れる', async () => {
+    const onSubmit = vi.fn(() => Promise.resolve('/'));
+    const { user } = setup({ onSubmit });
+    await user.type(title(), 'a');
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(save().hasAttribute('data-loading')).toBe(false);
+    });
+    await user.click(save());
+
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 });

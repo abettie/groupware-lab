@@ -172,3 +172,28 @@ describe('Dialog を閉じた後の focus', () => {
     },
   );
 });
+
+describe('閉じている途中の dialog', () => {
+  it('transition の間に 2 回目を送れない', async () => {
+    // 動きを減らす設定を外して、閉じる transition がある状態にする
+    const original = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      original(query.includes('reduced-motion') ? '(min-width: 9999px)' : query),
+    );
+    const onSubmit = vi.fn(() => Promise.resolve());
+    const { user } = renderPage(<Host onSubmit={onSubmit} />, { portals: true });
+    const input = await screen.findByRole('textbox', { name: '名前' });
+    const form = input.closest('form');
+    await user.type(input, 'a');
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByText('閉じた');
+    expect(form?.isConnected).toBe(true);
+    form?.requestSubmit();
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(form?.isConnected).toBe(false);
+    });
+  });
+});

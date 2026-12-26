@@ -5,7 +5,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router';
 import { createQueryClient } from '../../shared/api/query-client.ts';
-import { UiProvider } from '../../shared/ui/index.ts';
+import { UiProvider } from '../../shared/ui/ui-provider.tsx';
 import { routes } from './routes.tsx';
 
 const root = document.getElementById('root');

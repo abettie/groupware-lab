@@ -36,19 +36,23 @@ export function QueryContent<T>({
     return <EmptyState message="見つかりません" />;
   }
 
+  // 権限がなくなった後は、続きの読み込みで分かった場合も、古いデータを出さない
+  const revoked =
+    error instanceof ApiError && ['unauthenticated', 'forbidden'].includes(error.code);
   let notice: ReactNode = null;
   // 続きの読み込みの失敗は、「もっと見る」の場所に出る
-  if (error && !isFetchNextPageError) {
-    const { message, requestId, canRetry } = describeError(error, errorMessages);
+  if (error && (revoked || !isFetchNextPageError)) {
+    const { canRetry } = describeError(error);
     notice = (
       <ErrorNotice
-        message={message}
-        requestId={requestId}
+        error={error}
+        {...(errorMessages && { errorMessages })}
         retrying={isFetching}
         {...(canRetry && { onRetry: () => void refetch() })}
       />
     );
   }
+  if (revoked) return notice;
 
   if (data === undefined) return notice ?? <Loading variant={loading} />;
 

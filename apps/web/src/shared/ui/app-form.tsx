@@ -1,8 +1,16 @@
 import { Button, Group, Stack } from '@mantine/core';
 import { fieldErrorMessage, fieldErrorMessages } from '@groupware-lab/contract/common/field-error';
-import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from 'react';
+import { useNavigation } from 'react-router';
 import { ApiError, describeError } from '../api/error.ts';
-import { ErrorNotice } from './error-notice.tsx';
+import { MessageNotice } from './message-notice.tsx';
 import { notifySuccess } from './notify.ts';
 import { useUnsavedEntry } from './unsaved-context.ts';
 import type { AppFormHandle } from './use-app-form.ts';
@@ -63,7 +71,16 @@ export function AppForm<Input, Output, Result>({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ paths: string[] } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const running = useRef(false);
+  // 送信中。dialog はこの間は閉じない
+  const sending = useRef(false);
+  // 次の送信を受け付けない。成功した後は、onSuccess の結果が描画されるまで続ける
+  const locked = useRef(false);
+  const [succeeded, setSucceeded] = useState(0);
+  useEffect(() => {
+    locked.current = false;
+  }, [succeeded]);
+  // lazy の route へ移る間は、画面が残っていても送れないようにする
+  const navigating = useNavigation().state !== 'idle';
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -74,7 +91,7 @@ export function AppForm<Input, Output, Result>({
 
   const scope = useUnsavedEntry({
     isDirty: form.internal.isDirty,
-    isSubmitting: () => running.current,
+    isSubmitting: () => sending.current,
   });
 
   useEffect(() => {
@@ -111,7 +128,7 @@ export function AppForm<Input, Output, Result>({
   };
 
   const submit = async () => {
-    if (running.current) return;
+    if (locked.current || navigating || scope.isClosing?.()) return;
     setFailure(null);
     form.internal.clearErrors();
 
@@ -129,22 +146,28 @@ export function AppForm<Input, Output, Result>({
       return;
     }
 
-    running.current = true;
+    locked.current = true;
+    sending.current = true;
     setPending(true);
-    let result: Result;
+    const sent = form.internal.getValues();
     try {
-      result = await onSubmit(parsed.data);
+      const result = await onSubmit(parsed.data);
+      sending.current = false;
+      // onSuccess で画面を移るときに止められないように、先に保存済みにする
+      form.internal.markSaved(sent);
+      if (successMessage) notifySuccess(successMessage);
+      if (mounted.current) onSuccess?.(result);
+      // router の画面の移動と同じ描画で解除する
+      startTransition(() => {
+        setPending(false);
+        setSucceeded((count) => count + 1);
+      });
     } catch (error) {
-      showSubmitError(error);
-      return;
-    } finally {
-      running.current = false;
+      sending.current = false;
+      locked.current = false;
       setPending(false);
+      showSubmitError(error);
     }
-    // onSuccess で画面を移るときに止められないように、先に保存済みにする
-    form.internal.markSaved();
-    if (successMessage) notifySuccess(successMessage);
-    if (mounted.current) onSuccess?.(result);
   };
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -164,7 +187,7 @@ export function AppForm<Input, Output, Result>({
   return (
     <form ref={formRef} noValidate onSubmit={handleSubmit}>
       <Stack>
-        {failure && <ErrorNotice message={failure.message} requestId={failure.requestId} />}
+        {failure && <MessageNotice message={failure.message} requestId={failure.requestId} />}
         {children}
         <Group justify="flex-end">
           {cancel && (
@@ -172,7 +195,7 @@ export function AppForm<Input, Output, Result>({
               キャンセル
             </Button>
           )}
-          <Button type="submit" loading={pending}>
+          <Button type="submit" loading={pending} disabled={navigating}>
             {submitLabel}
           </Button>
         </Group>

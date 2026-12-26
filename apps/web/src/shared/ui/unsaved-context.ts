@@ -9,6 +9,8 @@ export interface UnsavedScope {
   register: (entry: UnsavedEntry) => () => void;
   /** 画面を移らずに閉じる操作の前に、確認を挟む(dialog の中だけ) */
   requestLeave?: (action: () => void) => void;
+  /** dialog が閉じ始めているか。閉じる transition の間も中身は残る */
+  isClosing?: () => boolean;
 }
 
 export const UnsavedContext = createContext<UnsavedScope | null>(null);

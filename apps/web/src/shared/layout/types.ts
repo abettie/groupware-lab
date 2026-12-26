@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import type { AppPath } from '../ui/index.ts';
 
 /** この順にメニューに表示する */
 export const menuSections = [
@@ -16,10 +17,12 @@ export type MenuSection = (typeof menuSections)[number]['id'];
 export interface MenuItem {
   section: MenuSection;
   label: string;
-  to: string;
+  to: AppPath;
 }
 
 export interface FeatureDefinition {
+  /** 画面を置く枠。省略すると tenant。public には menu を出さない */
+  layout?: 'tenant' | 'system' | 'public';
   routes: RouteObject[];
   menu: MenuItem[];
 }

@@ -53,10 +53,6 @@ export function formatMonth(ym: string): string {
   return `${ym.slice(0, 4)}年${String(Number(ym.slice(5)))}月`;
 }
 
-export function formatTime(iso: string): string {
-  return toJstTime(iso);
-}
-
 export function formatDateTime(iso: string): string {
   return `${formatDate(toJstDate(iso))} ${toJstTime(iso)}`;
 }

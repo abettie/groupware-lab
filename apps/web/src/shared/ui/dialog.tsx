@@ -1,5 +1,12 @@
 import { Modal } from '@mantine/core';
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { DiscardDialog } from './discard-dialog.tsx';
 import {
   UnsavedContext,
@@ -26,12 +33,9 @@ function useReturnFocus(opened: boolean) {
     // focus の trap は後から focus を移すため、ここではまだ開く前の要素にある
     const opener = document.activeElement;
     return () => {
-      // 重ねた確認の dialog が focus を戻した後に行う
-      setTimeout(() => {
-        const current = document.activeElement;
-        const lost = current === document.body || current?.closest('[role="dialog"]') != null;
-        if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-      }, 30);
+      const current = document.activeElement;
+      const lost = current === document.body || current?.closest('[role="dialog"]') != null;
+      if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opened]);
 }
@@ -41,13 +45,20 @@ export function Dialog({ title, opened, onClose, children }: DialogProps) {
   const parent = useUnsavedScope();
   useReturnFocus(opened);
   const [leave, setLeave] = useState<(() => void) | null>(null);
+  const [keepFocus, setKeepFocus] = useState(true);
+  const openedRef = useRef(opened);
+  useLayoutEffect(() => {
+    openedRef.current = opened;
+  }, [opened]);
   const [{ scope, requestLeave }] = useState(() => {
     const entries = new Set<UnsavedEntry>();
     const request = (action: () => void) => {
       const forms = [...entries];
       if (forms.some((form) => form.isSubmitting())) return;
-      if (forms.some((form) => form.isDirty())) setLeave(() => action);
-      else action();
+      if (forms.some((form) => form.isDirty())) {
+        setKeepFocus(true);
+        setLeave(() => action);
+      } else action();
     };
     const inner: UnsavedScope = {
       register: (entry) => {
@@ -60,6 +71,7 @@ export function Dialog({ title, opened, onClose, children }: DialogProps) {
         };
       },
       requestLeave: request,
+      isClosing: () => !openedRef.current || parent.isClosing?.() === true,
     };
     return { scope: inner, requestLeave: request };
   });
@@ -92,10 +104,14 @@ export function Dialog({ title, opened, onClose, children }: DialogProps) {
       </Modal>
       <DiscardDialog
         opened={opened && leave !== null}
+        // 破棄するときは dialog ごと閉じる。確認の側が中に focus を戻すと、開く前の場所に戻せない
+        returnFocus={keepFocus}
         onKeep={() => {
+          setKeepFocus(true);
           setLeave(null);
         }}
         onDiscard={() => {
+          setKeepFocus(false);
           setLeave(null);
           leave?.();
         }}

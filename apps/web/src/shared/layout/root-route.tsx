@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
-import { Loading, UnsavedChangesGuard } from '../ui/index.ts';
+import { Loading } from '../ui/loading.tsx';
+import { UnsavedChangesGuard } from '../ui/unsaved-changes-guard.tsx';
 import { RouteErrorPage } from './error-pages.tsx';
 
 /** router の一番外の route。画面はすべてこの下に置く */
