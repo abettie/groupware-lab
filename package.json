@@ -11,9 +11,9 @@
     "npm": ">=11.10.0"
   },
   "scripts": {
-    "dev:api": "npm run dev -w @groupware-lab/server",
+    "dev:api": "exec npm run dev -w @groupware-lab/server",
     "dev:web": "npm run dev -w @groupware-lab/web",
-    "local": "node scripts/local/cli.ts",
+    "local": "exec node scripts/local/cli.ts",
     "build": "npm run build -w @groupware-lab/web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

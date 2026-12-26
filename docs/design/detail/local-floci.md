@@ -34,6 +34,7 @@ npm run local -- destroy   # コンテナ、データ、state、接続情報を�
 
 | 命令 | 内容 |
 |---|---|
+| `app` / `app verify` | AWS と同じ image を ECS と ALB で起動 / その確認（[コンテナ](container.md)） |
 | `status` / `list` | 自分の環境 / すべての worktree の環境を表示 |
 | `exec -- <command>` | 接続情報を環境変数に入れて実行。例: `npm run local -- exec -- npm run dev:api` |
 | `exec --ops -- <command>` | さらに DB の master の認証情報を加える。migration などの運用の操作だけで使う |
@@ -280,7 +281,8 @@ standard、FIFO（順序と重複排除）、可視性 timeout、DLQ への移�
 - PC で build した image は、push しなくても使える。
 - ECR は、既定の URI では host 名を解決できず push に失敗した。`FLOCI_SERVICES_ECR_URI_STYLE=path` で push と pull が成功した。push した image を ECS task として実行できた。
 - ALB の listener は Floci のコンテナで待ち受けるため、使う port を compose で公開する。
-- 未検証: security group による通信の制限、health check に失敗した task の置き換え。
+- T-07 で、アプリの image を使って次を確認した（[コンテナ](container.md)）。ALB から target への HTTPS（自己署名証明書。検証はしない）、`readonlyRootFilesystem`、task role の認証情報と IAM の拒否、`wait_for_steady_state`、`stop-task` の後の作り直し。ALB の作成には約 60 秒かかった。
+- 未検証: security group による通信の制限、health check に失敗した task の置き換え、deployment circuit breaker の rollback、`stopTimeout`。
 
 ### 6.7 CloudFront
 

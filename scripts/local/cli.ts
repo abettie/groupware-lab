@@ -1,3 +1,4 @@
+import { app } from './app.ts';
 import { createContext, type Context } from './context.ts';
 import { destroy, down, list, status } from './lifecycle.ts';
 import { aws, exec, psql, terraform } from './passthrough.ts';
@@ -19,6 +20,7 @@ const commands = new Map<string, Command>([
   ['exec', exec],
   ['psql', psql],
   ['verify', verify],
+  ['app', app],
 ]);
 
 const [name = '', ...args] = process.argv.slice(2);

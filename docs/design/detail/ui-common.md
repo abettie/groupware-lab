@@ -254,6 +254,7 @@ expect(router.state.location.pathname).toBe('/bbs/1');
 
 build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 'unsafe-inline'` で違反がないことを確認した（2026-12-26）。
 
+- API が配信する画面には、`platform/http` が `img-src 'self' data:` を含む同じ指定を付ける（T-07）。
 - `style-src` の `'unsafe-inline'` は必要である。外すと、Mantine が色や幅の変数を入れる `<style>` が止まる。nonce でも対応できるが、`index.html` を応答ごとに書き換える処理が増える。script の実行は許さないため、増える危険は小さいと判断した。
 - `script-src` に `'unsafe-inline'` と `'unsafe-eval'` は要らない。Zod は object の schema を作るときに `new Function` を試すため、`shared/setup/zod.ts` で止めている。この file は `main.tsx` の最初に読み込む。
 
@@ -263,7 +264,7 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 |---|---|
 | 401 のときのログイン画面への移動と、cache と表示中の通知の消去（`createQueryClient` に足す。通知を消す関数は `shared/ui/notify.ts` に足す）。移る前に、未保存の確認が出ないようにする。ログイン後の戻り先は、同じ origin の path だけに限る | T-10 |
 | `AppLayout` のテナント名（今は仮の文字）と `userMenu` | T-10 |
-| CSP などの header の付与 | T-07 か、`platform/http` を作るタスク |
+| CSP の `connect-src` に S3 を足す | T-15 |
 | 権限によるメニューの表示（`MenuItem` に権限名を足し、`app.tsx` で絞る） | T-12 |
 | 添付の部品 | T-15 |
 | 対象者を選ぶ部品 | T-18、T-19 |

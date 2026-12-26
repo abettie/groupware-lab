@@ -66,6 +66,29 @@ jobs:
       # high 以上で失敗させる。moderate 以下は log に出すだけ
       - run: npm audit --audit-level=high
 
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f apps/server/Dockerfile -t app:ci .
+      - name: image の中身、起動、停止を確認
+        run: .github/scripts/image-check.sh app:ci
+      - name: trivy を用意
+        run: |
+          .github/scripts/install-tool.sh trivy "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: image の脆弱性と秘密情報の検査
+        run: |
+          .github/scripts/reject-trivy-config.sh
+          # 空の指定で、作業 directory の trivy-secret.yaml と .trivyignore を読ませない
+          trivy image --scanners vuln,secret --image-config-scanners secret --secret-config "" --ignorefile "" \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 app:ci
+
   workflows:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -179,6 +202,7 @@ jobs:
       - check
       - secrets
       - deps
+      - image
       - workflows
       - detect
       - terraform

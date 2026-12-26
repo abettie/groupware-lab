@@ -13,13 +13,7 @@ export AWS_CONFIG_FILE=/dev/null
 export AWS_SHARED_CREDENTIALS_FILE=/dev/null
 export AWS_EC2_METADATA_DISABLED=true
 
-# 静的検査の指摘を、行ごとの理由なしに消せる設定 file は使わせない
-ignores=$(git ls-files -- ':(glob)**/.trivyignore*' ':(glob)**/trivy.yaml' ':(glob)**/trivy.yml')
-if [[ -n "$ignores" ]]; then
-  echo "error: trivy の設定 file は使えません。例外は対象の行に #trivy:ignore で書いてください" >&2
-  echo "$ignores" >&2
-  exit 1
-fi
+.github/scripts/reject-trivy-config.sh
 
 echo "== terraform fmt"
 terraform fmt -check -recursive -diff infra

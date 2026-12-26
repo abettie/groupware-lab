@@ -1,11 +1,12 @@
 import { HealthOutput } from '@groupware-lab/contract/common/health';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
+import { serveWeb } from './static.ts';
 
 /** route を外から足せないように、公開するのは request の入口だけにする */
 export type App = Pick<Hono, 'fetch' | 'request'>;
 
-export function createApp(): App {
+export function createApp({ webDistDir }: { webDistDir?: string | undefined } = {}): App {
   const app = new Hono();
 
   app.use(
@@ -13,6 +14,9 @@ export function createApp(): App {
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
+        // Mantine が <style> で変数を入れる
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
         frameAncestors: ["'none'"],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
@@ -30,6 +34,8 @@ export function createApp(): App {
   });
 
   app.get('/api/health', (c) => c.json(HealthOutput.parse({ status: 'ok' })));
+
+  if (webDistDir !== undefined) serveWeb(app, webDistDir);
 
   return app;
 }

@@ -13,14 +13,17 @@ export interface TerraformOutputs {
   db_port: number;
   db_master_user_secret_arn: string;
   db_engine_version: string;
+  /** app を起動していなければ null */
+  app?: { cluster_name: string; service_name: string; target_group_arn: string } | null;
 }
 
 function needsInit({ paths }: Context): boolean {
   if (!existsSync(join(paths.tfDir, '.terraform')) || !existsSync(paths.initMarker)) return true;
   const initialized = statSync(paths.initMarker).mtimeMs;
-  return ['versions.tf', 'main.tf', '.terraform.lock.hcl'].some(
-    (name) => statSync(join(paths.tfDir, name)).mtimeMs > initialized,
-  );
+  // module の追加は、どの .tf にも書ける
+  return readdirSync(paths.tfDir)
+    .filter((name) => name.endsWith('.tf') || name === '.terraform.lock.hcl')
+    .some((name) => statSync(join(paths.tfDir, name)).mtimeMs > initialized);
 }
 
 function assertNoOverrides({ paths }: Context): void {
@@ -47,7 +50,11 @@ export function runTerraform(
   });
 }
 
-export async function applyTerraform(context: Context, config: SlotConfig): Promise<void> {
+export async function applyTerraform(
+  context: Context,
+  config: SlotConfig,
+  vars: Record<string, string> = {},
+): Promise<void> {
   const run = async (args: string[]) => {
     const code = await runTerraform(context, config, args, { timeoutMs: TIMEOUT_MS });
     if (code !== 0) throw new Error(`terraform ${args[0] ?? ''} が失敗しました`);
@@ -56,7 +63,8 @@ export async function applyTerraform(context: Context, config: SlotConfig): Prom
     await run(['init', '-input=false']);
     writeFileSync(context.paths.initMarker, '');
   }
-  await run(['apply', '-input=false', '-auto-approve']);
+  const options = Object.entries(vars).map(([name, value]) => `-var=${name}=${value}`);
+  await run(['apply', '-input=false', '-auto-approve', ...options]);
 }
 
 export async function terraformOutputs(

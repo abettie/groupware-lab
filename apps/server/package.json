@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "f=../../.env; node $([ -f $f ] && echo --env-file=$f) --watch src/entry/api.ts",
+    "dev": "f=../../.env; API_TLS=off exec node $([ -f $f ] && echo --env-file=$f) --watch src/entry/api.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

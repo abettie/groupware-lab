@@ -50,3 +50,9 @@ export function parseExecArgs(args: string[]): { ops: boolean; command: string[]
   }
   return { ops, command };
 }
+
+export function parseAppArgs(args: string[]): 'start' | 'verify' {
+  if (args.length === 0) return 'start';
+  if (args.length === 1 && args[0] === 'verify') return 'verify';
+  throw new Error('使い方: npm run local -- app [verify]');
+}
