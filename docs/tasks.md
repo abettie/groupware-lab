@@ -256,11 +256,11 @@ flowchart LR
 | T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 完了 | #17 | #21 |
 | T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 完了 | #19 | #20 |
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 完了 | #25 | #26 |
-| T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 進行中 | - | - |
+| T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 完了 | #29 | #30 |
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
 | T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 未着手 | - | - |
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
-| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 進行中 | - | - |
+| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 進行中 | #28 | - |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 未着手 | - | - |
 | T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 未着手 | - | - |
 | T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
@@ -476,6 +476,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - やること: 一般ユーザー、テナント管理者、システム管理者のロール、お知らせ掲載などの権限、権限の付与、共通の認可部品、画面の出し分け、権限変更の監査ログ。
   - メニューを権限で絞り込む（`docs/design/detail/ui-common.md` 9 章）。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 仮で置いたロール名（`contract/src/audit/user.ts`）を、ロールの定義と 1 か所にする。
+  - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
 - やらないこと: フォルダ単位の権限（T-34）、予定の公開範囲（T-22）。
 - 成果物: 認可の部品、`docs/design/detail/authorization.md`（権限表）。
 - 完了条件: 権限の指定がない API は拒否され、ロールごとの可否をテストで網羅している。
@@ -487,6 +488,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - 目的: ユーザーが管理者に頼らずパスワードを再設定できるようにする。
 - やること: 再設定の申請、メールの送信、期限つきで 1 回だけ使える token、新しいパスワードの設定、ログイン中のパスワード変更、既存 session の無効化、監査ログ。T-16 と T-17 の初回パスワード設定でも使える作りにする。
 - 成果物: 再設定機能、`docs/design/detail/auth.md` の更新。
+  - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
 - やらないこと: 秘密の質問、管理者によるパスワードの閲覧。
 - 完了条件: 期限切れ、使用済み、別テナントの token が拒否される。
 - 主な変更先: `apps/` の認証関連
@@ -500,6 +502,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - worker の ECS service を追加する。
   - T-08 からの引き継ぎ: pg-boss を `tx` に載せる口を作り、worker の job も分離テストの対象にする。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: job ごとに `createPublicContext` から context を作る。
+  - T-10 からの引き継ぎ: 期限切れの session と、ログインの失敗回数の行を定期に掃除する。
 - やらないこと: 通知の種類と設定（T-20、T-21）。
 - 成果物: 基盤のコード、`docs/design/detail/async-mail.md`。
 - 完了条件: worker がテナントを確認して正しい DB に接続する。失敗後の再試行で二重に処理しない。
@@ -529,6 +532,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - 画面は `layout: 'system'` を使う（`docs/design/detail/ui-common.md` 9 章）。
   - T-08 からの引き継ぎ: 利用開始前のテナントに、最初の管理者を登録する経路を作る。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: ops の操作の監査ログの経路を決める（今は未記録）。
+  - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -829,6 +833,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - RDS の CA は `DB_CA`（PEM の内容）で渡し、`AWS_TARGET=aws` にする。
   - T-43 からの引き継ぎ: IAM policy を role に付ける。master の secret を読む role は `ops bootstrap` 専用に分ける。DNS は C-9 の回答に従う。
+  - T-10 からの引き継ぎ: `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、DB pool の 3 変数、API の task role の policy を渡す。ALB への経路を CloudFront に限る。大量の接続による妨害（auth.md 10 章）を踏まえて WAF の要否を決める。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -841,6 +846,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: ログとメトリクスの収集、prod の alarm（エラー、応答時間、DB、pg-boss の job の滞留、worker の失敗）、メールでの通知、アカウントごとの予算アラート。
   - 予算アラートは `infra/bootstrap/` に置く。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - T-43 からの引き継ぎ: DB の log の閲覧者の制限、CPU credit（dev も）と空き容量の alarm、予算の予測通知。
+  - T-10 からの引き継ぎ: 503 も監視の対象にする。
 - やらないこと: 外部の監視サービスの導入。
 - 成果物: terraform の module、alarm ごとの対応手順、設計書の更新。
 - 完了条件: C-5 の値を変数で渡せる。alarm の一覧と閾値の理由が設計書にある。
@@ -923,6 +929,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - Floci で確認できなかった点を必ず確認する: IAM の権限不足、S3 の暗号化、security group の通信制限、Cognito を使う場合はアカウントのロック（`docs/design/detail/local-floci.md` の未検証の項目）。
   - [aws-infrastructure.md](design/detail/aws-infrastructure.md) 9 章の「dev で確かめること」をすべて確認する。
   - [aws-data.md](design/detail/aws-data.md) 7 章の項目を確認する。35 日バックアップの transaction log の量を測る（理論上の最悪は月約 60 USD 増）。
+  - T-10 からの引き継ぎ: 監査ログに残る接続元の IP、ARM での hash の速さ、接続を多数保持されたときの影響を確認する。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
