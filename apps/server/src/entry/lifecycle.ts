@@ -16,6 +16,19 @@ export function waitForStopSignal(): Promise<NodeJS.Signals> {
   });
 }
 
+/** 最後の log の書き込みの結果が分かるまで待つ、上限の時間 */
+const LOG_FLUSH_MS = 200;
+
+/**
+ * log を書いた後に終了する。書いた直後に process.exit すると、stdout の読み手がいないとき、
+ * log の library が書き込みを再試行し続けて終わらない。event loop に戻って書き込みの失敗を
+ * 処理させてから終了する。ほかに動くものがなければ、待たずに終わる
+ */
+export function exitAfterLog(code: number): void {
+  process.exitCode = code;
+  setTimeout(() => process.exit(), LOG_FLUSH_MS).unref();
+}
+
 /**
  * 捕まえていない例外を、掃除した log にして終了する。
  * 既定の表示は、drizzle の error の message に入った値がそのまま出る
@@ -23,6 +36,6 @@ export function waitForStopSignal(): Promise<NodeJS.Signals> {
 export function logUncaughtExceptions(log: Logger): void {
   process.on('uncaughtException', (error) => {
     log.error('uncaught_exception', error);
-    process.exit(1);
+    exitAfterLog(1);
   });
 }

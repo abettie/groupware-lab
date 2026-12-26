@@ -7,7 +7,7 @@ import { createApp, startServer } from '../platform/http/index.ts';
 import { createLogger } from '../platform/log/index.ts';
 import { controlPasswordName, createSsmSecretStore } from '../platform/secrets/index.ts';
 import { createTenantConnections, loadTenantSchemaVersion } from '../platform/tenant/index.ts';
-import { logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
+import { exitAfterLog, logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
 import { apiRoutes } from './routes.ts';
 
 // 設定の誤りは message を読む必要があるので、log の handler を入れる前に読む
@@ -57,8 +57,11 @@ const { forced } = await server.close();
 if (forced) {
   // 時間内に終わらない request があったので、打ち切った
   log.warn('api_forced_close');
-  process.exit(1);
+  exitAfterLog(1);
+} else {
+  await connections.close();
+  await Promise.all([control.close(), loginControl.close()]);
+  log.info('api_stopped');
+  // DB に認証の途中の接続が残っていても、終了する
+  exitAfterLog(0);
 }
-await connections.close();
-await Promise.all([control.close(), loginControl.close()]);
-log.info('api_stopped');
