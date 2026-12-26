@@ -14,7 +14,9 @@ export default defineConfig(
         tsconfigRootDir: fileURLToPath(new URL('../../..', import.meta.url)),
       },
     },
-    linterOptions: { reportUnusedDisableDirectives: 'error' },
+    // comment で規則を無効にできないようにする。例外が必要な場合は、
+    // tools/lint/eslint/ の設定に path 単位で、理由とともに書く
+    linterOptions: { noInlineConfig: true },
     plugins: { local },
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
@@ -22,12 +24,17 @@ export default defineConfig(
       '@typescript-eslint/no-import-type-side-effects': 'error',
       'no-eval': 'error',
       'no-new-func': 'error',
-      'local/no-env-access': 'error',
       'local/no-local-time': 'error',
       'local/no-raw-html': 'error',
       'local/restrict-hono-imports': 'error',
     },
-    // JS の file も型チェック(checkJs)の対象で、未定義の名前はそちらで分かる
   },
-  { files: ['**/*.js'], rules: { 'no-undef': 'off' } },
+  {
+    files: ['apps/**', 'packages/**'],
+    // 道具の設定と DB を使うテストは、アプリの code ではないので環境変数を直接読める
+    ignores: ['apps/server/test/**', '**/*.config.ts'],
+    rules: { 'local/no-env-access': 'error' },
+  },
+  // JS の file も型チェック(checkJs)の対象で、未定義の名前はそちらで分かる
+  { files: ['**/*.{js,mjs}'], rules: { 'no-undef': 'off' } },
 );

@@ -35,7 +35,8 @@ flowchart TD
 
 ### 必要なもの
 
-- Node.js 24（24.14.0 以上）と、付属の npm
+- Node.js 24（24.14.0 以上）
+- npm 11.10 以上（Node.js 24.14.1 以降に付属）
 
 ### 準備と起動
 
@@ -69,6 +70,7 @@ npm run dev:web   # http://127.0.0.1:5173
 - `npm install <package> -w @groupware-lab/{web,server,contract}` で、使う workspace に追加します。開発用の道具は `npm install -D <package>` で root に追加します。
 - 依存 package の install 時の script は実行しません（`ignore-scripts`）。script がないと動かない package は、そのままでは使えません。
 - 公開から 3 日未満の版は install できません（`min-release-age`）。
+- `package-lock.json` が競合したら、手で直さず、`master` 側の lockfile を採ってから `npm install --package-lock-only` で作り直し、`npm ci` で確かめます（rebase 中は `git checkout --ours package-lock.json` が `master` 側です）。
 
 ### 置き場所
 
@@ -78,6 +80,8 @@ npm run dev:web   # http://127.0.0.1:5173
 | `apps/server` | API（Hono）。外部の client は `src/platform/` だけが使う |
 | `packages/contract` | 画面と server で共有する入出力の定義 |
 | `tools/lint` | lint の規則とそのテスト |
+
+`lint:deps` の対象には、まだない `scripts/` と `e2e/` も含めています。直下にほかの code の directory を足す場合は、`lint:deps` の対象にも足します。
 
 詳しい構成と依存の向きは[基本設計書](docs/design/basic-design.md) 8 章を参照してください。
 

@@ -16,6 +16,36 @@ const serverFeatures = '^apps/server/src/features/';
 const webFeatures = '^apps/web/src/features/';
 const schemaFile = `${serverFeatures}[^/]+/schema(\\.ts$|/)`;
 const testFile = '\\.test\\.tsx?$';
+const webTestSupport = '^apps/web/src/shared/test/';
+
+// src の中で file を置いてよい場所。ここ以外は層の規則が効かないため、参照そのものを禁止する
+const layouts = [
+  {
+    src: '^apps/server/src/',
+    places: '^apps/server/src/(platform|control|entry|features/[^/]+)/',
+    guide: 'platform/、control/、entry/、features/{機能}/',
+  },
+  {
+    src: '^apps/web/src/',
+    places: '^apps/web/src/((shared|app|features/[^/]+)/|(main|app|app\\.test)\\.tsx$)',
+    guide: 'shared/、features/{機能}/、app/、main.tsx、app.tsx',
+  },
+];
+
+/** @returns {import('dependency-cruiser').IForbiddenRuleType[]} */
+function layoutRules() {
+  return layouts.flatMap(({ src, places, guide }) => {
+    const common = {
+      name: 'outside-layout',
+      comment: `src の code は ${guide} に置いてください。`,
+      severity: /** @type {const} */ ('error'),
+    };
+    return [
+      { ...common, from: { path: src, pathNot: places }, to: {} },
+      { ...common, from: {}, to: { path: src, pathNot: places } },
+    ];
+  });
+}
 
 /**
  * 機能どうしの参照の規則。server の schema.ts どうしは、外部キーのために参照してよい。
@@ -87,6 +117,37 @@ function boundaryRules(root, index) {
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
+    ...layoutRules(),
+    {
+      name: 'src-imports-only-src',
+      comment:
+        'src の外の code には層の規則が効きません。参照するものは src の中に置いてください。',
+      severity: 'error',
+      from: { path: '^apps/(server|web)/src/', pathNot: testFile },
+      to: { path: '^apps/$1/', pathNot: '^apps/$1/src/' },
+    },
+    {
+      name: 'config-only-from-entry',
+      comment:
+        '設定を読むのは entry だけです。値は引数で受け取ってください(型は import type で参照できます)。',
+      severity: 'error',
+      from: { pathNot: '^apps/server/src/(entry|platform/config)/' },
+      to: { path: '^apps/server/src/platform/config/', dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'web-no-node-modules',
+      comment: '画面の code はブラウザーで動くため、Node.js の module を使えません。',
+      severity: 'error',
+      from: { path: '^apps/web/src/', pathNot: [testFile, webTestSupport] },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'test-support-only-from-tests',
+      comment: 'shared/test/ はテスト専用です。本番の code から参照できません。',
+      severity: 'error',
+      from: { pathNot: [testFile, webTestSupport] },
+      to: { path: webTestSupport },
+    },
     {
       name: 'platform-is-lowest',
       comment:
@@ -162,7 +223,11 @@ export default {
       comment:
         '外部の client は apps/server/src/platform/ だけが使います。platform の共通部品を使ってください。',
       severity: 'error',
-      from: { path: '^(apps|packages)/', pathNot: '^apps/server/src/platform/' },
+      from: {
+        path: '^(apps|packages)/',
+        // DB を使うテストは、準備と確認のために client を直接使う
+        pathNot: '^apps/server/(src/platform|test)/',
+      },
       to: {
         path: '(^|node_modules/)(@types/)?(pg|drizzle-orm/node-postgres|pg-boss|@aws-sdk/[^/]+|@node-rs/argon2|pino)($|/)',
       },
@@ -187,7 +252,7 @@ export default {
       comment:
         'devDependencies は本番の code で使えません。使う workspace の dependencies に追加してください。',
       severity: 'error',
-      from: { path: '^(apps|packages)/[^/]+/src/', pathNot: testFile },
+      from: { path: '^(apps|packages)/[^/]+/src/', pathNot: [testFile, webTestSupport] },
       to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
     },
   ],

@@ -7,7 +7,8 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=24.14.0 <25"
+    "node": ">=24.14.0 <25",
+    "npm": ">=11.10.0"
   },
   "scripts": {
     "dev:api": "npm run dev -w @groupware-lab/server",
@@ -17,7 +18,7 @@
     "format:check": "prettier --check .",
     "lint": "npm run lint:code && npm run lint:deps",
     "lint:code": "eslint . --max-warnings 0",
-    "lint:deps": "depcruise --config tools/lint/dependency-cruiser.js apps packages tools eslint.config.js vitest.config.ts",
+    "lint:deps": "depcruise --config tools/lint/dependency-cruiser.js apps packages tools eslint.config.js vitest.config.ts '{scripts,e2e}/**/*.{ts,tsx,js,mjs}'",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
     "test": "vitest run",
     "test:watch": "vitest",

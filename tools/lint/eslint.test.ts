@@ -24,6 +24,10 @@ const contract = 'packages/contract/src/schedule.ts';
 const datetime = 'packages/contract/src/common/datetime.ts';
 const datetimeDir = 'packages/contract/src/common/datetime/format.ts';
 const web = 'apps/web/src/features/schedule/page.tsx';
+const serverTest = 'apps/server/src/features/schedule/service.test.ts';
+const dbTest = 'apps/server/test/schedule.test.ts';
+const toolConfig = 'apps/server/drizzle.config.ts';
+const script = 'scripts/seed.mjs';
 
 type Case = [rule: string, filePath: string, code: string];
 
@@ -65,6 +69,17 @@ const violations: Case[] = [
     'export const a = (e: Element) => { e.insertAdjacentHTML("beforeend", ""); };',
   ],
   ['local/no-raw-html', web, 'document.write("");'],
+  ['local/no-raw-html', web, 'export const a = <iframe srcDoc="" />;'],
+  ['local/no-raw-html', web, 'export const a = { srcDoc: "" };'],
+  ['local/no-raw-html', web, 'export const a = (e: HTMLIFrameElement) => { e.srcdoc = ""; };'],
+  ['local/no-raw-html', web, 'export const a = (r: Range) => r.createContextualFragment("");'],
+  ['local/no-raw-html', web, 'export const a = (e: Element) => { e.setHTMLUnsafe(""); };'],
+  ['local/no-unsafe-server-api', server, 'export const a = Math.random();'],
+  ['local/no-unsafe-server-api', http, 'export const a = globalThis.Math["random"];'],
+  ['local/no-unsafe-server-api', server, 'const { random } = Math; export const a = random;'],
+  ['local/no-unsafe-server-api', server, "export { exec } from 'node:child_process';"],
+  ['local/no-unsafe-server-api', server, "export * from 'child_process';"],
+  ['local/no-unsafe-server-api', server, "export const a = import('node:child_process');"],
   ['no-eval', server, 'eval("1");'],
   ['no-new-func', server, 'export const a = new Function("return 1");'],
   ['local/restrict-hono-imports', server, "import { Hono } from 'hono'; export const a = Hono;"],
@@ -100,6 +115,11 @@ const allowed: [name: string, filePath: string, code: string][] = [
   ['platform/http の hono', http, "import { Hono } from 'hono'; export const a = Hono;"],
   ['entry の node-server', entry, "export { serve } from '@hono/node-server';"],
   ['画面の hono/client', web, "export { hc } from 'hono/client';"],
+  ['test の Math.random', serverTest, 'export const a = Math.random();'],
+  ['画面の Math.random', web, 'export const a = Math.random();'],
+  ['DB を使うテストの環境変数', dbTest, 'export const a = process.env;'],
+  ['道具の設定の環境変数', toolConfig, 'export const a = process.env;'],
+  ['script の環境変数と console', script, 'console.log(process.env);'],
 ];
 
 describe('ESLint の規則', () => {
@@ -120,11 +140,21 @@ describe('ESLint の規則', () => {
     ]);
   });
 
-  it('使っていない eslint-disable を止める', async () => {
-    const results = await syntaxOnly.lintText('// eslint-disable-next-line no-eval\n', {
-      filePath: server,
-    });
-
-    expect(results[0]?.errorCount).toBe(1);
+  it.each([
+    '// eslint-disable-next-line local/no-ambient-now\nexport const a = Date.now();\n',
+    'export const a = Date.now(); // eslint-disable-line\n',
+    '/* eslint-disable */\nexport const a = Date.now();\n',
+    '/* eslint local/no-ambient-now: "off" */\nexport const a = Date.now();\n',
+  ])('comment で規則を無効にできない: %s', async (code) => {
+    expect(await ruleIds(syntaxOnly, code, server)).toContain('local/no-ambient-now');
   });
+
+  it.each(['// @ts-ignore\nexport const a = 1;\n', '// @ts-nocheck\nexport const a = 1;\n'])(
+    '型チェックを無効にする comment を止める: %s',
+    async (code) => {
+      expect(await ruleIds(syntaxOnly, code, server)).toContain(
+        '@typescript-eslint/ban-ts-comment',
+      );
+    },
+  );
 });

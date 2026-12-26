@@ -138,7 +138,7 @@ flowchart LR
 |---|---|---|---|
 | 言語 | TypeScript（strict） | 6.0.3 | 7.1.2 が最新だが、typescript-eslint 8.77.0 の対応は 6.1 未満まで［2］。対応後に上げる。Java、PHP、Python は、画面と API で型を共有できない |
 | 実行環境 | Node.js 24（LTS） | 24.24.0 | 26 も LTS だが、開発用 PC が 24 で、24 は 2028-04 まで保守される［3］ |
-| server の実行 | Node.js の型の除去（type stripping） | Node.js に付属 | build と追加の道具（tsx、esbuild など）が要らず、error の行番号も元の file と一致する。enum など、型の除去だけで動かない構文は `erasableSyntaxOnly` で禁止する |
+| server の実行 | Node.js の型の除去（type stripping） | Node.js に付属 | build と追加の道具（tsx、esbuild など）が要らず、error の行番号も元の file と一致する。enum など、型の除去だけで動かない構文は `erasableSyntaxOnly` で禁止する。Node.js は `node_modules` の中の型を除去しないため、image の中でも `packages/contract` は npm workspaces の symlink のまま配置する（T-07） |
 | package 管理 | npm workspaces | Node.js に付属 | pnpm は依存の分離が厳密だが、追加の導入が必要。依存の境界は lint で守る |
 | API | Hono | 4.13.28 | NestJS は機能が多く記述量も増える。Fastify は同等の候補だが、画面側の型付き client は別に用意する必要がある。Hono 5 は 2026-12-08 に出たばかりなので見送る。OpenAPI の文書は使う相手がいないため作らない |
 | 入力の検証、API の型 | Zod | 4.6.7 | - |
@@ -601,6 +601,9 @@ flowchart LR
     P --> CON
 ```
 
+- 上の図にない directory を `src/` の直下に作らない。境界の検査を迂回できてしまうためである。画面全体の組み立ては `apps/web/src/app.tsx` か `app/`、画面のテスト補助は `shared/test/` に置く。
+- 環境変数から読んだ設定は `entry` だけが受け取り、`platform` の部品に引数で渡す。
+- lint の規則は、file の中のコメント（`eslint-disable`）では外せない。例外は `tools/lint/` に path を指定して書く。
 - `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
 - ユーザー、ロール、session の table と読み書きの関数は `platform/auth` と `platform/authz` が持つ。ユーザー管理（T-17）とテナントの作成（T-16）は、その関数を使う。
 - `schema.ts` に限り、外部キーのための機能間の参照を許す。循環の検査からも `schema.ts` を除く（設備の予約が予定を参照するため）。table は `index.ts` から公開しない。ほかの機能の table を直接問い合わせることは禁止する。

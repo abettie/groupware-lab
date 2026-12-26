@@ -11,8 +11,8 @@ const cli = fileURLToPath(
   new URL('../../node_modules/dependency-cruiser/bin/dependency-cruiser.mjs', import.meta.url),
 );
 
-/** fixture を 1 つの repository とみなして調べ、報告された規則名を返す */
-async function violatedRules(name: string): Promise<string[]> {
+/** fixture を 1 つの repository とみなして調べる */
+async function cruise(name: string): Promise<ICruiseResult['summary']> {
   const cwd = `${fixtures}${name}`;
   const targets = ['apps', 'packages'].filter((dir) => existsSync(`${cwd}/${dir}`));
   const { stdout } = await promisify(execFile)(
@@ -22,11 +22,18 @@ async function violatedRules(name: string): Promise<string[]> {
   );
   const { summary } = JSON.parse(stdout) as ICruiseResult;
   expect(summary.totalCruised).toBeGreaterThan(0);
-  return [...new Set(summary.violations.map((violation) => violation.rule.name))].sort();
+  return summary;
 }
 
-// 未導入の package は、解決できないことも同時に報告される
-const external = ['external-client-only-in-platform', 'no-unresolvable'];
+/** 報告された規則名を返す */
+async function violatedRules(name: string): Promise<string[]> {
+  const { violations } = await cruise(name);
+  return [...new Set(violations.map((violation) => violation.rule.name))].sort();
+}
+
+// 外部の client は、install の有無で同時に報告される規則が変わるため、この規則の有無だけを見る
+const externalRule = 'external-client-only-in-platform';
+const externalFiles = ['pg', 'drizzle', 'pg-boss', 'aws-sdk', 'argon2', 'pino'];
 
 const cases: Record<string, string[]> = {
   ok: [],
@@ -57,21 +64,38 @@ const cases: Record<string, string[]> = {
   'circular-type-only': ['no-circular'],
   'circular-base-features': ['no-circular'],
   'circular-through-schema': ['no-circular'],
-  'external-in-platform': ['no-unresolvable'],
-  'external-pg': external,
-  'external-drizzle': external,
-  'external-pg-boss': external,
-  'external-aws-sdk': external,
-  'external-argon2': external,
-  'external-pino': external,
   unresolvable: ['no-unresolvable'],
   'undeclared-package': ['no-undeclared-package'],
   'dev-dependency-in-src': ['no-dev-dependency-in-src'],
+  'server-src-outside-layout-from': ['outside-layout'],
+  'server-src-outside-layout-to': ['outside-layout'],
+  'server-features-file': ['outside-layout'],
+  'web-src-outside-layout-from': ['outside-layout'],
+  'web-src-outside-layout-to': ['outside-layout'],
+  'web-features-file': ['outside-layout'],
+  'server-src-to-outside-src': ['src-imports-only-src'],
+  'config-value-outside-entry': ['config-only-from-entry'],
+  'web-node-module': ['web-no-node-modules'],
+  'web-test-support-from-src': ['test-support-only-from-tests'],
 };
 
 describe('dependency-cruiser の規則', () => {
   it('すべての fixture に期待値がある', () => {
-    expect(readdirSync(fixtures).sort()).toEqual(Object.keys(cases).sort());
+    const names = [...Object.keys(cases), 'external', 'external-allowed'];
+    expect(readdirSync(fixtures).sort()).toEqual(names.sort());
+  });
+
+  it('platform の外で外部の client を使うと、file ごとに報告する', async () => {
+    const { violations } = await cruise('external');
+    const reported = violations.filter((v) => v.rule.name === externalRule).map((v) => v.from);
+
+    expect(reported.sort()).toEqual(
+      externalFiles.map((file) => `apps/server/src/features/schedule/${file}.ts`).sort(),
+    );
+  });
+
+  it('platform と DB を使うテストは、外部の client を使える', async () => {
+    expect(await violatedRules('external-allowed')).not.toContain(externalRule);
   });
 
   it.concurrent.each(Object.entries(cases))('%s', async (name, expected) => {
