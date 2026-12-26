@@ -99,7 +99,7 @@ PostgreSQL 17.4 と MySQL 8.4.4 で確認した。
 
 制約:
 
-- MySQL の `max_connections` は 151 だが、100 を超える接続が失敗した。Floci の proxy に 100 程度の上限があると推測する。docs に記載は見つからず、変更できるかは未検証である。
+- MySQL の `max_connections` は 151 だが、100 を超える接続が失敗した。Floci の proxy の上限が既定で 100 のためと考えられ、`FLOCI_SERVICES_RDS_PROXY_MAX_CONNECTIONS` で変えられる（docs。変更した動作は未検証）。
 - TLS は client と Floci の間だけで、Floci と DB の間は平文である。PostgreSQL は `GET /_floci/ca.pem` の CA を使った `sslmode=verify-full` で接続でき、host 名が違うと拒否された。MySQL の証明書の検証は未検証である。
 - 返る endpoint の address は Floci コンテナの IP address である。host からは `127.0.0.1` と返った port で接続し、コンテナからは Floci のコンテナ名で接続する。
 - MySQL は、状態が available になってから接続できるまで約 10 秒かかった。起動の待機は、状態ではなく実際の接続で判断する。
