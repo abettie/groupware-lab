@@ -29,6 +29,6 @@ Docker(Compose 含む)、AWS CLI v2、terraform 1.14 以上、uv、jq、openssl�
 - 実行のたびに必要な値(DB の password など)は乱数で作り `.work/` に置く。commit しない。
 - 一部の検証は `FLOCI_*` を変えて Floci を作り直す。同時に 2 つ実行しない。
 - ECR の backing registry(`floci-aws-gwspike-ecr-registry`)は `compose down` では消えないので、`cleanup.sh` を使う。
-- Floci が起動する image は `compose.yaml` で digest に固定する。RDS だけは、固定すると engine version の指定が実際の
-  server に反映されなくなるので固定しない(version tag で起動する)。
+- Floci 本体、ElastiCache、ECR registry の image は `compose.yaml` で digest に固定する。RDS は、固定すると engine version の
+  指定が実際の server に反映されなくなるので固定しない。ECS task の一部と valkey の client も tag だけの指定である。
 - terraform の S3 は S3 Control も使うので、`localhost.floci.io`(公開 DNS で 127.0.0.1 を返す)を名前解決できる必要がある。解決結果に loopback 以外があれば `lib.sh` の `tf()` は中断する。
