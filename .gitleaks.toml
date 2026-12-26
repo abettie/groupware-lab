@@ -1,0 +1,16 @@
+# 秘密情報の検出の設定。例外を足すときは、path と理由を書く。
+title = "groupware-lab"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "aws-account-id"
+description = "AWS アカウント ID"
+regex = '''(?i)(?:arn:aws[a-z-]*:[a-z0-9-]+:[^:\s"']*:([0-9]{12}):|\b([0-9]{12})\.dkr\.ecr\.|(?:account_?ids?)["']?\s*[=:]\s*\[?\s*["']?([0-9]{12})\b)'''
+keywords = ["arn:aws", ".dkr.ecr.", "account"]
+
+# local(Floci)の 000000000000 と、例に使う明らかなダミー
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''(?:^|[^0-9])(?:000000000000|123456789012|111111111111|111122223333|444455556666)(?:[^0-9]|$)''']

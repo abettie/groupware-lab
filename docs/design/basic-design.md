@@ -695,6 +695,8 @@ route が増えると型の計算が重くなるため、機能ごとに client 
 
 機能タスクで必ず確認する項目は、[API と処理の規則](api-conventions.md) 11 章にまとめた。
 
+CI の job の構成と失敗の条件は [CI の設計書](detail/ci.md) にまとめた。
+
 DB を mock にしない。制約、権限、分離が結果に関わるためである。Floci で確認できないもの（IAM、security group、暗号化、CloudFront のキャッシュ）は dev で確認する（T-52）。
 
 ## 11. セキュリティのまとめ
