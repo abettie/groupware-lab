@@ -257,6 +257,69 @@ for (const code of [
   violations.push(['local/no-forged-context', server, code]);
 }
 
+for (const code of [
+  'export const a = (s: string[]) => sql(Object.assign(s, { raw: s }));',
+  'export const a = () => { let s; s = sql; return s; };',
+  'const { identifier } = sql; export const a = identifier;',
+  'export const a = (f: (x: unknown) => void) => f(sql);',
+  "const key = 'raw'; export const a = sql[key]('x');",
+  "export const a = sql['join'];",
+  'export const a = sql.join;',
+  'export const a = sql.placeholder("x");',
+  'export { sql };',
+  "export * from 'drizzle-orm';",
+  "export { sql as q } from 'drizzle-orm';",
+  'export const a = sql`/* x */ SET search_path = pg_catalog`;',
+  'export const a = sql`-- x\\n reset all`;',
+  'export const a = sql`/* a /* b */ c */ commit`;',
+  'export const a = sql`START TRANSACTION`;',
+  'export const a = sql`listen x`;',
+  'export const a = sql`PREPARE p AS SELECT 1`;',
+  'export const a = sql`DECLARE c CURSOR WITH HOLD FOR SELECT 1`;',
+  'export const a = sql`ALTER ROLE CURRENT_USER SET search_path = x`;',
+  'export const a = sql`discard all`;',
+  'export const a = sql`select pg_advisory_lock/* x */(1)`;',
+]) {
+  violations.push(['local/no-unsafe-sql', server, importSql + code]);
+}
+violations.push(
+  ['local/no-unsafe-sql', server, "import * as d from 'drizzle-orm'; export const a = d.sql;"],
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import * as d from 'drizzle-orm'; const { sql } = d; export const a = sql;",
+  ],
+  ['local/no-unsafe-sql', server, "export const a = import('drizzle-orm');"],
+);
+
+for (const code of [
+  'export const a = x as never;',
+  'export const a = <never>x;',
+  'declare const ctx: string; export const a = x as typeof ctx;',
+  'declare function f(a: string): void; export const a = x as Parameters<typeof f>[0];',
+  'type N = never; export const a = x as N;',
+  'declare const ctx: string; type T = typeof ctx; export const a = x as T;',
+]) {
+  violations.push(['local/no-forged-context', server, `declare const x: unknown; ${code}`]);
+}
+
+for (const code of [
+  'const m: { c?: string } = { c: "" }; export const a = (v: string) => { m.c = v; };',
+  'const m = { c: "" }; export const a = (k: "c") => { m[k] = k; };',
+  'const m = { n: 0 }; export const a = () => { m.n++; };',
+  'const m = { c: "" }; export const a = () => { delete (m as { c?: string }).c; };',
+  "const m = new Map([['a', 'b']]); export const a = (v: string) => m.set(v, v);",
+  "const s = new Set(['a']); export const a = () => { s.add('b'); s.clear(); };",
+  "const q = ['a']; export const a = () => q.shift();",
+  'declare const make: () => Map<string, string>; const c = make(); export const a = () => c.delete("a");',
+  'const m = { list: ["a"] }; export const a = () => m.list.splice(0);',
+  'class Holder { static value = ""; } export const a = (v: string) => { Holder.value = v; };',
+  'export function f(v: string) { f.last = v; } f.last = "";',
+  'export const a = (() => { let db: string | undefined; return (v: string) => (db ??= v); })();',
+]) {
+  violations.push(['local/no-module-state', server, code]);
+}
+
 const page = 'apps/web/src/app/home.tsx';
 for (const filePath of [web, page, 'apps/web/src/app.tsx', 'apps/web/src/main.tsx']) {
   for (const code of [
@@ -376,6 +439,31 @@ const allowed: [name: string, filePath: string, code: string][] = [
     '保護しない型の別名',
     server,
     'type C = { id: string }; declare const x: unknown; export const a = x as C;',
+  ],
+  [
+    'sql の join、identifier、empty と型の参照',
+    server,
+    `${importSql}export const a = (x: number[]) => sql\`\${sql.join([sql.empty()], sql\`, \`)} \${sql.identifier('a')} \${x}\`; export type S = typeof sql;`,
+  ],
+  [
+    'comment と列の名前',
+    server,
+    `${importSql}export const a = sql\`select started_at, settings, '-- set' from t /* commit */\`;`,
+  ],
+  [
+    '引数と局所変数の変更',
+    server,
+    'export const a = (m: Map<string, string>, o: { n: number }) => { const s = new Set<string>(); s.add("a"); m.set("a", "b"); o.n++; return [s, m, o]; };',
+  ],
+  [
+    'import した module の関数',
+    server,
+    "import * as repository from './repository.ts'; export const a = () => repository.add();",
+  ],
+  [
+    'as const と、表の型',
+    server,
+    "export const codes = ['a'] as const; export const a = (x: string) => x as (typeof codes)[number];",
   ],
   ['script の環境変数と console', script, 'console.log(process.env);'],
 ];

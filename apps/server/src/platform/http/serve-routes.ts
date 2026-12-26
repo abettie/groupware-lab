@@ -3,7 +3,12 @@ import { toFieldErrorCode } from '@groupware-lab/contract/common/field-error';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { Clock } from '../clock/index.ts';
-import type { PublicContext, SystemContext, UserContext } from '../tenant/index.ts';
+import {
+  assertContext,
+  type PublicContext,
+  type SystemContext,
+  type UserContext,
+} from '../tenant/index.ts';
 import { isDefinedRoute, type AnyRoute, type RouteContext } from './define-route.ts';
 import { AppError, InvalidInputError, toAppError, type FieldError } from './error.ts';
 import { schemaFields } from './schema-fields.ts';
@@ -52,6 +57,8 @@ async function authorize(
   }
   const ctx = await authenticator.authenticateUser({ headers, context });
   if (!ctx) throw new AppError('unauthenticated');
+  // 認証の実装が値を差し替えた context は使わない
+  assertContext(ctx);
   if (access !== 'signed_in' && !ctx.user.permissions.has(access.permission)) {
     throw new AppError('forbidden');
   }

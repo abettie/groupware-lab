@@ -116,8 +116,9 @@ function boundaryRules(root, index) {
 
 const platform = '^apps/server/src/platform/';
 const dbTests = '^apps/server/test/';
-// 外部キーのために、schema.ts どうしは部品をまたいで参照できる
-const platformSchema = `${platform}[^/]+/schema(\\.ts$|/)`;
+// 外部キーのために、schema.ts どうしは部品をまたいで参照できる。platform が公開するのは 1 file だけ
+const platformSchema = `${platform}[^/]+/schema\\.ts$`;
+const platformSchemaSource = `${platform}[^/]+/schema(\\.ts$|/)`;
 const anySchema = `(${schemaFile}|${platformSchema})`;
 
 /**
@@ -147,7 +148,7 @@ function platformRules() {
   return [
     {
       ...publicOnly,
-      from: { path: `${platform}([^/]+)/`, pathNot: platformSchema },
+      from: { path: `${platform}([^/]+)/`, pathNot: platformSchemaSource },
       to: { path: `${platform}[^/]+/`, pathNot: [`${platform}$1/`, published] },
     },
     {

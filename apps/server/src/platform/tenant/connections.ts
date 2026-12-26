@@ -4,6 +4,7 @@ import type { DbServer } from '../config/index.ts';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
 import {
+  bindTenant,
   createAppPool,
   createTenantDb,
   isTenantId,
@@ -27,7 +28,7 @@ export interface TenantConnectionsOptions {
 }
 
 export interface TenantConnections {
-  /** base を展開して TenantContext を作る。base は認証の前の context */
+  /** base は認証の前の context。now だけを写す */
   open(tenantId: string, base: PublicContext): Promise<TenantContext>;
   close(): Promise<void>;
 }
@@ -136,12 +137,11 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         (await entry.pool.connect()).release();
         entry.verified = true;
       }
+      const tenantRef = Object.freeze({ id: tenantId });
+      bindTenant(tenantRef, entry.db);
+      // base は展開しない。PublicContext に項目を足すときは、ここにも足す
       // TenantContext を作る cast は、ここだけに置く
-      return Object.freeze({
-        ...base,
-        tenant: Object.freeze({ id: tenantId }),
-        db: entry.db,
-      }) as TenantContext;
+      return Object.freeze({ now: base.now, tenant: tenantRef, db: entry.db }) as TenantContext;
     },
 
     async close() {

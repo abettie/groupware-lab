@@ -6,6 +6,12 @@ import { defineRoute, type AnyRoute } from './define-route.ts';
 import { AppError, describeError } from './error.ts';
 import type { ServeOptions } from './serve-routes.ts';
 
+// context の値の組の検査は、本物の context が必要なので test/db/context.test.ts で確かめる
+vi.mock('../tenant/index.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assertContext: () => {},
+}));
+
 const now = new Date('2026-01-01T00:00:00.000Z');
 const user = { now, user: { permissions: new Set(['bbs.use']) } };
 const system = { now, systemAdmin: { id: 'a' } };

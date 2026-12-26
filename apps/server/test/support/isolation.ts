@@ -251,8 +251,86 @@ async function expectRequest(
   ];
 }
 
+/** 2 件の request が認証を終えるまで待たせて、handler を重ねて実行させる */
+function createGate() {
+  let waiting: (() => void)[] | undefined;
+  const open = () => {
+    for (const resolve of waiting ?? []) resolve();
+  };
+  return {
+    async pass() {
+      const queue = waiting;
+      if (!queue) return;
+      await new Promise<void>((resolve) => {
+        queue.push(resolve);
+        if (queue.length === 2) open();
+      });
+    },
+    async together<T>(first: () => Promise<T>, second: () => Promise<T>): Promise<[T, T]> {
+      waiting = [];
+      try {
+        // 認証の前に終わる request があっても、相手を待たせ続けない
+        return await Promise.all([first().finally(open), second().finally(open)]);
+      } finally {
+        waiting = undefined;
+      }
+    },
+  };
+}
+
+const concurrentRounds = 3;
+
+/** A と B の正常な request を同時に送り、module に置いた context などの取り違えを見つける */
+async function runConcurrently(
+  { app, testCase, definition, a, b, gate }: CaseRun,
+  writes: ReadonlyMap<Actor, boolean>,
+): Promise<string[]> {
+  const { route } = testCase;
+  const at = `${routeName(route)} を 2 つのテナントで同時に送ると`;
+  const seen = new Map([a, b].map((actor) => [actor, [actor.ctx.user.id, actor.tenant.id]]));
+  const failures: string[] = [];
+
+  for (let round = 0; round < concurrentRounds; round++) {
+    const prepare = async (actor: Actor) => {
+      const data = await definition.setup(actor.ctx);
+      seen.get(actor)?.push(...identifyingValues(data));
+      return testCase.request(data);
+    };
+    const requestA = await prepare(a);
+    const requestB = await prepare(b);
+    const snapshots = () => Promise.all([snapshot(a.tenant.ops), snapshot(b.tenant.ops)]);
+    const before = await snapshots();
+    const responses = await gate.together(
+      () => send(app, route, requestA, a.token),
+      () => send(app, route, requestB, b.token),
+    );
+    const after = await snapshots();
+
+    const pairs: [Actor, Actor][] = [
+      [a, b],
+      [b, a],
+    ];
+    for (const [i, [who, other]] of pairs.entries()) {
+      const { status, body } = responses[i] ?? { status: 0, body: '' };
+      const own = new Set(seen.get(who));
+      if (status < 200 || status >= 300) {
+        failures.push(`${at}、2xx のはずが ${String(status)} です`);
+      }
+      if (seen.get(other)?.some((value) => !own.has(value) && body.includes(value))) {
+        failures.push(`${at}、応答に別のテナントの値があります`);
+      }
+      // 書き込みが相手の DB に入ると、自分の DB は変わらない
+      if (writes.get(who) && before[i] === after[i]) {
+        failures.push(`${at}、自分のテナントの DB が変わりません`);
+      }
+    }
+  }
+  return failures;
+}
+
 interface CaseRun {
   readonly app: App;
+  readonly gate: ReturnType<typeof createGate>;
   readonly testCase: IsolationCases['cases'][number];
   readonly definition: IsolationCases;
   readonly a: Actor;
@@ -261,7 +339,8 @@ interface CaseRun {
   readonly tried: Set<string>;
 }
 
-async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Promise<string[]> {
+async function runCase(run: CaseRun): Promise<string[]> {
+  const { app, testCase, definition, a, b, tried } = run;
   const { route } = testCase;
   const name = routeName(route);
   const dataA = await definition.setup(a.ctx);
@@ -287,7 +366,9 @@ async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Pro
   for (const part of requestParts) {
     for (const [keys, value] of leaves(requestA[part])) {
       const field = fieldName(part, keys);
-      if (typeof value === 'string' && setupIds.has(value.toLowerCase()) && !uuidNames.has(field)) {
+      const text = typeof value === 'string' ? value.toLowerCase() : '';
+      // 'post:{id}' のように、ID を含む文字列も受け取らせない
+      if (!uuidNames.has(field) && [...setupIds].some((id) => text.includes(id))) {
         failures.push(`${name} ${field}: ID を受け取る項目は z.uuid() にしてください`);
       }
     }
@@ -302,7 +383,15 @@ async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Pro
       const matches = await Promise.all(
         branches.map(async (branch) => {
           const value = valueAt(requestA[part], keys.slice(0, branch.path.length));
-          return (await (branch.option as z.ZodType).safeParseAsync(value)).success;
+          const results = await Promise.all(
+            branch.options.map((option) => (option as z.ZodType).safeParseAsync(value)),
+          );
+          if (results.filter((result) => result.success).length > 1) {
+            failures.push(
+              `${name} ${label}: 値が union の複数の選択肢に合います。z.discriminatedUnion を使ってください`,
+            );
+          }
+          return results[branch.index - 1]?.success === true;
         }),
       );
       if (matches.includes(false)) continue;
@@ -334,7 +423,9 @@ async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Pro
     }
   };
   // 正常の request も成功することを確かめ、path の誤りなどで常に 404 になる case を見つける
+  const writes = new Map<Actor, boolean>();
   const normal = async (who: Actor, other: Actor, values: RequestValues, secrets: string[]) => {
+    const before = await snapshot(who.tenant.ops);
     failures.push(
       ...(await expectRequest(() => send(app, route, values, who.token), {
         at: `${name} の${who === a ? '' : 'もう一方のテナントの'}正常な request で`,
@@ -344,6 +435,7 @@ async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Pro
         unchanged: [{ tenant: other.tenant, label: '別のテナント' }],
       })),
     );
+    writes.set(who, (await snapshot(who.tenant.ops)) !== before);
   };
 
   await attack('', '404 か 400', (status) => status === 404 || status === 400);
@@ -352,6 +444,7 @@ async function runCase({ app, testCase, definition, a, b, tried }: CaseRun): Pro
   // 正常の request で残した接続や cache が、次の request に使われないか
   // 状態が変わった後は、正しい実装でも 409 などになる
   await attack('(正常な request の後)', '4xx', (status) => status >= 400 && status < 500);
+  failures.push(...(await runConcurrently(run, writes)));
   return failures;
 }
 
@@ -377,9 +470,13 @@ async function runCases(
     if (!ctx) throw new Error('context を作れません');
     return { tenant, ctx, token };
   };
+  const gate = createGate();
   const authenticator: Authenticator = {
-    authenticateUser: ({ headers, context: base }) =>
-      context(headers.get('x-test-token') ?? '', base),
+    authenticateUser: async ({ headers, context: base }) => {
+      const ctx = await context(headers.get('x-test-token') ?? '', base);
+      await gate.pass();
+      return ctx;
+    },
     authenticateSystem: () => Promise.resolve(undefined),
   };
   const app = createApp({
@@ -399,7 +496,9 @@ async function runCases(
       tried.set(route, triedLabels);
       // user を key にした cache が、ほかの case に影響しないように、毎回作る
       const [a, b] = [await actor(tenantA), await actor(tenantB)];
-      failures.push(...(await runCase({ app, testCase, definition, a, b, tried: triedLabels })));
+      failures.push(
+        ...(await runCase({ app, gate, testCase, definition, a, b, tried: triedLabels })),
+      );
     }
   }
 

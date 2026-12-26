@@ -1,9 +1,23 @@
 import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
+import { assertContext, bindUser } from '../db/internal.ts';
 
 declare const contextBrand: unique symbol;
-declare const userBrand: unique symbol;
+
+// private の項目を持つ型は、spread で作り直すと型の error になる。値としては存在しない
+declare class Tenant {
+  private readonly brand: 'tenant';
+  readonly id: string;
+}
+
+/** 認証が済んだユーザー。withUser だけが作れる */
+declare class AuthenticatedUser {
+  private readonly brand: 'user';
+  readonly id: string;
+  readonly permissions: ReadonlySet<Permission>;
+}
+export type { AuthenticatedUser };
 
 /** 認証の前。テナントは決まっていない */
 export interface PublicContext {
@@ -13,15 +27,8 @@ export interface PublicContext {
 /** テナントが確定した処理。TenantConnections.open だけが作れる */
 export interface TenantContext extends PublicContext {
   readonly [contextBrand]: 'tenant';
-  readonly tenant: { readonly id: string };
+  readonly tenant: Tenant;
   readonly db: TenantDb;
-}
-
-/** 認証が済んだユーザー。withUser だけが作れる */
-export interface AuthenticatedUser {
-  readonly [userBrand]: true;
-  readonly id: string;
-  readonly permissions: ReadonlySet<Permission>;
 }
 
 export interface UserContext extends TenantContext {
@@ -41,7 +48,9 @@ export function withUser(
   ctx: TenantContext,
   user: Pick<AuthenticatedUser, 'id' | 'permissions'>,
 ): UserContext {
+  assertContext(ctx);
   const { id, permissions } = user;
   const authenticated = Object.freeze({ id, permissions }) as AuthenticatedUser;
+  bindUser(authenticated, ctx.tenant);
   return Object.freeze({ ...ctx, user: authenticated });
 }

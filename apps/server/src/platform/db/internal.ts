@@ -1,5 +1,6 @@
 // platform/tenant と platform/ops だけが使う
 export { createAppPool, type AppPool } from './app-pool.ts';
+export { assertContext, bindTenant, bindUser } from './context-registry.ts';
 export {
   loadAppMigrations,
   loadMigrations,

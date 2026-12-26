@@ -7,6 +7,8 @@ export interface UnionBranch {
   readonly option: z.core.$ZodType;
   /** 何番目の選択肢か(1 始まり) */
   readonly index: number;
+  /** その union のすべての選択肢 */
+  readonly options: readonly z.core.$ZodType[];
 }
 
 export interface SchemaField {
@@ -20,7 +22,7 @@ export interface SchemaField {
 }
 
 const uuidFormats = new Set(['uuid', 'guid']);
-const fixedLengthFormats = new Set([...uuidFormats, 'date', 'datetime']);
+const fixedLengthFormats = new Set([...uuidFormats, 'date']);
 const lengthChecks = new Set(['max_length', 'length_equals']);
 
 type Def = z.core.$ZodTypes['_zod']['def'];
@@ -35,6 +37,12 @@ function formatsOf(def: Def): string[] {
     'format' in d && typeof d.format === 'string' ? [d.format] : [],
   );
 }
+
+/** 日時は、秒の小数の桁数を指定しないと、長さに上限がない */
+const hasFixedPrecision = (def: Def) =>
+  [def, ...(def.checks ?? []).map((check) => check._zod.def)].some(
+    (d) => 'format' in d && d.format === 'datetime' && 'precision' in d && d.precision !== null,
+  );
 
 function failure(subject: string, path: readonly string[], reason: string): Error {
   return new Error(`${subject} の schema の ${path.join('.') || '(最上位)'} ${reason}`);
@@ -77,9 +85,10 @@ export function schemaFields(schema: z.core.$ZodType): SchemaField[] {
             child(item, '[]'),
           );
         case 'union':
-          return def.options.flatMap((option, i) =>
-            visit(option, path, [...branches, { path, option, index: i + 1 }]),
-          );
+          return def.options.flatMap((option, i) => {
+            const branch = { path, option, index: i + 1, options: def.options };
+            return visit(option, path, [...branches, branch]);
+          });
         case 'optional':
         case 'nullable':
         case 'nonoptional':
@@ -99,7 +108,9 @@ export function schemaFields(schema: z.core.$ZodType): SchemaField[] {
           const formats = formatsOf(def);
           return leaf(
             formats.some((f) => uuidFormats.has(f)) ? 'uuid' : 'string',
-            hasLengthLimit(def) || formats.some((f) => fixedLengthFormats.has(f)),
+            hasLengthLimit(def) ||
+              hasFixedPrecision(def) ||
+              formats.some((f) => fixedLengthFormats.has(f)),
           );
         }
         case 'number':
@@ -110,7 +121,6 @@ export function schemaFields(schema: z.core.$ZodType): SchemaField[] {
         case 'enum':
         case 'null':
         case 'never':
-        case 'template_literal':
           return leaf('other');
         default:
           return reject(`の ${def.type} は、未知の項目を拒否できるか判定できないため使えません`);

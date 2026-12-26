@@ -80,7 +80,7 @@ export const bbsRoutes = [getPostRoute] as const;
 export const apiRoutes = [...bbsRoutes] as const satisfies readonly AnyRoute[];
 ```
 
-- request の object は、入れ子も含めて `z.strictObject` にする。文字列と配列には `.max()` を付け、ID は `z.uuid()` にする。応答に `z.any()`、`z.unknown()`、`z.looseObject` を使わない。違反すると起動か分離テストが失敗する。
+- request の object は、入れ子も含めて `z.strictObject` にする。文字列と配列には `.max()` を付け、ID は `z.uuid()` にする。日時は `precision` を指定し、`z.templateLiteral` は使わない。応答に `z.any()`、`z.unknown()`、`z.looseObject` を使わない。違反すると起動か分離テストが失敗する。
 - 処理は `throw new AppError('not_found')` のように error を投げる。
 - DB は `ctx.db` か、引数で受け取った `tx` だけを使う。まとめて変更するときは `ctx.db.transaction(async (tx) => …)`。その中で `ctx.db` を使うと error になる。
 - ほかの機能から呼ばれる読み取りの関数は `(ctx, db: TenantDb | TenantTx, …)`、書き込みの関数は `(ctx, tx: TenantTx, …)` を受け取る。
@@ -121,15 +121,18 @@ npm run local -- exec --ops -- npm run test:db -- test/isolation  # 分離テス
 | 締め切り後など、過去の状態が必要 | `setup` の中で `{ ...ctx, now: 過去の日時 }` を service に渡す |
 | 絞り込みの ID（`?facilityId=`） | 存在を確かめ、なければ 404 か 400 にする。0 件の 200 は不合格になる |
 | 配列の ID | 2 つのテナントで同じ件数にする |
-| union（種類ごとに項目が違う） | 種類ごとに case を書く |
+| union（種類ごとに項目が違う） | `z.discriminatedUnion` にして、種類ごとに case を書く。1 つの値が複数の選択肢に合う union は失敗する |
+| 応答に出る項目（件名、本文など） | `setup` の戻り値に入れる。返さない値が別テナントに漏れても調べられない |
 
 自動で確かめること:
 
 - `params`、`query`、`json` の UUID を 1 つずつ別テナントの値に置き換えると 404 か 400 になり、両方の DB が変わらない。
 - 元の request は、どちらのテナントでも成功する。path の誤りで常に 404 になる case は、ここで失敗する。
 - 成功した後にもう一度攻撃しても、漏えいも DB の変化も起きない。module に残した接続や cache による漏えいを見つけるためである。この 2 回目は、状態が変わって 409 などになってもよいので、4xx なら合格とする（2xx と 5xx は不合格）。
+- 2 つのテナントの正常な request を同時に送ることを 3 回繰り返し、どちらも成功して相手の値が混ざらない。書き込む API は、両方の DB が変わる。module に置いた context の取り違えを見つけるためである。
+- UUID でない項目に、`setup` の ID を含む値を入れると失敗する。
 - どの応答にも、別テナントのデータ（`setup` の戻り値のうち、UUID と 8 文字以上の文字列）が含まれない。
-- `setup` は、テナントごとに違う値を返す。返さないと漏えいを調べられないので、失敗にする。
+- `setup` は、テナントごとに違う値を返す。返さないと漏えいを調べられないので、失敗にする。`setup` は 1 つの case で 4 回ずつ呼ばれるので、一意な項目の値は毎回変える。
 - `apiRoutes` のすべての API に case があり、UUID のすべての項目に値が入っている。公開とシステム管理の API は、`test/isolation/exempt.ts` に理由を書いて対象外にする。
 
 確かめないこと: 同じテナントの中の権限、ID を使わない経路（worker の job、ファイル）、一覧の cursor の改変。機能ごとのテストに書く。
@@ -170,6 +173,8 @@ sequenceDiagram
 - transaction の中の query の失敗を握りつぶした場合、commit は error になる。
 - 終わった transaction の `tx` を使うと error になる。
 - `ctx` と `tx` を受け取る共通部品（監査ログ、job の登録）は、最初に `assertSameTenant(ctx, tx)` を呼ぶ。
+- `open` は base の `now` だけを写す。`tenant` か `user` を持つ context は base にできない。
+- `open` が作った `tenant` と `db` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
 - SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。DB が応答しない場合も、20 秒で失敗して接続を捨てる。
 
 残る危険: すでに開いている接続には、`schema_version` の取り消しが届かない（最長 10 分で閉じる）。テナントの停止は、次の `open` から効く。
@@ -229,15 +234,16 @@ flowchart TD
 
 | 規則 | 内容 |
 |---|---|
-| `platform-public-only` | `platform` の各部品は `index.ts` からだけ使う |
+| `platform-public-only` | `platform` の各部品は `index.ts` からだけ使う。外部キーのための参照は `schema.ts` の 1 file だけ |
 | `control-db-restricted` | 共通 DB は `control`、`entry`、一部の `platform` だけが使う |
 | `tenant-connection-restricted` | テナントの接続を開けるのは `entry` と、認証、job などの `platform` だけ |
 | `ops-only-from-entry`、`secrets-restricted` | 強い権限と秘密情報の参照元を限る |
 | `entry-imports` | `entry` は機能の `routes.ts`、`jobs.ts`、`index.ts` だけを使う |
-| `no-unsafe-sql` | `sql.raw`、`execute` への文字列、SQL の `now()`、`begin`、接続に残る設定と lock を禁止する |
-| `no-module-state` | `features` と `control` の module 直下に、変わる値を置くことを禁止する |
+| `no-unsafe-sql` | `sql` は tag、`sql.join`、`sql.identifier`（文字列を直接書く）、`sql.empty` だけ。`execute` への文字列、SQL の `now()`、`begin`、接続に残る設定と lock を禁止する |
+| `no-module-state` | `features` と `control` の module 直下に変わる値を置くこと、module 直下の値を書き換えることを禁止する |
+| `no-schema-reexport` | `schema.ts` と `schema/` から、ほかの file の table を再 export することを禁止する（機能の `schema/index.ts` が自分の directory をまとめるのは許す） |
 | `no-raw-table` | `pgTable` と `timestamp` の代わりに、共通の部品を使う |
-| `no-forged-context` | `as TenantContext` などの型の偽装を禁止する |
+| `no-forged-context` | `as TenantContext` などの型の偽装と、`as never`、`as typeof`、`as Parameters<…>` を禁止する |
 | `no-direct-route`、`define-route-in-routes` | API は `routes.ts` の `defineRoute` だけで定義する |
 
 `tools/lint/` のテストで、違反する code が error になることを確かめている。

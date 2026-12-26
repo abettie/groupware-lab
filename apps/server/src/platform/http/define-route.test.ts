@@ -75,6 +75,7 @@ describe('defineRoute の検査', () => {
     ['intersection', z.intersection(z.strictObject({}), z.strictObject({}))],
     ['catch', z.strictObject({}).catch({})],
     ['lazy', z.lazy(() => z.string())],
+    ['template_literal', z.strictObject({ a: z.templateLiteral(['a', z.string()]) })],
     ['上限のない配列', z.strictObject({ a: z.array(z.uuid()) })],
     ['rest が上限のない tuple', z.strictObject({ a: z.tuple([z.boolean()], z.boolean()) })],
   ];
@@ -90,6 +91,7 @@ describe('defineRoute の検査', () => {
     ['email', z.email()],
     ['配列の要素', z.array(z.string()).max(1)],
     ['min だけ', z.string().min(1)],
+    ['precision のない datetime', z.iso.datetime()],
     ['変換して数にする', z.string().transform(Number).pipe(z.int())],
     ['union の片方', z.union([z.string().max(1), z.string()])],
   ];
@@ -107,6 +109,8 @@ describe('defineRoute の検査', () => {
       at: InstantString,
       date: DateString,
       month: MonthString.max(7),
+      seconds: z.iso.datetime({ precision: 0 }),
+      capped: z.iso.datetime().max(40),
       code: z.string().length(3),
     });
 
@@ -147,7 +151,7 @@ describe('defineRoute の検査', () => {
       c: z.discriminatedUnion('t', [z.strictObject({ t: z.literal('x') })]),
       d: z.string().max(9).transform(Number).pipe(z.int()),
       e: z.tuple([z.enum(['x']), z.boolean()]).default(['x', true]),
-      f: z.iso.datetime().refine(() => true),
+      f: z.iso.datetime({ precision: 3 }).refine(() => true),
     });
 
     const route = defineRoute({ ...base, path: '/api/a', request: { json } });

@@ -226,6 +226,35 @@ function closeRoute() {
   });
 }
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+/** request の context を module に置き、待った後で使う */
+function heldListRoute() {
+  let held: UserContext | undefined;
+  return listRoute(async (ctx) => {
+    held = ctx;
+    await tick();
+    return rows(held.db, allPosts);
+  });
+}
+
+function heldCreateRoute() {
+  let held: UserContext | undefined;
+  return defineRoute({
+    method: 'post',
+    path: '/api/posts',
+    access: 'signed_in',
+    request: { json: z.strictObject({ title: z.string().max(100) }) },
+    response: PostOutput,
+    handler: async (ctx, { json }) => {
+      held = ctx;
+      await tick();
+      const insert = sql`INSERT INTO sample_posts (title) VALUES (${json.title}) RETURNING id, title`;
+      return required((await rows(held.db, insert))[0]);
+    },
+  });
+}
+
 /** kind が file のときだけ、別のテナントも探す */
 function unionRoute() {
   const id = z.uuid();
@@ -423,6 +452,70 @@ describe('分離テストの engine', () => {
         return check([route], [getCases(route)]);
       },
       /正常な request の後\)、4xx のはずが 500/,
+    ],
+    [
+      'module に置いた context で読む',
+      () => {
+        const route = heldListRoute();
+        return check([route], [listCases(route)]);
+      },
+      /同時に送ると、応答に別のテナントの値/,
+    ],
+    [
+      'module に置いた context で書く',
+      () => {
+        const route = heldCreateRoute();
+        const definition = defineIsolationCases({
+          setup,
+          cases: [{ route, request: () => ({ json: { title: 'created' } }) }],
+        });
+        return check([route], [definition]);
+      },
+      /同時に送ると、自分のテナントの DB が変わりません/,
+    ],
+    [
+      'ID を含む文字列を受け取る',
+      () => {
+        const route = defineRoute({
+          method: 'post',
+          path: '/api/owned',
+          access: 'signed_in',
+          request: { json: z.strictObject({ target: z.string().max(100) }) },
+          response: null,
+          handler: () => undefined,
+        });
+        const definition = defineIsolationCases({
+          setup,
+          cases: [{ route, request: (d) => ({ json: { target: `post:${d.postId}` } }) }],
+        });
+        return check([route], [definition]);
+      },
+      /json\.target: ID を受け取る項目は z\.uuid/,
+    ],
+    [
+      '値が union の複数の選択肢に合う',
+      () => {
+        const id = z.uuid();
+        const route = defineRoute({
+          method: 'post',
+          path: '/api/open',
+          access: 'signed_in',
+          request: {
+            json: z.union([
+              z.strictObject({ id, a: z.string().max(5).optional() }),
+              z.strictObject({ id, b: z.string().max(5).optional() }),
+            ]),
+          },
+          response: PostOutput,
+          handler: async (ctx, { json }) => required((await find(ctx.db, json.id))[0]),
+        });
+        const definition = defineIsolationCases({
+          setup,
+          cases: [{ route, request: (d) => ({ json: { id: d.postId } }) }],
+        });
+        return check([route], [definition]);
+      },
+      /z\.discriminatedUnion を使ってください/,
     ],
     [
       'union の片方だけが壊れている',

@@ -1,3 +1,5 @@
+import { propertyName } from './ast.js';
+
 const containers = new Set(['Map', 'Set', 'WeakMap', 'WeakSet', 'Array']);
 const readonlyTypes = new Set(['ReadonlySet', 'ReadonlyMap', 'ReadonlyArray', 'Readonly']);
 
@@ -19,6 +21,8 @@ const readonlyTypes = new Set(['ReadonlySet', 'ReadonlyMap', 'ReadonlyArray', 'R
  * @property {AnyNode[]} [arguments]
  * @property {(AnyNode | null)[]} [elements]
  * @property {AnyNode[]} [properties]
+ * @property {AnyNode} [object]
+ * @property {AnyNode} [parent]
  */
 
 /** @param {AnyNode | undefined} type */
@@ -57,6 +61,63 @@ function containersIn(node, top) {
   }
 }
 
+const mutators = new Set([
+  'set',
+  'add',
+  'push',
+  'delete',
+  'clear',
+  'unshift',
+  'splice',
+  'pop',
+  'shift',
+]);
+// import した名前は含めない。repository の add などの呼び出しと区別できない
+const moduleDefinitions = new Set(['Variable', 'FunctionName', 'ClassName']);
+
+/**
+ * @param {unknown} node
+ * @returns {AnyNode}
+ */
+const anyNode = (node) => /** @type {AnyNode} */ (node);
+
+/**
+ * `a.b[c]!.d` の a を返す。
+ *
+ * @param {AnyNode} node
+ */
+function rootOf(node) {
+  /** @type {AnyNode | undefined} */
+  let current = node;
+  const wrappers = [
+    'MemberExpression',
+    'ChainExpression',
+    'TSNonNullExpression',
+    'TSAsExpression',
+    'TSSatisfiesExpression',
+  ];
+  while (current && wrappers.includes(current.type)) {
+    current = current.object ?? current.expression;
+  }
+  return current?.type === 'Identifier' ? current : undefined;
+}
+
+/**
+ * module を読み込むときに 1 回だけ実行される関数(即時関数)の中かどうか。
+ *
+ * @param {AnyNode} node
+ */
+function inImmediateFunction(node) {
+  let inside = false;
+  for (let current = node.parent; current; current = current.parent) {
+    if (!/Function/.test(current.type)) continue;
+    const { parent } = current;
+    if (parent?.type !== 'CallExpression' || parent.callee !== current) return false;
+    inside = true;
+  }
+  return inside;
+}
+
 /** @type {import('eslint').Rule.RuleModule} */
 export default {
   meta: {
@@ -68,8 +129,54 @@ export default {
     },
   },
   create(context) {
+    /**
+     * 式の元の変数が module 直下のものなら、report する。
+     *
+     * @param {import('estree').Node} node
+     * @param {unknown} target
+     */
+    const checkTarget = (node, target) => {
+      const name = rootOf(anyNode(target))?.name;
+      if (name === undefined) return;
+      /** @type {import('eslint').Scope.Scope | null} */
+      let scope = context.sourceCode.getScope(node);
+      let variable;
+      for (; scope && !variable; scope = scope.upper) variable = scope.set.get(name);
+      const definition = variable?.defs[0];
+      if (!variable || !definition || !moduleDefinitions.has(definition.type)) return;
+      // class の中では、class の名前は class の scope にもある
+      const atModule =
+        ['module', 'global'].includes(variable.scope.type) || definition.type === 'ClassName';
+      if (atModule) context.report({ node, messageId: 'state' });
+    };
+    /**
+     * @param {import('estree').Node} node
+     * @param {import('estree').Node | import('estree').Pattern} target
+     */
+    const checkMember = (node, target) => {
+      if (target.type === 'MemberExpression') checkTarget(node, target);
+    };
+
     return {
+      AssignmentExpression(node) {
+        checkMember(node, node.left);
+      },
+      UpdateExpression(node) {
+        checkMember(node, node.argument);
+      },
+      UnaryExpression(node) {
+        if (node.operator === 'delete') checkMember(node, node.argument);
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type !== 'MemberExpression' || !mutators.has(propertyName(callee) ?? '')) return;
+        checkTarget(node, callee.object);
+      },
       VariableDeclaration(node) {
+        if (node.kind !== 'const' && inImmediateFunction(anyNode(node))) {
+          context.report({ node, messageId: 'state' });
+          return;
+        }
         const parent = node.parent.type;
         if (parent !== 'Program' && parent !== 'ExportNamedDeclaration') return;
         if (/** @type {{ declare?: boolean }} */ (node).declare) return;

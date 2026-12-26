@@ -1,3 +1,4 @@
+export { assertContext } from '../db/internal.ts';
 export {
   createTenantConnections,
   type TenantConnections,

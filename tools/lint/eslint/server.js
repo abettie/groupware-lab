@@ -75,4 +75,8 @@ export default defineConfig(
     ignores: ['apps/server/src/platform/http/serve-routes.ts'],
     rules: { 'local/no-direct-route': 'error' },
   },
+  {
+    files: ['apps/server/src/{features,platform}/*/{schema.ts,schema/**}'],
+    rules: { 'local/no-schema-reexport': 'error' },
+  },
 );

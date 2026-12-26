@@ -3,6 +3,7 @@ import { is, SQL } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { AppPool } from './app-pool.ts';
+import { assertContext } from './context-registry.ts';
 import type { ControlDb, TenantDb, TenantTx } from './scoped-types.ts';
 
 type Method = (...args: unknown[]) => unknown;
@@ -150,6 +151,7 @@ export function assertSameTenant(
   ctx: { readonly tenant: { readonly id: string }; readonly db: TenantDb },
   tx: TenantTx,
 ): void {
+  assertContext(ctx);
   const db = scopes.get(ctx.db);
   const transaction = scopes.get(tx);
   const same =

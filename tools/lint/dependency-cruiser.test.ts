@@ -94,6 +94,7 @@ const cases: Record<string, string[]> = {
   'platform-part-internal-from-platform': ['platform-public-only'],
   'platform-root-to-internal': ['platform-public-only'],
   'schema-to-platform-schema': [],
+  'schema-to-platform-schema-directory': ['platform-public-only'],
   'platform-schema-from-service': ['platform-public-only'],
   'schema-to-platform-internal': ['platform-public-only'],
   'platform-db-internal': ['platform-public-only'],
