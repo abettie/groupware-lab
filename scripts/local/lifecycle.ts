@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { removeAppImages } from './app-image.ts';
 import { flociContainer, MAX_SLOT, slotConfig, type SlotConfig } from './config.ts';
 import { ownSlot, type Context } from './context.ts';
 import {
@@ -112,6 +113,7 @@ export async function destroy(context: Context, args: string[]): Promise<void> {
       await assertOwnContainers(config.namespace, root);
     }
     await removeResources(config);
+    await removeAppImages(config);
     if (!orphan) removeFiles(context);
     releaseSlot(slotsDir, config.slot, owner);
     console.log(`${config.namespace} を削除しました`);

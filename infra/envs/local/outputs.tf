@@ -17,3 +17,11 @@ output "db_master_user_secret_arn" {
 output "db_engine_version" {
   value = module.database.engine_version
 }
+
+output "app" {
+  value = one([for api in module.api : {
+    cluster_name     = api.cluster_name
+    service_name     = api.service_name
+    target_group_arn = api.target_group_arn
+  }])
+}

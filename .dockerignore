@@ -1,0 +1,28 @@
+# 必要なものだけを build に渡す(apps/server/Dockerfile)
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.base.json
+!apps/server/package.json
+!apps/server/src
+!apps/server/migrations
+!apps/web/package.json
+!apps/web/index.html
+!apps/web/vite.config.ts
+!apps/web/tsconfig.json
+!apps/web/src
+!packages/contract/package.json
+!packages/contract/src
+
+# 上で含めた directory の中の、不要なもの
+**/*.test.ts
+**/*.test.tsx
+apps/web/src/shared/test
+apps/web/src/app/gallery
+**/.env*
+**/.git
+**/*.pem
+**/*.key
+**/dist
+**/node_modules

@@ -20,6 +20,7 @@ const server = 'apps/server/src/features/schedule/service.ts';
 const config = 'apps/server/src/platform/config/index.ts';
 const http = 'apps/server/src/platform/http/app.ts';
 const entry = 'apps/server/src/entry/api.ts';
+const certificate = 'apps/server/src/platform/http/certificate.ts';
 const contract = 'packages/contract/src/schedule.ts';
 const datetime = 'packages/contract/src/common/datetime.ts';
 const datetimeDir = 'packages/contract/src/common/datetime/format.ts';
@@ -90,6 +91,8 @@ const violations: Case[] = [
   ['local/no-unsafe-server-api', server, "export { exec } from 'node:child_process';"],
   ['local/no-unsafe-server-api', server, "export * from 'child_process';"],
   ['local/no-unsafe-server-api', server, "export const a = import('node:child_process');"],
+  ['local/no-unsafe-server-api', certificate, 'export const a = Math.random();'],
+  ['local/no-unsafe-server-api', http, "export { execFile } from 'node:child_process';"],
   ['no-eval', server, 'eval("1");'],
   ['no-new-func', server, 'export const a = new Function("return 1");'],
   ['local/restrict-hono-imports', server, "import { Hono } from 'hono'; export const a = Hono;"],
@@ -170,6 +173,7 @@ const allowed: [name: string, filePath: string, code: string][] = [
   ['entry の node-server', entry, "export { serve } from '@hono/node-server';"],
   ['画面の hono/client', web, "export { hc } from 'hono/client';"],
   ['test の Math.random', serverTest, 'export const a = Math.random();'],
+  ['証明書を作る file の child_process', certificate, "export * from 'node:child_process';"],
   ['画面の Math.random', web, 'export const a = Math.random();'],
   ['DB を使うテストの環境変数', dbTest, 'export const a = process.env;'],
   ['道具の設定の環境変数', toolConfig, 'export const a = process.env;'],

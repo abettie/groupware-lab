@@ -20,6 +20,11 @@ export default defineConfig(
     rules: { 'local/restrict-hono-imports': 'off' },
   },
   {
+    // 自己署名証明書は openssl の command で作る。引数は固定で、外からの値を渡さない
+    files: ['apps/server/src/platform/http/certificate.ts'],
+    rules: { 'local/no-unsafe-server-api': ['error', { allowChildProcess: true }] },
+  },
+  {
     files: ['apps/server/src/entry/**'],
     rules: { 'local/restrict-hono-imports': ['error', { allow: ['@hono/node-server'] }] },
   },

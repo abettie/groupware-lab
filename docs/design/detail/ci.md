@@ -17,10 +17,11 @@ flowchart LR
     PR --> S["secrets"]
     PR --> D["deps"]
     PR --> W["workflows"]
+    PR --> I["image"]
     PR --> T["detect"]
     T -->|"terraform=true"| TF["terraform"]
     T -->|"db=true"| DB["db-test"]
-    C & S & D & W & T & TF & DB --> OK["ci-ok<br/>（必須 check）"]
+    C & S & D & W & I & T & TF & DB --> OK["ci-ok<br/>（必須 check）"]
 ```
 
 ## 3. job
@@ -31,6 +32,7 @@ flowchart LR
 | `secrets` | その branch の全履歴（merge commit の差分を含む）、commit message、現在の file（`*.xlsx` は展開、`package-lock.json` を含む）の秘密情報と AWS アカウント ID（gitleaks） | 検出、壊れた xlsx、shallow clone、`.gitleaksignore` がある | `.github/scripts/scan-secrets.sh` |
 | `deps` | lockfile の取得元と hash、署名、既知の脆弱性 | registry.npmjs.org 以外、sha512 なし、別名、`.npmrc` が root 以外にある・許可しない行がある、署名の不一致、high 以上 | `.github/scripts/check-lockfile.sh`、`npm audit signatures`、`npm audit` |
 | `workflows` | actionlint、zizmor、shellcheck、`ci-ok` の `needs` の漏れ | 指摘がある | `actionlint`、`zizmor --offline .github`、`shellcheck .github/scripts/*.sh` |
+| `image` | image の build、中身と起動と停止の確認、trivy（HIGH 以上の脆弱性と秘密情報。修正版のないものは除く） | 確認の失敗、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml` がある | `docker build -f apps/server/Dockerfile -t app:ci .`、`.github/scripts/image-check.sh app:ci` |
 | `detect` | `terraform` と `db-test` の対象の有無 | `infra/` の外の `.tf`、`*.tf.json`、`apps/server/test/` に file があるのに `test:db` がない | `.github/scripts/detect-targets.sh` |
 | `terraform` | `fmt`、`validate`、trivy（HIGH 以上） | 形式の違い、lock file の不足や不一致、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml` がある | `.github/scripts/terraform-check.sh` |
 | `db-test` | PostgreSQL を使うテスト | テストが失敗 | `npm run test:db`（`PG*` を指定） |
@@ -94,6 +96,7 @@ T-06 と T-08 は次の約束を守る。
 |---|---|
 | npm の依存、GitHub Actions | Dependabot（月 1 回、公開から 7 日後） |
 | `install-tool.sh` のツール | version、URL、sha256 を手で直す。sha256 は配布元の checksum と照合する |
+| `apps/server/Dockerfile` の base の image | Dependabot（Node.js の major は上げない） |
 | `db-test` の PostgreSQL の image | tag と digest を手で直す |
 
 - npm の major の版は設計で選んでいるので、Dependabot では上げない。

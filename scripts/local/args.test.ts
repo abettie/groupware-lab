@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { overridesTerraform, parseExecArgs, rejectedAwsArg, rejectedTerraformArg } from './args.ts';
+import {
+  parseAppArgs,
+  overridesTerraform,
+  parseExecArgs,
+  rejectedAwsArg,
+  rejectedTerraformArg,
+} from './args.ts';
 
 describe('aws の引数', () => {
   it.each(['--endpoint-url', '--endpoint-url=http://x', '--endpoint', '--en=x', '--profile=a'])(
@@ -79,5 +85,16 @@ describe('exec の引数', () => {
 
   it.each([[[]], [['npm']], [['--']]])('%j は失敗する', (args) => {
     expect(() => parseExecArgs(args)).toThrow('使い方');
+  });
+});
+
+describe('parseAppArgs', () => {
+  it('引数がなければ起動、verify なら確認', () => {
+    expect(parseAppArgs([])).toBe('start');
+    expect(parseAppArgs(['verify'])).toBe('verify');
+  });
+
+  it.each([[['up']], [['verify', 'x']], [['']]])('%j は拒否する', (args) => {
+    expect(() => parseAppArgs(args)).toThrow('使い方');
   });
 });

@@ -1,0 +1,66 @@
+# AWS と同じ image を ECS と ALB で動かす。app_image がなければ作らない(npm run local -- app)
+variable "app_image" {
+  description = "ECS で動かす image。null なら ECS と ALB を作らない。"
+  type        = string
+  default     = null
+}
+
+variable "alb_http_port" {
+  description = "ALB の listener の port。slot ごとに違う。"
+  type        = number
+  default     = 8080
+}
+
+data "aws_vpc" "default" {
+  count   = var.app_image == null ? 0 : 1
+  default = true
+}
+
+data "aws_subnets" "default" {
+  count = var.app_image == null ? 0 : 1
+
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.default[0].id]
+  }
+}
+
+data "aws_security_group" "default" {
+  count  = var.app_image == null ? 0 : 1
+  name   = "default"
+  vpc_id = data.aws_vpc.default[0].id
+}
+
+module "api" {
+  count  = var.app_image == null ? 0 : 1
+  source = "../../modules/api"
+
+  name  = "gwlab"
+  image = var.app_image
+  environment = {
+    DB_HOST                = module.database.address
+    DB_PORT                = tostring(module.database.port)
+    FILES_BUCKET           = module.storage.name
+    S3_PUBLIC_ENDPOINT_URL = var.endpoint
+  }
+
+  # Floci には VPC の区切りがないので、default のものを使う
+  vpc_id                  = data.aws_vpc.default[0].id
+  alb_subnet_ids          = data.aws_subnets.default[0].ids
+  alb_security_group_ids  = [data.aws_security_group.default[0].id]
+  alb_internal            = true
+  alb_deletion_protection = false
+  listener_port           = var.alb_http_port
+  certificate_arn         = null
+  target_tls              = true
+  task_subnet_ids         = data.aws_subnets.default[0].ids
+  task_security_group_ids = [data.aws_security_group.default[0].id]
+  assign_public_ip        = false
+
+  cpu_architecture     = "X86_64"
+  cpu                  = 256
+  memory               = 512
+  desired_count        = 1
+  deregistration_delay = 5
+  log_retention_days   = 7
+}

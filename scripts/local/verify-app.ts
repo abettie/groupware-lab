@@ -1,0 +1,200 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { appUrl, waitForApp } from './app-http.ts';
+import { awsClient, type AwsClient } from './aws.ts';
+import { createChecker, type Check } from './check.ts';
+import type { SlotConfig } from './config.ts';
+import type { Context } from './context.ts';
+import { docker } from './docker.ts';
+import { terraformOutputs } from './terraform.ts';
+import { publishedOnLoopbackOnly } from './verify.ts';
+
+type App = NonNullable<Awaited<ReturnType<typeof terraformOutputs>>['app']>;
+
+const get = (config: SlotConfig, path: string) =>
+  fetch(`${appUrl(config)}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+
+async function isPage(config: SlotConfig, path: string): Promise<boolean> {
+  const response = await get(config, path);
+  return (
+    response.status === 200 &&
+    response.headers.get('cache-control') === 'no-cache' &&
+    (await response.text()).includes('<!doctype html>')
+  );
+}
+
+async function hasSecurityHeaders(config: SlotConfig): Promise<boolean> {
+  const { headers } = await get(config, '/');
+  const csp = headers.get('content-security-policy') ?? '';
+  return (
+    ["default-src 'self'", "script-src 'self'", "frame-ancestors 'none'"].every((directive) =>
+      csp.includes(directive),
+    ) &&
+    headers.get('x-content-type-options') === 'nosniff' &&
+    headers.get('x-frame-options') === 'DENY' &&
+    headers.has('strict-transport-security')
+  );
+}
+
+async function assetsAreImmutable(config: SlotConfig): Promise<boolean> {
+  const page = await (await get(config, '/')).text();
+  const paths = page.match(/\/assets\/[^"']+/g) ?? [];
+  const responses = await Promise.all(paths.map((path) => get(config, path)));
+  return (
+    responses.length > 0 &&
+    responses.every(
+      (response) =>
+        response.status === 200 &&
+        response.headers.get('cache-control') === 'public, max-age=31536000, immutable',
+    )
+  );
+}
+
+async function verifyHttp(config: SlotConfig, check: Check): Promise<void> {
+  await check('ALB 経由の health check が 200', async () => {
+    const response = await get(config, '/api/health');
+    return response.status === 200 && response.headers.get('cache-control') === 'no-store';
+  });
+  await check('/ と深い link が画面を返す', async () => {
+    return (await isPage(config, '/')) && (await isPage(config, '/schedule/1'));
+  });
+  await check('CSP などの header が付く', () => hasSecurityHeaders(config));
+  await check('assets は長く cache させる', () => assetsAreImmutable(config));
+  await check('未知の API と、ない asset は 404', async () => {
+    const responses = await Promise.all(
+      ['/api/unknown', '/assets/none.js'].map((path) => get(config, path)),
+    );
+    return responses.every((response) => response.status === 404);
+  });
+}
+
+async function runningTasks(aws: AwsClient, app: App): Promise<string[]> {
+  const stdout = await aws.must([
+    ...['ecs', 'list-tasks', '--cluster', app.cluster_name, '--service-name', app.service_name],
+    ...['--desired-status', 'RUNNING', '--output', 'json'],
+  ]);
+  return (JSON.parse(stdout) as { taskArns: string[] }).taskArns;
+}
+
+/** task のコンテナの ID。ない場合は空文字 */
+async function containerOf(config: SlotConfig, taskArn: string): Promise<string> {
+  const id = taskArn.split('/').at(-1) ?? '';
+  const stdout = await docker([
+    ...['ps', '-q', '--filter', `label=floci_namespace=${config.namespace}`],
+    ...['--filter', `label=io.floci.resource-id=${id}`],
+  ]);
+  return stdout.trim();
+}
+
+const inContainer = (container: string, script: string) =>
+  docker(['exec', container, 'node', '-e', script]);
+
+interface TaskCredentials {
+  AccessKeyId: string;
+  SecretAccessKey: string;
+  Token: string;
+}
+
+/** task の中で、SDK と同じ場所から認証情報を取る */
+const CREDENTIALS_SCRIPT = `
+fetch('http://169.254.170.2' + process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI)
+  .then((response) => response.text())
+  .then((text) => process.stdout.write(text));
+`;
+
+async function verifyCredentials(
+  aws: AwsClient,
+  container: string,
+  bucket: string,
+  check: Check,
+): Promise<void> {
+  const env = async () =>
+    (await docker(['inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', container])).split(
+      '\n',
+    );
+  await check('task は test の認証情報を持たず、task role を使う', async () => {
+    const lines = await env();
+    return (
+      lines.every((line) => !/^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=/.test(line)) &&
+      lines.some((line) => line.startsWith('AWS_CONTAINER_CREDENTIALS_'))
+    );
+  });
+  await check('task role には S3 の一覧の権限がない', async () => {
+    const credentials = JSON.parse(
+      await inContainer(container, CREDENTIALS_SCRIPT),
+    ) as TaskCredentials;
+    const result = await aws.try(['s3api', 'list-objects-v2', '--bucket', bucket], {
+      AWS_ACCESS_KEY_ID: credentials.AccessKeyId,
+      AWS_SECRET_ACCESS_KEY: credentials.SecretAccessKey,
+      AWS_SESSION_TOKEN: credentials.Token,
+    });
+    return result.code !== 0 && result.stderr.includes('AccessDenied');
+  });
+}
+
+async function verifyContainer(container: string, check: Check): Promise<void> {
+  await check('root でない user で、root filesystem は read-only', async () => {
+    const readOnly = await docker(['inspect', '-f', '{{.HostConfig.ReadonlyRootfs}}', container]);
+    const uid = await inContainer(container, 'process.stdout.write(String(process.getuid()))');
+    return readOnly.trim() === 'true' && uid !== '0';
+  });
+}
+
+async function verifyTargets(aws: AwsClient, app: App, check: Check): Promise<void> {
+  const query = async (args: string[]) =>
+    (await aws.must(['elbv2', ...args, '--output', 'text'])).trim();
+  await check('ALB からコンテナまでが HTTPS で、target が healthy', async () => {
+    const protocol = await query([
+      ...['describe-target-groups', '--target-group-arns', app.target_group_arn],
+      ...['--query', 'TargetGroups[0].Protocol'],
+    ]);
+    // task が入れ替わった直後は、まだ healthy でないことがある
+    const deadline = performance.now() + 60_000;
+    while (protocol === 'HTTPS' && performance.now() < deadline) {
+      const states = await query([
+        ...['describe-target-health', '--target-group-arn', app.target_group_arn],
+        ...['--query', 'TargetHealthDescriptions[].TargetHealth.State'],
+      ]);
+      if (states.split(/\s+/).includes('healthy')) return true;
+      await sleep(1_000);
+    }
+    return false;
+  });
+}
+
+async function replaced(
+  aws: AwsClient,
+  config: SlotConfig,
+  app: App,
+  stopped: string,
+): Promise<boolean> {
+  const deadline = performance.now() + 120_000;
+  while (performance.now() < deadline) {
+    const [task] = (await runningTasks(aws, app)).filter((arn) => arn !== stopped);
+    if (task !== undefined && (await containerOf(config, task)) !== '') {
+      await waitForApp(config);
+      return true;
+    }
+    await sleep(1_000);
+  }
+  return false;
+}
+
+export async function verifyApp(context: Context, config: SlotConfig): Promise<number> {
+  const { app, files_bucket: bucket } = await terraformOutputs(context, config);
+  if (!app) throw new Error('先に npm run local -- app を実行してください');
+  const aws = awsClient(context, config);
+  const { check, exitCode } = createChecker();
+  await verifyHttp(config, check);
+  await verifyTargets(aws, app, check);
+  const [task = ''] = await runningTasks(aws, app);
+  const container = task === '' ? '' : await containerOf(config, task);
+  if (container === '') throw new Error('task のコンテナが見つかりません');
+  await verifyCredentials(aws, container, bucket, check);
+  await verifyContainer(container, check);
+  await check('公開している port はすべて 127.0.0.1', () => publishedOnLoopbackOnly(config));
+  await check('task を止めると作り直される', async () => {
+    await aws.must(['ecs', 'stop-task', '--cluster', app.cluster_name, '--task', task]);
+    return replaced(aws, config, app, task);
+  });
+  return exitCode();
+}
