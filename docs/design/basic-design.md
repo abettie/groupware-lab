@@ -69,7 +69,7 @@ flowchart LR
 
 ### 2.2 AWS（dev / prod 共通）
 
-dev と prod は別の AWS アカウントに、同じ module で作る。差は設定値だけにする（7.3）。詳細は [AWS の構成](detail/aws-infrastructure.md)に書いた。region は東京（`ap-northeast-1`）とする。CloudFront 用の証明書など、AWS の仕様で必要なものだけを `us-east-1` に置く。
+dev と prod は別の AWS アカウントに、同じ module で作る。差は設定値だけにする（7.3）。詳細は [AWS の構成](detail/aws-infrastructure.md)と [AWS の DB、ファイル、メール、秘密情報](detail/aws-data.md)に書いた。region は東京（`ap-northeast-1`）とする。CloudFront 用の証明書など、AWS の仕様で必要なものだけを `us-east-1` に置く。
 
 ```mermaid
 flowchart TB
@@ -374,7 +374,7 @@ sequenceDiagram
 - bucket は公開せず、保存時の暗号化は SSE-S3（追加費用なし）とする。TLS でない通信は bucket policy で拒否する。
 - S3 はアプリと別の origin なので、利用者の HTML や SVG はアプリの権限で動かない。取得は必ず `Content-Disposition: attachment` にする。
 - テナントごとの bucket と KMS の鍵は採用しない。テナントの作成のたびに AWS の資源と権限が増え、アプリの権限は結局すべての bucket に及ぶためである。
-- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増えるため、初期は採用しない（拒否されることは Floci でも確かめられる）。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストし、T-43 で採否を再検討する。
+- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増えるため、初期は採用しない（拒否されることは Floci でも確かめられる）。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストする。T-43 で再検討し、採用しないと決めた（理由と見直す条件は [AWS のデータの設計](detail/aws-data.md) 4 章）。
 
 ### 5.3 削除と長期保存（D-4）
 
@@ -476,7 +476,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | 区間 | 方法 |
 |---|---|
 | ブラウザー → CloudFront、S3 | HTTPS だけを許可し、HTTP は転送か拒否にする |
-| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書が必要。C-3 で独自ドメインを使わない場合は、公的な証明書を発行できないため、この区間だけ AWS 内の非公開の経路を HTTP で通り、CloudFront の既定の証明書では TLS の最低 version も選べない（TLSv1 に固定される。T-42 で確認）。その場合はユーザーへの確認が必要になる |
+| CloudFront → ALB | HTTPS。ALB に独自ドメインの証明書を付ける。所有するドメインの subdomain を使う（C-3 の回答） |
 | ALB → API | HTTPS。container の起動時に OpenSSL で作る自己署名証明書を使う。ALB は証明書の発行元を検証しないので、暗号化が目的で、相手の確認は security group で補う |
 | API、worker、ops → RDS | TLS を必須（`rds.force_ssl`）とし、RDS の CA で証明書と host 名を検証する |
 | 各 task → AWS の API | HTTPS |
@@ -489,7 +489,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | 項目 | dev（最低スペック） | prod |
 |---|---|---|
 | RDS | `db.t4g.micro`（1 GB）、gp3 20 GB、Single-AZ | `db.t4g.small`（2 GB）、gp3 20 GB（自動拡張）、Single-AZ |
-| 自動バックアップ | 1 日 | 35 日（仮。C-4 で決める） |
+| 自動バックアップ | 1 日 | 35 日（C-4 の回答） |
 | API（Fargate、ARM） | 0.25 vCPU、0.5 GB を 1 つ | 0.25 vCPU、1 GB を 2 つ（別の AZ） |
 | worker（Fargate、ARM） | 0.25 vCPU、0.5 GB を 1 つ | 同じ |
 | ファイルのバックアップ | なし | あり |
@@ -531,7 +531,7 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | **合計（4 TB）** | **約 67** | **約 182** | すべてのファイルを使い続ける場合は約 241 |
 
 - 安い層への移動には 30〜90 日かかる。4 TB を一度に入れると、最初の 1 か月は約 241 USD で、約 182 USD に落ち着くのは 90 日より後になる。
-- S3 の費用は object の数でも変わる。4 TB を最初に保存するとき、request 料が 1 回だけかかる。100 万個（平均約 4 MB）なら約 70 USD、1,000 万個（平均約 400 KB）なら約 700 USD。1,000 万個の場合は、使用状況の監視料も月 2.5 USD から 25 USD に増える。小さい object をバックアップの archive に送らない案を T-46 で検討する。
+- S3 の費用は object の数でも変わる。4 TB を最初に保存するとき、request 料が 1 回だけかかる。100 万個（平均約 4 MB）なら約 70 USD、1,000 万個（平均約 400 KB）なら約 700 USD。送信時に Intelligent-Tiering を指定しない場合は、100 万個ごとに 10 USD が加わる。1,000 万個の場合は、使用状況の監視料も月 2.5 USD から 25 USD に増える。小さい object をバックアップの archive に送らない案を T-46 で検討する。
 - 4 TB をバックアップから取り出すと、取り出し料だけで一括（bulk）約 20 USD、標準約 90 USD かかる。取り出した分の一時的な保存と書き込みの料金は別にかかる。
 - `db.t4g` は、CPU を使い続けると 1 vCPU 時間あたり 0.075 USD が加算される。通常は 0 の見込みだが、T-45 の alarm で CPU credit を監視する。
 - 独自の metric は、分類の項目を tenant ID までに限る。Container Insights は使わない。
@@ -726,12 +726,10 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 
 | 内容 | 決める時期 |
 |---|---|
-| 独自ドメインの有無（C-3）。使わない場合は 7.2 の CloudFront → ALB の扱いを確認する | T-43 の前 |
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
 | pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
 | 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
-| storage の自動拡張の上限と Extended Support の無効化は T-42 で決定した（[AWS の構成](detail/aws-infrastructure.md) 6 章）。設定は T-43 で入れる | T-43 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |
 | 削除の取り消しを運用者が行う手順 | T-46 |
 | 試行の回数の制限と、同時に計算する hash の数の確定 | T-10 |

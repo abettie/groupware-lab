@@ -3,7 +3,7 @@
 - 対象: T-42（Issue #22）。`infra/bootstrap/`、`infra/envs/{dev,prod}/`、`infra/modules/{state,network}/`
 - 確認日: 2026-12-26。料金と AWS の仕様は公式の情報で確認した（8 章）。**AWS には接続しておらず、実際の apply は未実施である**
 
-DB、ファイル、アプリ、監視の資源は T-43〜T-46 がこの土台に足す。
+DB、ファイル、メール、秘密情報（T-43）は [AWS の DB、ファイル、メール、秘密情報](aws-data.md)に書いた。アプリ、監視、バックアップの資源は T-44〜T-46 が足す。
 
 ## 1. 全体の構成
 
@@ -126,7 +126,7 @@ flowchart TD
 - 印は bootstrap が作る。印があるアカウントを別の環境として bootstrap すると、bucket を作る前に失敗する。dev と prod を同じアカウントに作ることもできない。
 - **防げないもの:** bootstrap で最初に `account_id` と profile を両方とも取り違えた場合。まだ印がないので、4 章の手順 2 で目で確かめる。
 - `-target` を付けても検査が外れないように、すべての module を印に依存させる（`depends_on`。ないと単体テストが失敗する）。
-- **destroy では印を検査しない。** `account_id` と state の分離だけが働く。正しい認証情報で prod を destroy する操作は、prod の削除防止（T-43、T-44）で止める。
+- **destroy では印を検査しない。** `account_id` と state の分離だけが働く。正しい認証情報で prod を destroy する操作は、prod の削除防止（T-43、T-44）で止める（[データの設計](aws-data.md) 6 章）。
 - 印を読む権限だけでは、書き換えはできない。印と `providers.tf` を変えられる人（管理者）の操作は防げない。
 
 ### 確認した結果
@@ -211,12 +211,17 @@ terraform state list | grep -q 'module.state.aws_s3_bucket.this' \
 ```bash
 cd ../../envs/dev
 cp ../../bootstrap/dev/terraform.tfvars ../../bootstrap/dev/backend.hcl .
+# terraform.tfvars に domain を書き足す（形式は terraform.tfvars.example）
 terraform init -backend-config=backend.hcl
 terraform plan -out=main.tfplan
 terraform apply main.tfplan
 rm main.tfplan
 terraform plan                          # No changes になる
+terraform output mail_dns_records       # この record を DNS に登録する
 ```
+
+- `domain` は、所有するドメインの subdomain にする。dev と prod で別の名前にする。
+- DNS に登録するまで、メールは送れない（[データの設計](aws-data.md) 5 章）。
 
 - `terraform apply` は、必ず保存した plan を渡して実行する。確認した内容だけを反映するためである。
 - plan の file と state には、資源の ID などが入る。共有や commit をしない。出力を Issue や AI との会話に貼るときは、アカウント ID を伏せる（会話は `docs/prompts.md` に記録され、公開される）。
@@ -249,7 +254,7 @@ T-43 以降の資源も、同じ `infra/envs/dev` の 1 回の apply で作る�
 
 ### 別の PC で続ける場合
 
-両方の directory で、`terraform.tfvars` と `backend.hcl` を作り直してから `terraform init -backend-config=backend.hcl` を実行する。`backend.hcl` の内容は次のとおり。
+両方の directory で、`terraform.tfvars`（`infra/envs` では `domain` も書く）と `backend.hcl` を作り直してから `terraform init -backend-config=backend.hcl` を実行する。`backend.hcl` の内容は次のとおり。
 
 ```hcl
 bucket              = "gwlab-tfstate-dev-<アカウント ID>"
@@ -269,6 +274,7 @@ terraform state list                    # 何も出ない（data. で始まる�
 
 - 途中で失敗したら、原因を直して最後までやり直す。止まったままにすると、最大で月約 67 USD がかかり続ける。
 - terraform の外で作ったもの（復元の確認に使った RDS、手動の snapshot など）は消えない。console で RDS（instance、snapshot、残した自動バックアップ）、ECS、load balancer、CloudWatch の log group が残っていないことを確かめ、数日後に Cost Explorer で費用が止まったことを見る。
+- ops が作った SSM の parameter（`/groupware-lab/`）も残る。無料で、次に作り直したときに使われる。
 - 取得したドメインの更新料は止まらない。
 - 数日だけ止めるなら、T-44 が用意する設定で task の数を 0 にする（月約 25 USD の割合で減り、データは残る）。
 
@@ -292,21 +298,21 @@ bootstrap は残す（月 0.01 USD 未満）。bootstrap は `prevent_destroy` �
 | 設定 | dev | prod | タスク |
 |---|---|---|---|
 | `vpc_cidr`、`az_ids` | 2 章 | 2 章 | T-42（実装済み） |
-| RDS のクラス | `db.t4g.micro` | `db.t4g.small` | T-43 |
+| RDS のクラス | `db.t4g.micro` | `db.t4g.small` | T-43（実装済み。以下 T-43 の行は同じ） |
 | RDS の storage の自動拡張の上限 | 使わない（20 GB 固定） | 100 GB（満杯で月 13.80 USD） | T-43 |
 | RDS の Extended Support | 無効 | 無効。標準サポートが終わると追加料金がかかるため | T-43 |
 | Multi-AZ | なし | なし（変数で変更できる） | T-43 |
-| バックアップの保持日数 | 1 | 35（C-4 の回答で変える） | T-43、T-46 |
-| 削除防止 | なし | あり | T-43、T-44 |
+| RDS のバックアップの保持日数 | 1 | 35（C-4 の回答） | T-43 |
+| 削除防止（`protect_data`） | なし | あり | T-43（DB と bucket）、T-44 |
 | API の大きさと数 | 0.25 vCPU、0.5 GB × 1 | 0.25 vCPU、1 GB × 2 | T-44 |
 | Fargate Spot | 選べる（既定は使わない） | 使わない | T-44 |
-| ログの保持 | 14 日 | 1 年 | T-44、T-45 |
+| ログの保持（`log_retention_days`） | 14 日 | 1 年 | T-43（DB の log）、T-44、T-45 |
 
 **Fargate Spot:** dev の `settings.tf` の `fargate_spot` を `true` にして apply すると切り替わる形で、T-44 が作る。通常の料金から最大 70% 安くなるが［5］、AWS の都合で 2 分前の通知の後に止まる。東京の ARM の単価は確認できていない。
 
-### 未回答の確認事項との関係
+### 確認事項の回答との関係
 
-どの回答でも、T-42 で作る資源は変わらない。
+回答は、C-3 が「所有するドメインの subdomain」、C-4 が「35 日」、C-5 が「概算の約 1.2 倍」である（2026-12-26）。次の表は、回答の前に比べた内容である。
 
 | 事項 | 回答による違い |
 |---|---|
@@ -338,11 +344,15 @@ T-42 で作る資源の費用は次のとおり。
 
 したがって、ネットワークまでの apply では費用はほぼかからない。public IPv4 の料金は、task が起動してから 1 つにつき月 3.65 USD かかる。
 
+T-43 で単価と構成を見直し、**月額は変わらない**。DB の log は CloudWatch の見込みの量に収まる。
+
 別にかかるもの（概算に含めていない）:
 
 | 項目 | 額 |
 |---|---|
+| Intelligent-Tiering への移行 | 1,000 個ごとに 0.01 USD（1 回だけ）。T-15 が送信時に指定すれば 0（[データの設計](aws-data.md) 3 章） |
 | ECR の image | 約 0.07 GB × 0.10 USD × 残す世代の数。10 世代で月約 0.07 USD |
+| 削除したファイルの旧版（7 日） | 削除 100 GB ごとに約 0.58 USD |
 | prod の API から、別の AZ の DB への通信 | 少量の見込み。実測は T-53 |
 
 独自ドメイン（C-3）ごとの差:
@@ -358,7 +368,7 @@ T-42 で作る資源の費用は次のとおり。
 | 案 | 月額（prod） |
 |---|---|
 | 7 日 | ほぼ 0。確保した storage と同じ量（20 GB）まで無料［7］ |
-| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている）。変更が 1 日 1 GB なら約 3.33 USD |
+| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている）。変更が 1 日 1 GB なら約 3.33 USD。**transaction log の量は未確認**で、圧縮されない最悪の場合は約 60 USD。T-52 で測る |
 | 35 日と月次の長期保存 | 上に加えて、世代の数に比例して増える（次の表） |
 
 | 月次の長期保存の月額（最大） | 1 年後 | 2 年後 | 5 年後 |
@@ -397,7 +407,7 @@ T-42 で作る資源の費用は次のとおり。
 
 ### dev で確かめること（T-52）
 
-Floci と mock では確かめられない。
+Floci と mock では確かめられない。DB、ファイル、メール、秘密情報の項目は[データの設計](aws-data.md) 7 章にある。
 
 | 内容 | 期待する結果 |
 |---|---|
@@ -414,11 +424,13 @@ Floci と mock では確かめられない。
 
 | タスク | 内容 |
 |---|---|
-| T-43、T-44、T-47 | アプリの SSM parameter は `/gwlab/app/` などに置き、role に `parameter/gwlab/*` を許可しない。書き込める role には、`parameter/gwlab/environment` の変更と削除の Deny を付ける |
-| T-43 | `private_subnet_ids` と `security_group_ids.db` を使う。6 章の RDS の値を入れる（`engine_lifecycle_support = "open-source-rds-extended-support-disabled"`）。storage は広がると縮められない。SQL の全文を CloudWatch に送ると、1 GB あたり 0.76 USD かかる |
+| T-44、T-47 | アプリの SSM parameter は `/groupware-lab/` に置き、role に `parameter/gwlab/*` を許可しない。広い範囲に書き込める role には、`parameter/gwlab/environment` の変更と削除の Deny を付ける |
+| T-14 | `module.mail` の `sender_address` と `configuration_set_name` を環境変数で worker に渡す（T-44 が配線する）。local には `infra/modules/mail` を足す。Floci は送信元の条件（`ses:FromAddress`）を評価できず送信を拒否するので、local の worker の権限だけは条件を外せるようにする。既定は条件ありとし、dev と prod の `main.tf` でその変数を使ったらテストを失敗させる |
+| T-15 | CORS を `infra/modules/storage` に足す（origin は `https://{domain}`、local は画面の origin）。送信時に `x-amz-storage-class: INTELLIGENT_TIERING` と `If-None-Match: *` を署名に含める（後者がないと policy が拒否する。分割送信では `CompleteMultipartUpload` に付ける）。Floci は分割送信の開始の条件（`s3:ObjectCreationOperation`）を評価できず拒否するので、local の API の権限だけは条件を外せるようにする（T-14 と同じ扱い）。S3 の操作が増えたら `infra/modules/permissions` に足す。一覧の権限（`s3:ListBucket`）がないので、存在しない object の確認は 404 ではなく 403 になる |
+| T-44 | `module.permissions.policy_arns` を role に付ける。master の secret（`module.database.master_user_secret_arn`）を読む role は、`ops bootstrap` 専用に分ける。`DB_CA` には東京の CA を渡す（[データの設計](aws-data.md) 2 章）。証明書と DNS を作る。DNS を Route 53 に委任する場合は、`module.mail.dns_records` も terraform で登録する |
 | T-44 | `alb` の受信を足す（VPC origin を作ると AWS が作る `CloudFront-VPCOrigins-Service-SG` を許可する）。task の subnet は `public_subnet_ids`、`assign_public_ip = true`。CloudFront の証明書用に `us-east-1` の provider を足すときも `allowed_account_ids` を付け（ないとテストが失敗する）、`*.tftest.hcl` にその alias の `mock_provider` も足す。ECR は残す世代の数を決める。task の数を `settings.tf` で 0 にできるようにする |
-| T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |
-| T-46 | 復元で作る DB にも Extended Support の無効化を指定する。復元の確認に使った DB は、その日に消す（prod と同じ大きさで月約 39 USD） |
+| T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる（dev の予算は約 4 日で超える）。`CPUSurplusCreditsCharged` の alarm を dev にも置き、予算には予測の通知も付ける。DB の log group（`/aws/rds/instance/gwlab/postgresql`）を読める人を運用者に限る。DB の空き容量の alarm は、自動拡張（空き 10%）より前に鳴らす。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |
+| T-46 | 別アカウントに snapshot を複製する場合は、自分で管理する KMS の鍵が必要で、prod を作る前に変える。PostgreSQL の復元では、master の password の管理を同時に指定できないので、復元の後で有効にする。復元した DB に切り替える手順では、削除防止（`prevent_destroy`）と terraform の state の扱いを決める。復元で作る DB にも Extended Support の無効化を指定する。復元の確認に使った DB は、その日に消す（prod と同じ大きさで月約 39 USD） |
 | T-47 | GitHub Actions の role に、state の bucket への権限を与えない |
 | T-52 | 全資源がある状態で、dev の destroy と再作成を確かめる |
 | 全タスク | 資源は dev と prod の `main.tf` に同じ内容で足し、差は `settings.tf` に書く。dev は `terraform destroy` で消し切れる設定（RDS の `skip_final_snapshot = true` と `delete_automated_backups = true`、S3 の `force_destroy = true`、ECR の `force_delete = true`、削除防止なし）、**prod は必ず逆の値**にする。module の変数は安全な側を既定にし、T-43 と T-44 は prod の値を `infra/envs/prod/tests/` で確かめる。log group は保持日数をつけて terraform で先に作る |

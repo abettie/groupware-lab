@@ -1,7 +1,16 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_data "aws_region" {
+    defaults = { region = "ap-northeast-1" }
+  }
+
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "000000000000" }
+  }
+}
 
 variables {
   account_id = "000000000000"
+  domain     = "gw.example.com"
 }
 
 run "matching_marker" {
