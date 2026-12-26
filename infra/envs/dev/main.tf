@@ -16,4 +16,7 @@ module "network" {
   name     = "gwlab"
   vpc_cidr = local.vpc_cidr
   az_ids   = local.az_ids
+
+  # -target を指定しても、印の検査が外れないようにする
+  depends_on = [data.aws_ssm_parameter.environment]
 }

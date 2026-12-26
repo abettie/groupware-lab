@@ -46,6 +46,31 @@ describe.each(roots)('$root の安全の設定', ({ root, env }) => {
     }
   });
 
+  it('provider "aws" と、test の mock_provider "aws" の alias が一致する', () => {
+    const aliases = (blocks: string[]) =>
+      blocks.map((block) => /^ {2}alias\s*=\s*"([^"]+)"/m.exec(block)?.[1] ?? '').sort();
+    const providers = aliases(tf.match(/^provider "aws" \{\n[\s\S]*?^\}/gm) ?? []);
+    const tests = files(`${root}/tests`).filter((name) => name.endsWith('.tftest.hcl'));
+    expect(tests.length).toBeGreaterThan(0);
+    for (const name of tests) {
+      const mocks =
+        read(`${root}/tests/${name}`).match(/^mock_provider "aws" \{(?:\}|\n[\s\S]*?^\})/gm) ?? [];
+      expect(aliases(mocks), name).toEqual(providers);
+    }
+  });
+
+  it('module と resource は、アカウントの印の後に作る', () => {
+    const marker = root.startsWith('envs/') ? 'data.aws_ssm_parameter.environment' : 'module.state';
+    const blocks = tf.match(/^(?:module|resource) [^\n]*\{\n[\s\S]*?^\}/gm) ?? [];
+    expect(blocks).toHaveLength(tf.match(/^\s*(?:module|resource)\s+"/gm)?.length ?? 0);
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      // bootstrap の module "state" は、印を作る側
+      if (marker === 'module.state' && block.startsWith('module "state" ')) continue;
+      expect(block).toContain(`\n  depends_on = [${marker}]\n`);
+    }
+  });
+
   it('backend の key は環境名で始まり、bucket を直書きしない', () => {
     const backend = read(`${root}/backend.tf`);
     expect(backend).toMatch(new RegExp(`^ +key += "${env}/`, 'm'));

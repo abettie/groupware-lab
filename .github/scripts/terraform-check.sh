@@ -37,14 +37,20 @@ fi
 
 # test が実 AWS に接続しないように、すべての test file で provider を mock にする
 # (commit 前の file も terraform test は読むので、git ls-files ではなく find を使う)
+# root の tests/ の直下にない test file は実行されないので、失敗させる
 while IFS= read -r file; do
+  dir=$(dirname "$file")
+  if [[ "$dir" != */tests ]] || ! grep -qxF "${dir%/tests}" < <(printf '%s\n' "${roots[@]}"); then
+    echo "error: $file は root module の tests/ の直下に置いてください" >&2
+    exit 1
+  fi
   if [[ "$file" == *.json ]] ||
     ! grep -Eq '^[[:space:]]*mock_provider[[:space:]]+"aws"' "$file" ||
     grep -Eq '^[[:space:]]*provider[[:space:]]+"?aws"?' "$file"; then
     echo "error: $file は mock_provider \"aws\" を使い、provider \"aws\" を書かないでください" >&2
     exit 1
   fi
-done < <(find infra -name '*.tftest.hcl' -o -name '*.tftest.json')
+done < <(find infra -name .terraform -prune -o \( -name '*.tftest.hcl' -o -name '*.tftest.json' \) -print)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

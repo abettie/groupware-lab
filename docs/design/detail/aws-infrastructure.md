@@ -30,7 +30,7 @@ flowchart TB
 
 | directory | 内容 | state |
 |---|---|---|
-| `infra/bootstrap/{dev,prod}` | state の bucket と環境の印。最初に 1 回だけ作る | 同じ bucket の `{環境}/bootstrap.tfstate` |
+| `infra/bootstrap/{dev,prod}` | state の bucket と環境の印。最初に作り、消さない | 同じ bucket の `{環境}/bootstrap.tfstate` |
 | `infra/envs/{dev,prod}` | そのほかのすべての資源 | `{環境}/main.tfstate` |
 | `infra/modules/` | 両方の環境（一部は local も）で使う部品 | - |
 
@@ -125,6 +125,8 @@ flowchart TD
 
 - 印は bootstrap が作る。印があるアカウントを別の環境として bootstrap すると、bucket を作る前に失敗する。dev と prod を同じアカウントに作ることもできない。
 - **防げないもの:** bootstrap で最初に `account_id` と profile を両方とも取り違えた場合。まだ印がないので、4 章の手順 2 で目で確かめる。
+- `-target` を付けても検査が外れないように、すべての module を印に依存させる（`depends_on`。ないと単体テストが失敗する）。
+- **destroy では印を検査しない。** `account_id` と state の分離だけが働く。正しい認証情報で prod を destroy する操作は、prod の削除防止（T-43、T-44）で止める。
 - 印を読む権限だけでは、書き換えはできない。印と `providers.tf` を変えられる人（管理者）の操作は防げない。
 
 ### 確認した結果
@@ -138,11 +140,13 @@ local の Floci に、同じ code を一時的に向けて確かめた（endpoin
 | `backend.hcl` の `allowed_account_ids` が違う | `init` が止まる |
 | dev の印があるアカウントに prod の bootstrap | 印の作成で失敗し、prod の bucket は作られない |
 | `envs/prod` に dev の `terraform.tfvars` と `backend.hcl` を置いて plan | 「この AWS アカウントは prod 用ではない」で止まる。dev の state は読まない |
+| 同上で `-target=module.network` を付ける | 同じ error で止まる |
 | bootstrap の destroy | `prevent_destroy` で止まる |
 | 4 章の手順 2、3（state の移行を含む） | 成功し、その後の plan に差分がない |
 | apply が途中で失敗した後のやり直し | 残りの資源だけが作成の対象になる |
 | state の lock | 実行中の plan は `Error acquiring the state lock` で止まる |
 | 別の PC を想定し、`backend.hcl` から init | 差分がない |
+| 手元の state を失った想定で、印と bucket を import する | 差分がない |
 | AZ を 1 つ足す（plan だけ） | 4 つの追加だけで、既存の subnet は変わらない |
 | `envs/dev` の destroy | 31 個の資源がすべて消える |
 
@@ -184,12 +188,22 @@ printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
 terraform init
 terraform plan -out=bootstrap.tfplan    # bucket 名に含まれる環境名とアカウント ID を確かめる
 terraform apply bootstrap.tfplan
+```
 
+**`Apply complete!` を確かめてから**、state を bucket に移す。
+
+```bash
 terraform output -raw backend_config > backend.hcl
-rm backend_override.tf                  # ここから先は apply が成功した場合だけ
+rm backend_override.tf
 terraform init -migrate-state -backend-config=backend.hcl    # yes と答える
-terraform plan                          # No changes になる
-rm -f terraform.tfstate terraform.tfstate.backup bootstrap.tfplan
+```
+
+移した先の state に中身があり、差分がないことを確かめてから、手元の state を消す。確認に失敗すると消えない。
+
+```bash
+terraform state list | grep -q 'module.state.aws_s3_bucket.this' \
+  && terraform plan -detailed-exitcode \
+  && rm -f terraform.tfstate terraform.tfstate.backup bootstrap.tfplan
 ```
 
 ### 手順 3: 環境を作る
@@ -205,7 +219,7 @@ terraform plan                          # No changes になる
 ```
 
 - `terraform apply` は、必ず保存した plan を渡して実行する。確認した内容だけを反映するためである。
-- plan の file と state には、資源の ID などが入る。共有や commit をしない。
+- plan の file と state には、資源の ID などが入る。共有や commit をしない。出力を Issue や AI との会話に貼るときは、アカウント ID を伏せる（会話は `docs/prompts.md` に記録され、公開される）。
 - 2 回目からは、`plan -out` と `apply` だけでよい。
 
 ### apply の順序
@@ -230,6 +244,7 @@ T-43 以降の資源も、同じ `infra/envs/dev` の 1 回の apply で作る�
 | `Error acquiring the state lock` | ほかで実行中でないことを確かめてから、表示された ID で `terraform force-unlock <ID>` を実行する |
 | apply の後に state を保存できなかった | `errored.tfstate` ができる。消さずに `terraform state push errored.tfstate` を実行する |
 | `SSO session ... expired` | `aws sso login` の後にやり直す |
+| bucket に移す前に手元の state を失った | `backend_override.tf` がある状態で `terraform init` をやり直し、`module.state` の各資源を `terraform import` で取り込む（例: `terraform import module.state.aws_ssm_parameter.environment /gwlab/environment`）。終わったら移行から続ける |
 | state を壊した | bucket の版の管理から、前の版に戻す。古い版は 90 日、新しい 20 版は期限なく残る |
 
 ### 別の PC で続ける場合
@@ -249,7 +264,13 @@ allowed_account_ids = ["<アカウント ID>"]
 cd <repository>/infra/envs/dev
 terraform plan -destroy -out=destroy.tfplan
 terraform apply destroy.tfplan
+terraform state list                    # 何も出ない（data. で始まる行は残ってよい）
 ```
+
+- 途中で失敗したら、原因を直して最後までやり直す。止まったままにすると、最大で月約 67 USD がかかり続ける。
+- terraform の外で作ったもの（復元の確認に使った RDS、手動の snapshot など）は消えない。console で RDS（instance、snapshot、残した自動バックアップ）、ECS、load balancer、CloudWatch の log group が残っていないことを確かめ、数日後に Cost Explorer で費用が止まったことを見る。
+- 取得したドメインの更新料は止まらない。
+- 数日だけ止めるなら、T-44 が用意する設定で task の数を 0 にする（月約 25 USD の割合で減り、データは残る）。
 
 bootstrap は残す（月 0.01 USD 未満）。bootstrap は `prevent_destroy` で守っており、`terraform destroy` は失敗する。
 
@@ -291,11 +312,21 @@ bootstrap は残す（月 0.01 USD 未満）。bootstrap は `prevent_destroy` �
 |---|---|
 | C-3 独自ドメイン | 使う場合、T-44 が証明書と DNS を足し、ALB の受信を 443 にする。使わない場合は受信が 80 になる。どちらも `alb` の受信の規則を 1 つ足すだけである。使わない場合、ブラウザーと CloudFront の間の TLS の最低 version は TLSv1 に固定される［4］ |
 | C-4 バックアップの世代 | 保持日数は 1〜35 日の間なら停止せずに変えられる。月次の長期保存は T-46 が別に足す |
-| C-5 予算額 | 予算アラートの変数の値だけが変わる。通知だけなら無料［6］ |
+| C-5 予算額 | 予算アラートの変数の値だけが変わる。通知だけなら無料［6］。概算の 1.2 倍なら、dev は 80 USD、prod は開始時 140 USD（4 TB に近づいたら 220 USD） |
 
 ## 7. 月額の概算
 
-730 時間、税抜き。単価を 2026-12-18 公開の料金データで確かめ直し、**基本設計書 7.4 の額（dev 約 67 USD、prod 約 114〜239 USD）から変わらなかった。** 内訳は基本設計書 7.4 にある。
+730 時間、税抜き。単価を 2026-12-10〜18 公開の料金データで確かめ直した。内訳は[基本設計書](../basic-design.md) 7.4 にある。
+
+| 環境 | T-02 の概算 | T-42 の概算 |
+|---|---|---|
+| dev | 約 67 USD | 約 67 USD |
+| prod（ファイルなし） | 約 114 USD | **約 116 USD** |
+| prod（4 TB） | 約 180 USD（最大約 239） | **約 182 USD（最大約 241）** |
+
+**増えた理由:** SES の新しいアカウントは Essentials プランから始まり、送信料が 1,000 通あたり 0.10 USD ではなく 0.16 USD になる［10］。月 3 万通で 1.80 USD 増える。SES の console の **Pricing plan** で **Cancel plan** を選ぶと従量制に戻り、元の額になる。追加の機能は使わないので、解約を勧める（ユーザーの作業。T-53）。
+
+dev と prod を両方動かす間は、合計で月約 183 USD（ファイルなし）になる。
 
 T-42 で作る資源の費用は次のとおり。
 
@@ -311,17 +342,32 @@ T-42 で作る資源の費用は次のとおり。
 
 | 項目 | 額 |
 |---|---|
-| 独自ドメイン（C-3） | hosted zone が 1 つ月 0.50 USD。新しく取得する場合は `.com` が年 16 USD、`.click` が年 3 USD。証明書は無料 |
 | ECR の image | 約 0.07 GB × 0.10 USD × 残す世代の数。10 世代で月約 0.07 USD |
 | prod の API から、別の AZ の DB への通信 | 少量の見込み。実測は T-53 |
+
+独自ドメイン（C-3）ごとの差:
+
+| 案 | 追加の費用 |
+|---|---|
+| 所有するドメインの subdomain | 今の DNS に record を足すだけなら 0。環境ごとに Route 53 の hosted zone を作るなら、2 つで月 1.00 USD |
+| 新しく取得 | 上に加えて、`.com` が年 16 USD、`.click` が年 3 USD |
+| 使わない | 0 |
 
 バックアップの世代（C-4）ごとの差:
 
 | 案 | 月額（prod） |
 |---|---|
 | 7 日 | ほぼ 0。確保した storage と同じ量（20 GB）まで無料［7］ |
-| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている） |
-| 35 日と月次の長期保存 | 上に加えて、月ごとに 1 世代ずつ増える。snapshot なら 1 世代最大 1.90 USD（20 GB。1 年で最大約 23 USD）、dump を S3 の Deep Archive に置けば 5 GB × 12 世代で約 0.12 USD |
+| 35 日 | 約 1.90 USD（無料分を 20 GB 超えると仮定。概算に含めている）。変更が 1 日 1 GB なら約 3.33 USD |
+| 35 日と月次の長期保存 | 上に加えて、世代の数に比例して増える（次の表） |
+
+| 月次の長期保存の月額（最大） | 1 年後 | 2 年後 | 5 年後 |
+|---|---|---|---|
+| RDS の snapshot（1 世代 20 GB） | 22.80 USD | 45.60 USD | 114.00 USD |
+| dump を S3 の Deep Archive に置く（1 世代 5 GB と仮定） | 0.12 USD | 0.24 USD | 0.60 USD |
+
+- 長期保存を選ぶ場合は、dump と Deep Archive を勧める。取り出しに 12 時間以上かかり、dump を作る処理が要る。
+- 実際のバックアップの量は T-53 で測る。
 
 ## 8. 根拠
 
@@ -336,8 +382,9 @@ T-42 で作る資源の費用は次のとおり。
 | 5 | Fargate Spot の割引 | https://aws.amazon.com/fargate/pricing/ |
 | 6 | AWS Budgets の料金 | https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/ |
 | 7 | RDS のバックアップの無料分、保持日数の変更 | https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html 、 https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html |
-| 8 | 東京 region の単価（AWS Price List、2026-12-18 公開） | `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{サービス}/current/ap-northeast-1/index.csv` |
+| 8 | 東京 region の単価（AWS Price List、2026-12-10〜18 公開） | `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{サービス}/current/ap-northeast-1/index.csv` |
 | 9 | ドメインの料金 | https://aws.amazon.com/route53/pricing/ からリンクされた TLD ごとの料金表（PDF） |
+| 10 | SES の料金プラン | https://docs.aws.amazon.com/ses/latest/dg/pricing-plans.html 、https://aws.amazon.com/ses/pricing/ |
 
 ## 9. 検査とテスト
 
@@ -367,8 +414,11 @@ Floci と mock では確かめられない。
 
 | タスク | 内容 |
 |---|---|
-| T-43 | `private_subnet_ids` と `security_group_ids.db` を使う。6 章の RDS の値を入れる |
-| T-44 | `alb` の受信を足す（VPC origin を作ると AWS が作る `CloudFront-VPCOrigins-Service-SG` を許可する）。task の subnet は `public_subnet_ids`、`assign_public_ip = true`。CloudFront の証明書用に `us-east-1` の provider を足すときも `allowed_account_ids` を付け（ないとテストが失敗する）、`*.tftest.hcl` にその alias の `mock_provider` も足す |
-| T-45 | VPC flow log の要否 |
+| T-43、T-44、T-47 | アプリの SSM parameter は `/gwlab/app/` などに置き、role に `parameter/gwlab/*` を許可しない。書き込める role には、`parameter/gwlab/environment` の変更と削除の Deny を付ける |
+| T-43 | `private_subnet_ids` と `security_group_ids.db` を使う。6 章の RDS の値を入れる（`engine_lifecycle_support = "open-source-rds-extended-support-disabled"`）。storage は広がると縮められない。SQL の全文を CloudWatch に送ると、1 GB あたり 0.76 USD かかる |
+| T-44 | `alb` の受信を足す（VPC origin を作ると AWS が作る `CloudFront-VPCOrigins-Service-SG` を許可する）。task の subnet は `public_subnet_ids`、`assign_public_ip = true`。CloudFront の証明書用に `us-east-1` の provider を足すときも `allowed_account_ids` を付け（ないとテストが失敗する）、`*.tftest.hcl` にその alias の `mock_provider` も足す。ECR は残す世代の数を決める。task の数を `settings.tf` で 0 にできるようにする |
+| T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |
+| T-46 | 復元で作る DB にも Extended Support の無効化を指定する。復元の確認に使った DB は、その日に消す（prod と同じ大きさで月約 39 USD） |
 | T-47 | GitHub Actions の role に、state の bucket への権限を与えない |
-| 全タスク | 資源は dev と prod の `main.tf` に同じ内容で足し、差は `settings.tf` に書く |
+| T-52 | 全資源がある状態で、dev の destroy と再作成を確かめる |
+| 全タスク | 資源は dev と prod の `main.tf` に同じ内容で足し、差は `settings.tf` に書く。dev は `terraform destroy` で消し切れる設定（RDS の `skip_final_snapshot = true` と `delete_automated_backups = true`、S3 の `force_destroy = true`、ECR の `force_delete = true`、削除防止なし）、**prod は必ず逆の値**にする。module の変数は安全な側を既定にし、T-43 と T-44 は prod の値を `infra/envs/prod/tests/` で確かめる。log group は保持日数をつけて terraform で先に作る |

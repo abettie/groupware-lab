@@ -28,7 +28,7 @@ version、料金、上限は 2026-12-26 に公式の情報で確認した。根�
 | キャッシュ | 置かない | 200 ユーザーでは不要。分離の対象も減る |
 | ファイル | S3 の 1 bucket をテナントごとの prefix で分ける | 署名付き URL で直接送受信し、アプリに大きいファイルを通さない（5.2） |
 | AWS の構成 | CloudFront → 内部の ALB → ECS Fargate → RDS。NAT gateway は置かない | 常時かかる費用を抑え、入口を CloudFront だけにできる（7 章） |
-| 月額の概算 | dev 約 67 USD、prod 約 114 USD（ファイルなし）〜約 180 USD（4 TB） | 7.4 |
+| 月額の概算 | dev 約 67 USD、prod 約 116 USD（ファイルなし）〜約 182 USD（4 TB） | 7.4 |
 
 要件の変更は必要ない。
 
@@ -521,20 +521,20 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 | Fargate | 17.99 | 30.21 | vCPU 0.04045、メモリー 0.00442 |
 | public IPv4 | 7.30 | 10.95 | 1 つ 0.005 × 730。task の数だけ |
 | CloudWatch | 1.26 | 9.98 | dev: ログ 1 GB × 0.76 と、その他の予備 0.50。prod: ログ 5 GB × 0.76、保存 60 GB × 0.033、alarm 15 個 × 0.10、独自の metric 9 個 × 0.30 |
-| Secrets Manager、SES など | 0.65 | 3.40 | secret 1 個、prod はメール 3 万通 |
-| **小計（ファイルを除く）** | **約 67** | **約 114** | |
+| Secrets Manager、SES など | 0.65 | 5.20 | secret 1 個、prod はメール 3 万通（SES の Essentials プラン。従量制に戻すと 1.80 下がる） |
+| **小計（ファイルを除く）** | **約 67** | **約 116** | |
 | S3（ファイル 4 TB） | - | 46.57 | 利用中 20%、30 日未使用 20%、90 日未使用 60%、100 万 object と仮定 |
 | S3 のバックアップ | - | 8.19 | 4 TB × 0.002 |
 | S3 からの転送 | - | 11.40 | 月 200 GB、無料の 100 GB を引く |
-| **合計（4 TB）** | **約 67** | **約 180** | すべてのファイルを使い続ける場合は約 239 |
+| **合計（4 TB）** | **約 67** | **約 182** | すべてのファイルを使い続ける場合は約 241 |
 
-- 安い層への移動には 30〜90 日かかる。4 TB を一度に入れると、最初の 1 か月は約 239 USD で、約 180 USD に落ち着くのは 90 日より後になる。
+- 安い層への移動には 30〜90 日かかる。4 TB を一度に入れると、最初の 1 か月は約 241 USD で、約 182 USD に落ち着くのは 90 日より後になる。
 - S3 の費用は object の数でも変わる。4 TB を最初に保存するとき、request 料が 1 回だけかかる。100 万個（平均約 4 MB）なら約 70 USD、1,000 万個（平均約 400 KB）なら約 700 USD。1,000 万個の場合は、使用状況の監視料も月 2.5 USD から 25 USD に増える。小さい object をバックアップの archive に送らない案を T-46 で検討する。
 - 4 TB をバックアップから取り出すと、取り出し料だけで一括（bulk）約 20 USD、標準約 90 USD かかる。取り出した分の一時的な保存と書き込みの料金は別にかかる。
 - `db.t4g` は、CPU を使い続けると 1 vCPU 時間あたり 0.075 USD が加算される。通常は 0 の見込みだが、T-45 の alarm で CPU credit を監視する。
 - 独自の metric は、分類の項目を tenant ID までに限る。Container Insights は使わない。
 - 含めていないもの: ドメインと hosted zone（月 0.50 USD）、ECR（1 GB あたり月 0.10 USD。古い image を消す設定を入れる）、削除待ちのファイルの保存、WAF（使う場合は月 5 USD + rule ごとに 1 USD + request 料）、deploy 時の一時的な task、税。WAF の要否は T-44 で決める。
-- T-42 で単価を確かめ直し、額は変わらなかった。state の bucket とネットワークの資源は、合わせて月 0.01 USD 未満である（[AWS の構成](detail/aws-infrastructure.md) 7 章）。
+- T-42 で単価を確かめ直し、SES の新しい料金プランの分だけ prod が月 1.80 USD 増えた。state の bucket とネットワークの資源は、合わせて月 0.01 USD 未満である（[AWS の構成](detail/aws-infrastructure.md) 7 章）。
 
 費用を抑えるために選んだこと:
 
@@ -581,7 +581,7 @@ packages/
   contract/                 API の入出力（Zod）、権限と通知の種類。機能ごとに file を分ける
 infra/
   modules/
-  bootstrap/{dev,prod}/     state の bucket と環境の印（最初に 1 回だけ作る）
+  bootstrap/{dev,prod}/     state の bucket と環境の印（最初に作り、消さない）
   envs/{local,dev,prod}/
 e2e/                        Playwright
 scripts/
