@@ -50,6 +50,8 @@ while IFS= read -r -d '' file; do
   fi
 done < <(find "$tree" -type f -name package-lock.json -print0)
 
+# zip の中の mode で読めない file があると、gitleaks は黙って飛ばす
+chmod -R u+rwX "$tree"
 (cd "$tree" && gitleaks dir . "${options[@]}") || failed=1
 
 exit "$failed"

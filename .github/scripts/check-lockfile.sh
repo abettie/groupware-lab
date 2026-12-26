@@ -42,8 +42,7 @@ fi
 
 violations=$(jq -r '
   "https://registry.npmjs.org/" as $registry
-  | .packages as $packages
-  | $packages
+  | .packages
   | to_entries[]
   | select(.key | contains("node_modules/"))
   | .key as $key
@@ -54,26 +53,17 @@ violations=$(jq -r '
       else "\($key): link の先が apps/ か packages/ ではありません" end
     else
       (if $v | has("name") then "\($key): 別名の install です" else empty end),
-      # 親の tarball に含まれる package は resolved を持たないので、取得元と hash は親で確認する。
-      # 入れ子で、bundleDependencies を持つ package が上にある場合に限る
-      ($key | split("/node_modules/")) as $parts
-      | ([range(1; $parts | length) as $i
-          | $parts[0:$i] | join("/node_modules/")
-          | select(contains("node_modules/"))
-          | $packages[.].bundleDependencies // empty] | length > 0) as $bundled
-      | if $v.inBundle == true and ($v | has("resolved") | not) and $bundled then empty
-      else
-        ($v.resolved // "") as $url
-        | (if $url | startswith($registry) then empty
-           else "\($key): 取得元が registry.npmjs.org ではありません" end),
-          (if $v.integrity // "" | startswith("sha512-") then empty
-           else "\($key): sha512 の integrity がありません" end),
-          # "/-/" の後は file 名だけを許し、別の package を指す path を書けないようにする
-          (if ($url | startswith($registry + $name + "/-/"))
-              and ($url | ltrimstr($registry + $name + "/-/") | test("^[A-Za-z0-9._+-]+\\.tgz$"))
-           then empty
-           else "\($key): package 名と取得元の URL が一致しません" end)
-      end
+      # inBundle の package も例外にしない。lockfile の値なので、偽って検査を外せるため
+      ($v.resolved // "") as $url
+      | (if $url | startswith($registry) then empty
+         else "\($key): 取得元が registry.npmjs.org ではありません" end),
+        (if $v.integrity // "" | startswith("sha512-") then empty
+         else "\($key): sha512 の integrity がありません" end),
+        # "/-/" の後は file 名だけを許し、別の package を指す path を書けないようにする
+        (if ($url | startswith($registry + $name + "/-/"))
+            and ($url | ltrimstr($registry + $name + "/-/") | test("^[A-Za-z0-9._+-]+\\.tgz$"))
+         then empty
+         else "\($key): package 名と取得元の URL が一致しません" end)
     end
 ' "$lockfile")
 

@@ -42,7 +42,7 @@ flowchart LR
 
 秘密情報の検出には、次の範囲は含まれない。
 
-- pdf、画像などの binary の中身と、gitleaks が既定で除外する path（`node_modules/`、`vendor/` など）
+- pdf、画像などの binary と、xlsx に埋め込まれた file の中身と、gitleaks が既定で除外する path（`node_modules/`、`vendor/` など）
 - `*.xlsx` と `package-lock.json` の過去の版（現在の file だけを調べる）
 - `[skip ci]` を付けた `master` への push（検査が動かないので、使わない）
 
@@ -68,6 +68,10 @@ T-06 と T-08 は次の約束を守る。
 ### 依存の脆弱性
 
 `npm audit` は **high 以上で失敗**させる。T-08 で入れる開発用の drizzle-kit には moderate が残る見込みのためである。production の依存も同じ基準にする。moderate 以下は log に出る。修正版のない high が出たら、検査を弱めずに司令塔へ報告する。
+
+### lockfile の検査
+
+`inBundle` の package（親の tarball に同梱され、取得元の記録がないもの）は失敗にする。lockfile の値を偽って検査を外せるためである。必要な依存が出たら、扱いを見直す。
 
 ### 誤検出
 

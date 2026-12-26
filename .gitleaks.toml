@@ -7,8 +7,8 @@ useDefault = true
 [[rules]]
 id = "aws-account-id"
 description = "AWS アカウント ID(ARN、URL、名前つきの値)"
-regex = '''(?i)(?:arn:aws[a-z-]*:[a-z0-9-]+:[^:\s"']*:([0-9]{12}):|\b([0-9]{12})\.dkr\.ecr\.|\b([0-9]{12})\.signin\.aws\.amazon\.com|sqs[a-z0-9.-]*\.amazonaws\.com/([0-9]{12})\b|(?:aws[ _-]?account(?:[ _-]?ids?)?|account[ _-]?ids?|owner[ _-]?id|"account")["']?\s*[=:]\s*["']?([0-9]{12})\b)'''
-keywords = ["arn:aws", ".dkr.ecr.", "signin.aws", "sqs", "account", "owner"]
+regex = '''(?i)(?:arn:aws[a-z-]*:[a-z0-9-]+:[^:\s"']*:([0-9]{12}):|\b([0-9]{12})\.dkr\.ecr\.|\b([0-9]{12})\.signin\.aws\.amazon\.com|sqs[a-z0-9.-]*\.amazonaws\.com/([0-9]{12})\b|(?:aws[ _-]?account(?:[ _-]?ids?)?|account[ _-]?ids?|owner[ _-]?id|"account"|アカウント(?:\s*ID)?)["']?\s*[=:：]\s*["']?([0-9]{12})\b)'''
+keywords = ["arn:aws", ".dkr.ecr.", "signin.aws", "sqs", "account", "owner", "アカウント"]
 
 # 配列。先頭のダミーは読み飛ばし、2 番目以降の ID も検出する
 [[rules]]
