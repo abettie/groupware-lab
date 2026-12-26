@@ -6,11 +6,26 @@ useDefault = true
 
 [[rules]]
 id = "aws-account-id"
-description = "AWS アカウント ID"
-regex = '''(?i)(?:arn:aws[a-z-]*:[a-z0-9-]+:[^:\s"']*:([0-9]{12}):|\b([0-9]{12})\.dkr\.ecr\.|(?:account_?ids?)["']?\s*[=:]\s*\[?\s*["']?([0-9]{12})\b)'''
-keywords = ["arn:aws", ".dkr.ecr.", "account"]
+description = "AWS アカウント ID(ARN、URL、名前つきの値)"
+regex = '''(?i)(?:arn:aws[a-z-]*:[a-z0-9-]+:[^:\s"']*:([0-9]{12}):|\b([0-9]{12})\.dkr\.ecr\.|\b([0-9]{12})\.signin\.aws\.amazon\.com|sqs[a-z0-9.-]*\.amazonaws\.com/([0-9]{12})\b|(?:aws[ _-]?account(?:[ _-]?ids?)?|account[ _-]?ids?|owner[ _-]?id|"account")["']?\s*[=:]\s*["']?([0-9]{12})\b)'''
+keywords = ["arn:aws", ".dkr.ecr.", "signin.aws", "sqs", "account", "owner"]
+
+# 配列。先頭のダミーは読み飛ばし、2 番目以降の ID も検出する
+[[rules]]
+id = "aws-account-id-list"
+description = "AWS アカウント ID(配列)"
+regex = '''(?i)account_?ids?["']?\s*[=:]\s*\[(?:000000000000|123456789012|111111111111|111122223333|444455556666|[^\]0-9])*([0-9]{12})\b'''
+keywords = ["account"]
+
+# 末尾が -12 桁の bucket 名。日時などの誤検出を避けるため、bucket と分かる書き方に限る
+[[rules]]
+id = "aws-account-id-bucket"
+description = "AWS アカウント ID(bucket 名)"
+regex = '''(?i)(?:(?:s3://|arn:aws[a-z-]*:s3:::)[a-z0-9.-]*-([0-9]{12})\b|bucket[a-z_]*["']?(?:\s*[=:]\s*|\s+)["']?[a-z0-9.-]*-([0-9]{12})\b|(?:tfstate|terraform-state|logs)-([0-9]{12})\b)'''
+keywords = ["s3:", "bucket", "tfstate", "terraform-state", "logs-"]
 
 # local(Floci)の 000000000000 と、例に使う明らかなダミー
-[[rules.allowlists]]
-regexTarget = "match"
-regexes = ['''(?:^|[^0-9])(?:000000000000|123456789012|111111111111|111122223333|444455556666)(?:[^0-9]|$)''']
+[[allowlists]]
+targetRules = ["aws-account-id", "aws-account-id-list", "aws-account-id-bucket"]
+regexTarget = "secret"
+regexes = ['''^(?:000000000000|123456789012|111111111111|111122223333|444455556666)$''']

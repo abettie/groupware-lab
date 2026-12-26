@@ -18,6 +18,14 @@ if [[ -n "$outside" ]]; then
   exit 1
 fi
 
+# fmt と対象の判定は .tf を前提にしているので、JSON 形式は使わない
+json=$(git ls-files '*.tf.json')
+if [[ -n "$json" ]]; then
+  echo "error: *.tf.json は使えません" >&2
+  echo "$json" >&2
+  exit 1
+fi
+
 if [[ -n "$(git ls-files 'infra/*.tf' 'infra/**/*.tf')" ]]; then
   terraform=true
 else
@@ -28,8 +36,8 @@ fi
 has_script=$(jq -r '.scripts | has("test:db")' package.json)
 if [[ "$has_script" == "true" ]]; then
   db=true
-elif [[ -n "$(git ls-files 'apps/server/test/*.test.ts')" ]]; then
-  echo "error: apps/server/test/ にテストがあるのに、package.json に test:db がありません" >&2
+elif [[ -n "$(git ls-files apps/server/test)" ]]; then
+  echo "error: apps/server/test/ に file があるのに、package.json に test:db がありません" >&2
   exit 1
 else
   db=false

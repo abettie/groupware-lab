@@ -20,15 +20,36 @@ fi
 options=(--config "$PWD/.gitleaks.toml" --redact --no-banner --ignore-gitleaks-allow --verbose)
 failed=0
 
-# HEAD の履歴だけを見る。ほかの branch の値で、無関係な PR を止めないため
+# HEAD の履歴だけを見る。ほかの branch の値で、無関係な PR を止めないため。
+# -m は merge commit の差分も出す。--text は .gitattributes で差分を隠せないようにする。
 echo "== commit の履歴"
-gitleaks git . --log-opts="--full-history HEAD" "${options[@]}" || failed=1
+gitleaks git . --log-opts="--full-history -m --text HEAD" "${options[@]}" || failed=1
 
-# merge commit で加えた内容は履歴の差分に出ないので、現在の file も検査する
+echo "== commit message"
+git log --format=%B HEAD | gitleaks stdin "${options[@]}" || failed=1
+
+# git archive は export-ignore の file を落とすので、index から展開する。
+# gitleaks dir は symlink をたどらないので、tree の外は読まない。
 echo "== 現在の file"
 tree=$(mktemp -d)
 trap 'rm -rf "$tree"' EXIT
-git archive HEAD | tar -x -C "$tree"
+git checkout-index -a --prefix="$tree/" || failed=1
+
+# gitleaks が既定で読まない file を、読める形にして加える。
+# 展開先がすでにあると、symlink を通じて外に書く恐れがあるので失敗にする。
+while IFS= read -r -d '' file; do
+  if ! { mkdir "$file.d" && unzip -qq -P '' "$file" -d "$file.d" </dev/null; }; then
+    echo "error: 展開できません: ${file#"$tree/"}" >&2
+    failed=1
+  fi
+done < <(find "$tree" -type f -iname '*.xlsx' -print0)
+while IFS= read -r -d '' file; do
+  if [[ -e "$file.scan-copy" || -L "$file.scan-copy" ]] || ! cp "$file" "$file.scan-copy"; then
+    echo "error: 検査用の copy を作れません: ${file#"$tree/"}" >&2
+    failed=1
+  fi
+done < <(find "$tree" -type f -name package-lock.json -print0)
+
 (cd "$tree" && gitleaks dir . "${options[@]}") || failed=1
 
 exit "$failed"

@@ -12,6 +12,23 @@ if [[ -n "$(git ls-files -- npm-shrinkwrap.json '*/npm-shrinkwrap.json')" ]]; th
   exit 1
 fi
 
+# .npmrc で registry などを差し替えると lockfile の検査をすり抜けるので、root の決めた key だけを許す。
+# npm は CR でも行を区切るので、CR も許さない。
+npmrc=$(git ls-files -- .npmrc '*/.npmrc')
+if [[ "$npmrc" != ".npmrc" || -L .npmrc ]]; then
+  echo "error: git で管理する .npmrc は、root の 1 つ(通常の file)だけにしてください" >&2
+  exit 1
+fi
+allowed='#.*|ignore-scripts=true|save-exact=(true|false)|engine-strict=(true|false)|min-release-age=[0-9]+'
+if LC_ALL=C grep -aq $'\r' .npmrc || LC_ALL=C grep -aqvxE "($allowed)?" .npmrc; then
+  echo "error: .npmrc に許可していない行があります(許可: $allowed)" >&2
+  exit 1
+fi
+if ! grep -qx 'ignore-scripts=true' .npmrc; then
+  echo "error: .npmrc に ignore-scripts=true が必要です" >&2
+  exit 1
+fi
+
 if ! jq -e '.lockfileVersion == 3' "$lockfile" >/dev/null; then
   echo "error: lockfileVersion が 3 ではありません" >&2
   exit 1
@@ -25,7 +42,8 @@ fi
 
 violations=$(jq -r '
   "https://registry.npmjs.org/" as $registry
-  | .packages
+  | .packages as $packages
+  | $packages
   | to_entries[]
   | select(.key | contains("node_modules/"))
   | .key as $key
@@ -36,8 +54,14 @@ violations=$(jq -r '
       else "\($key): link の先が apps/ か packages/ ではありません" end
     else
       (if $v | has("name") then "\($key): 別名の install です" else empty end),
-      # 親の tarball に含まれる package は resolved を持たないので、取得元と hash は親で確認する
-      if $v.inBundle == true and ($v | has("resolved") | not) then empty
+      # 親の tarball に含まれる package は resolved を持たないので、取得元と hash は親で確認する。
+      # 入れ子で、bundleDependencies を持つ package が上にある場合に限る
+      ($key | split("/node_modules/")) as $parts
+      | ([range(1; $parts | length) as $i
+          | $parts[0:$i] | join("/node_modules/")
+          | select(contains("node_modules/"))
+          | $packages[.].bundleDependencies // empty] | length > 0) as $bundled
+      | if $v.inBundle == true and ($v | has("resolved") | not) and $bundled then empty
       else
         ($v.resolved // "") as $url
         | (if $url | startswith($registry) then empty

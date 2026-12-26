@@ -28,17 +28,23 @@ flowchart LR
 | job | 検査 | 失敗の条件 | 手元での実行 |
 |---|---|---|---|
 | `check` | 整形、lint、型、単体テスト、build | どれかが失敗 | `npm run check`、`npm run build` |
-| `secrets` | その branch の全履歴と現在の file の秘密情報、AWS アカウント ID（gitleaks） | 検出、shallow clone、`.gitleaksignore` がある | `.github/scripts/scan-secrets.sh` |
-| `deps` | lockfile の取得元と hash、署名、既知の脆弱性 | registry.npmjs.org 以外、sha512 なし、別名、署名の不一致、high 以上 | `.github/scripts/check-lockfile.sh`、`npm audit signatures`、`npm audit` |
+| `secrets` | その branch の全履歴（merge commit の差分を含む）、commit message、現在の file（`*.xlsx` は展開、`package-lock.json` を含む）の秘密情報と AWS アカウント ID（gitleaks） | 検出、壊れた xlsx、shallow clone、`.gitleaksignore` がある | `.github/scripts/scan-secrets.sh` |
+| `deps` | lockfile の取得元と hash、署名、既知の脆弱性 | registry.npmjs.org 以外、sha512 なし、別名、`.npmrc` が root 以外にある・許可しない行がある、署名の不一致、high 以上 | `.github/scripts/check-lockfile.sh`、`npm audit signatures`、`npm audit` |
 | `workflows` | actionlint、zizmor、shellcheck、`ci-ok` の `needs` の漏れ | 指摘がある | `actionlint`、`zizmor --offline .github`、`shellcheck .github/scripts/*.sh` |
-| `detect` | `terraform` と `db-test` の対象の有無 | `infra/` の外の `.tf`、`test:db` がないのに DB テストがある | `.github/scripts/detect-targets.sh` |
-| `terraform` | `fmt`、`validate`、trivy（HIGH 以上） | 形式の違い、lock file の不足や不一致、指摘 | `.github/scripts/terraform-check.sh` |
+| `detect` | `terraform` と `db-test` の対象の有無 | `infra/` の外の `.tf`、`*.tf.json`、`apps/server/test/` に file があるのに `test:db` がない | `.github/scripts/detect-targets.sh` |
+| `terraform` | `fmt`、`validate`、trivy（HIGH 以上） | 形式の違い、lock file の不足や不一致、指摘、`.trivyignore*`・`trivy.yaml`・`trivy.yml` がある | `.github/scripts/terraform-check.sh` |
 | `db-test` | PostgreSQL を使うテスト | テストが失敗 | `npm run test:db`（`PG*` を指定） |
 | `ci-ok` | 全 job の結果 | 成功でない job がある（4 章の例外を除く） | - |
 
 - ツールは `.github/scripts/install-tool.sh <tool> <directory>` で、sha256 を照合して取得する（linux x86_64 専用）。
 - `terraform` は AWS の認証情報を使わず、plan / apply をしない。どの root module からも使われない `.tf` は、validate していないことを警告する。
 - `infra/spike/` は検証用で T-06 で削除するため、trivy の対象から外す。
+
+秘密情報の検出には、次の範囲は含まれない。
+
+- pdf、画像などの binary の中身と、gitleaks が既定で除外する path（`node_modules/`、`vendor/` など）
+- `*.xlsx` と `package-lock.json` の過去の版（現在の file だけを調べる）
+- `[skip ci]` を付けた `master` への push（検査が動かないので、使わない）
 
 ## 4. 対象がないとき
 
@@ -53,6 +59,9 @@ T-06 と T-08 は次の約束を守る。
 | T-08 | 接続先は環境変数 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE` から読む |
 | T-08 | DB の user は superuser でない（`CREATEDB`、`CREATEROLE` だけ）。RDS の master user と条件を合わせる |
 | T-08 | migration の日時の順序と、「空の DB への全適用」と「`master` の状態からの追加適用」の結果の一致の確認を `test:db` に入れる（`db-test` は全履歴を取得する） |
+| T-08 | 実行されたテストが 0 件のときと、skip があるときは失敗にする |
+| T-08 | `PGUSER` は準備だけに使う。分離と認可のテストは、本番と同じ手順で作ったテナントごとのアプリ用 user で接続する |
+| T-08 | 拒否のテストは、権限エラーの code まで確認する |
 
 ## 5. 判断と対処
 
@@ -93,27 +102,24 @@ public リポジトリなので、第三者の PR で code が実行される前
 
 - `pull_request_target` と repository の secrets を使わない。token は読み取りだけで、checkout に残さない。
 - fork の PR は `.github/` も書き換えられる。CI の成功だけで merge せず、差分を確認する。
+- 次の file は検査を弱められるので、変更があれば内容を確認する: `package.json` の scripts、`.npmrc`、`.gitleaks.toml`、`.gitattributes`、`eslint.config.js`、`tools/lint/`、`vitest.config.ts`
+- merge は `gh pr merge --squash --match-head-commit <レビューした SHA>` で行う。レビュー後に差し替えられた commit を merge しないためである。
 - 初めての contributor の workflow は、内容を確認してから承認して実行する。
 
 ## 6. CI の必須化（U-2）の手順
 
-ユーザーが GitHub の画面で設定する。この PR を merge し、`ci-ok` が 1 回以上動いた後に行う。
+ユーザーが GitHub の画面で設定する。この PR を merge した後に行う。AI の App を対象外にする範囲を狭めるため、ruleset を 2 つに分ける。
 
 1. リポジトリの **Settings** → 左の **Rules** → **Rulesets** を開く。
-2. **New ruleset** → **New branch ruleset** を選ぶ。
-3. **Ruleset Name** に `master` と入れ、**Enforcement status** を **Active** にする。
-4. **Bypass list** の **Add bypass** で、AI が使う GitHub App（`abettie-claude-dev`）を追加する。種類は **Always allow** のままにする。
-5. **Target branches** の **Add target** で **Include default branch** を選ぶ。
-6. **Restrict deletions** と **Block force pushes** にチェックが入っていることを確かめる。
-7. **Require a pull request before merging** にチェックを入れ、**Required approvals** は 0 にする。
-8. **Require status checks to pass** にチェックを入れ、**Require branches to be up to date before merging** にもチェックを入れる。
-9. **Add checks** で `ci-ok` を検索し、提供元が **GitHub Actions** のものを追加する。ほかの check は追加しない。
-10. **Create** を押す。
-
-任意で、**Settings** → **Actions** → **General** も確かめる。
-
-- fork からの PR の承認は、**Require approval for all external contributors** にする。
-- **Workflow permissions** は **Read repository contents and packages permissions** にする。
+2. **New ruleset** → **New branch ruleset** を選ぶ。名前は `master-history`、**Enforcement status** は **Active**、**Bypass list** は空のままにする。
+3. **Target branches** の **Add target** で **Include default branch** を選ぶ。
+4. **Restrict deletions** と **Block force pushes** だけにチェックを入れ、**Create** を押す。
+5. もう 1 つ **New branch ruleset** を作る。名前は `master-ci`、**Enforcement status** は **Active** にする。
+6. **Bypass list** の **Add bypass** で、AI が使う GitHub App（`abettie-claude-dev`）を **Always allow** で追加する。
+7. **Target branches** は 3 と同じにし、**Require a pull request before merging** にチェックを入れる（**Required approvals** は 0）。
+8. **Require status checks to pass** と **Require branches to be up to date before merging** にチェックを入れ、**Add checks** で `ci-ok`（提供元は **GitHub Actions**）だけを追加して、**Create** を押す。
+9. **Settings** → **Actions** → **General** で、fork からの PR の承認を **Require approval for all external contributors** にし、**Workflow permissions** を **Read repository contents and packages permissions** にする。
+10. 設定が終わったことを AI に伝える。AI は、文書の直接 push が通ることと、失敗する確認用の PR で `gh pr merge` が止まることを確かめる。
 
 画面の表記は変わることがある。
 
@@ -121,9 +127,10 @@ public リポジトリなので、第三者の PR で code が実行される前
 
 | 操作 | 動き |
 |---|---|
-| CI の失敗、または branch が古い PR の merge | `gh pr merge` が止まる |
+| CI の失敗、または branch が古い PR の merge | `gh pr merge` が止まる見込み（対象外の App では未確認。手順 10 で確かめる） |
 | 司令塔による `docs/tasks.md` などの直接 push | App が対象外なので通る。秘密情報の検出だけが動く |
-| App 以外（ユーザー本人も含む）の `master` への直接 push | 拒否される。必要なら **Repository admin** も対象外に加える |
+| App 以外（ユーザー本人も含む）の `master` への直接 push | 拒否される。必要なら `master-ci` の **Bypass list** に **Repository admin** も加える |
+| `master` の削除、force push | 誰でも拒否される |
 
-- **App は対象外なので、この設定は App の操作を完全には止めない。** `gh pr merge` は条件を満たさない PR を自分で断るが、`--admin` を付けた場合や API を直接呼んだ場合は merge できる可能性がある。AI は `--admin` と API による merge を使わない。
+- **App は `master-ci` の対象外なので、CI の必須化は App の操作を完全には止めない。** `gh pr merge` に `--admin` を付けた場合や、API を直接呼んだ場合は、条件を満たさなくても merge できる可能性がある。AI は `--admin` と API による merge を使わない。
 - `master` に push があるたびに、進行中の PR は古くなる。文書の push はまとめて行い、merge する PR の CI が動いている間は避ける。PR は 1 つずつ、rebase → CI → merge の順で進める。
