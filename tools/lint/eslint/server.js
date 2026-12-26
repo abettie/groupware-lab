@@ -19,7 +19,7 @@ export default defineConfig(
   {
     // API の受信の server を作る
     files: ['apps/server/src/platform/http/server.ts'],
-    rules: { 'local/no-direct-network': ['error', { allow: ['node:https'] }] },
+    rules: { 'local/no-direct-network': ['error', { allow: ['node:http', 'node:https'] }] },
   },
   {
     // log は掃除をする logger から出す

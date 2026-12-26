@@ -215,7 +215,7 @@ export async function deleteStaleThrottles(
   tx: ControlTx,
   now: Date,
   { loginId, cleanupBatch }: AuthLimits,
-): Promise<void> {
+): Promise<number> {
   const stale = await tx
     .select({ keyHash: authThrottles.keyHash })
     .from(authThrottles)
@@ -227,11 +227,12 @@ export async function deleteStaleThrottles(
     )
     .limit(cleanupBatch)
     .for('update', { skipLocked: true });
-  if (stale.length === 0) return;
+  if (stale.length === 0) return 0;
   await tx.delete(authThrottles).where(
     inArray(
       authThrottles.keyHash,
       stale.map((row) => row.keyHash),
     ),
   );
+  return stale.length;
 }

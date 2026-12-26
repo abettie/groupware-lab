@@ -12,6 +12,11 @@ variable "environment" {
   type        = map(string)
 }
 
+variable "task_policy_arn" {
+  description = "task role に付ける policy(modules/permissions の api)"
+  type        = string
+}
+
 variable "vpc_id" {
   type = string
 }

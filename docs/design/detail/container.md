@@ -49,6 +49,8 @@ flowchart LR
 
 worker は、このほかに `DB_HOST`、`DB_PORT`、`AWS_REGION`、`MAIL_FROM`（送信元）、`APP_ORIGIN`（メールに書く URL の origin）が必要である。local の ECS では `infra/envs/local/app.tf` が渡し、`AWS_ENDPOINT_URL` は Floci が入れる。
 
+worker の DB の接続の上限も、`DB_CONTROL_POOL_MAX`（既定 2）と `DB_TENANT_POOL_MAX`（既定 4）で変える。worker にログインの pool はない。
+
 **DB の CA は `DB_CA` で渡す。** 証明書は公開してよい値で、環境ごとに違う（Floci は起動ごと、AWS は region ごとの RDS の CA）。image に入れずに terraform の変数で渡せば、同じ image をどの環境でも使え、CA の更新も task の入れ替えだけで済む。Floci では `npm run local -- app` が渡す。AWS では、T-44 が RDS の CA の file を terraform に置いて渡す。
 
 ## 3. 画面の配信

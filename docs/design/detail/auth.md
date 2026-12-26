@@ -69,7 +69,7 @@ stateDiagram-v2
     有効 --> 無効: ユーザーの無効化、パスワードの変更
     有効 --> 利用不可: テナントの停止
     利用不可 --> 有効: テナントの再開（期限内だけ）
-    期限切れ --> 削除: 後のログインのときに掃除
+    期限切れ --> 削除: ログインのときと、定期の job(auth.cleanup)で掃除
     無効 --> 期限切れ
 ```
 
@@ -155,7 +155,7 @@ flowchart LR
 | 他人が失敗を重ねると、本人が最大 15 分ログインできない。待ち時間が明けるたびに繰り返せば続けられる | 使用中の session は切れない。監査ログの `auth.login_blocked` で気づける。続くようなら、以前に成功した端末を別に数える方法を検討する |
 | 同じ NAT の内側の 1 人が 15 分に約 100 回失敗すると、同じ接続元の全員が新しくログインできない | 使用中の session は切れない。アプリケーションログの `login_ip_blocked` で気づける。対策は上と同じ |
 | 同じ NAT の内側の、有効なアカウントを持つ人がログインを繰り返して同時の 8 件を占めると、ほかの人のログインが 429 になる | アプリケーションログの `login_rejected`（`limit: source`）で気づける |
-| IPv6 の広い範囲（/48 など）を持つ人は、/64 ごとの制限を避けられる | ログイン ID ごとの制限は残る。回数の行と監査ログが増えるので、T-14 の定期の掃除に入れる。続く場合は WAF を検討する（T-44） |
+| IPv6 の広い範囲（/48 など）を持つ人は、/64 ごとの制限を避けられる | ログイン ID ごとの制限は残る。回数の行と監査ログが増えるので、定期の job(`auth.cleanup`、10 分ごと)でも消す。続く場合は WAF を検討する（T-44） |
 | ログイン ID に少しずつ失敗を重ねると、本人が成功して回数が戻ったことから、ID の有無を推測できる | 時間がかかり、本人のログインも必要なため許容する。戻さないと、本人が制限されやすくなる |
 | 接続を 1,000 本保持されると、期限が切れるまで新しい接続を受け付けない（測定では、本文の途中で止めると約 10 秒、応答の後の接続を保持すると約 65 秒） | 65 秒は ALB より長くする必要があり、短くできない。ALB の後ろでは、利用者はこの接続を直接は持てない。CloudFront と ALB を通したときの影響は T-52 で確かめ、必要なら接続元ごとの rate 制限（WAF）を加える（T-44） |
 | 3 つ以上の接続元から同時に送ると、hash の枠が埋まり、ログインが 503 になる。各接続元が制限に入るまで（測定では約 90 秒）続き、接続元を変えられる人や、有効なアカウントを持つ人は続けられる | ログイン済みの利用者の操作は、pool を分けて守る（CPU は共有するので、多少は遅くなる）。続く場合に備えて WAF を検討する（T-44） |
@@ -168,7 +168,6 @@ flowchart LR
 |---|---|
 | T-12 | `platform/auth` の認証で、`user_roles` を同じ問い合わせで読み、`permissions` を決める。今は空 |
 | T-13 | 同じ hash の枠の中で `hasher.hash` を使い（`hashPassword` は枠を通らないので、ops とテストだけが使う）、`password_hash` と `session_stamp` を同じ UPDATE で変える。再設定のリンクは worker が作るので、`APP_ORIGIN` を worker にも渡し、検証を API と共通にする。新しいパスワードの規則（15〜128 文字、よく使われる値の拒否）を加える。変更での現在のパスワードの失敗は、ログインと同じ回数に数える |
-| T-14 | 期限切れの session と回数の行は、ログインの成功のときに 100 件ずつ消している。大量の失敗には追いつかないので、同じ処理を定期の job でも行う |
 | T-16 | `authenticateSystem` と `withSystemAdmin` を使う。cookie は `HostCookies` に別の名前で足す。hash の枠は process に 1 つだけにし、テナントのログインと共有する。画面の 401 での移動先を、`/system` の下では `/system/login` に分ける |
-| T-44 | API の task に `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、`DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX`（[基本設計書](../basic-design.md) 4.4）を渡す。CloudFront と ALB は、`X-Forwarded-For` に追記する既定の設定のままにする。接続元ごとの rate 制限（WAF）の要否と費用を検討する。API の task role に、`permissions` module の API 用の policy を付ける（ないと、DB の password を読めず 500 になる） |
+| T-44 | API の task に `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、`DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX`（[基本設計書](../basic-design.md) 4.4）を渡す。CloudFront と ALB は、`X-Forwarded-For` に追記する既定の設定のままにする。接続元ごとの rate 制限（WAF）の要否と費用を検討する。`infra/modules/api` の `task_policy_arn` に、`permissions` module の API 用の policy を渡す |
 | T-52 | 実際の CloudFront と ALB で、記録される IP が利用者のものになることと、偽の `X-Forwarded-For` が効かないことを確認する。ARM での hash の速さを測る。本文を送り切らない接続と、応答の後の接続を多数保持したときの影響を確かめる |

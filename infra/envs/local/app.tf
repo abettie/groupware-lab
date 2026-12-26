@@ -61,6 +61,8 @@ module "api" {
     var.db_ca == null ? {} : { DB_CA = var.db_ca },
   )
 
+  task_policy_arn = module.permissions.policy_arns["api"]
+
   # Floci には VPC の区切りがないので、default のものを使う
   vpc_id                  = data.aws_vpc.default[0].id
   alb_subnet_ids          = data.aws_subnets.default[0].ids

@@ -442,6 +442,11 @@ const allowed: [name: string, filePath: string, code: string][] = [
     httpServer,
     "import { createServer } from 'node:https'; export const a = createServer;",
   ],
+  [
+    '受信の server の http',
+    httpServer,
+    "import { createServer } from 'node:http'; export const a = createServer;",
+  ],
   ['テストの fetch', serverTest, "export const a = fetch('https://127.0.0.1');"],
   ['画面の fetch', web, "export const a = fetch('/api');"],
   ['textContent', web, 'export const a = (e: Element) => { e.textContent = ""; };'],
