@@ -260,3 +260,9 @@ groupware-lab
 ````text
 groupware-lab
 ````
+
+## 2026-12-26 13:23
+
+````text
+GitHub App の権限とリポジトリの設定を変更しました
+````
