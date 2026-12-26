@@ -1,0 +1,15 @@
+{
+  "name": "@groupware-lab/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "f=../../.env; node $([ -f $f ] && echo --env-file=$f) --watch src/entry/api.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@groupware-lab/contract": "*",
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.28",
+    "zod": "4.6.7"
+  }
+}

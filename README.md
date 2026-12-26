@@ -31,6 +31,56 @@ flowchart TD
 
 司令塔は進捗管理に専念し、ほかの作業をサブエージェントに任せることで、コンテキストの増加を抑えます。
 
+## 開発の始め方
+
+### 必要なもの
+
+- Node.js 24（24.14.0 以上）と、付属の npm
+
+### 準備と起動
+
+```bash
+npm ci
+cp .env.example .env   # 任意。port を変えるときだけ
+```
+
+2 つの terminal で、API と画面をそれぞれ起動します。
+
+```bash
+npm run dev:api   # http://127.0.0.1:3000
+npm run dev:web   # http://127.0.0.1:5173
+```
+
+画面を開いて「API に接続しました」と表示されれば、準備は完了です。
+
+### 共通コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `npm run check` | 次の 4 つ（`format:check`、`lint`、`typecheck`、`test`）をまとめて実行 |
+| `npm run format` / `format:check` | Prettier で整形 / 整形の確認 |
+| `npm run lint` | ESLint（`lint:code`）と import の境界の検査（`lint:deps`） |
+| `npm run typecheck` | 型チェック |
+| `npm test` / `npm run test:watch` | 単体テスト（DB は不要） |
+| `npm run build` | 画面の build |
+
+### 依存を追加するとき
+
+- `npm install <package> -w @groupware-lab/{web,server,contract}` で、使う workspace に追加します。開発用の道具は `npm install -D <package>` で root に追加します。
+- 依存 package の install 時の script は実行しません（`ignore-scripts`）。script がないと動かない package は、そのままでは使えません。
+- 公開から 3 日未満の版は install できません（`min-release-age`）。
+
+### 置き場所
+
+| directory | 内容 |
+|---|---|
+| `apps/web` | 画面（React） |
+| `apps/server` | API（Hono）。外部の client は `src/platform/` だけが使う |
+| `packages/contract` | 画面と server で共有する入出力の定義 |
+| `tools/lint` | lint の規則とそのテスト |
+
+詳しい構成と依存の向きは[基本設計書](docs/design/basic-design.md) 8 章を参照してください。
+
 ## 開発ルール
 
 - 機能ごとに Issue を分け、1 つの Issue に 1 つの PR を対応させます。PR が大きくなりすぎないよう、Issue を適宜細かく分けます。

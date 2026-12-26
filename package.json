@@ -1,0 +1,44 @@
+{
+  "name": "groupware-lab",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.14.0 <25"
+  },
+  "scripts": {
+    "dev:api": "npm run dev -w @groupware-lab/server",
+    "dev:web": "npm run dev -w @groupware-lab/web",
+    "build": "npm run build -w @groupware-lab/web",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "npm run lint:code && npm run lint:deps",
+    "lint:code": "eslint . --max-warnings 0",
+    "lint:deps": "depcruise --config tools/lint/dependency-cruiser.js apps packages tools eslint.config.js vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jsdom": "29.1.1",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}
