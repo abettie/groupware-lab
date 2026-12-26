@@ -1,30 +1,44 @@
-import { useEffect, useState } from 'react';
-import { fetchHealth } from './shared/api/health.ts';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
+import { features } from './app/features.ts';
+import { Home } from './app/home.tsx';
+import { createQueryClient } from './shared/api/query-client.ts';
+import { AppLayout } from './shared/layout/app-layout.tsx';
+import { NotFoundPage, RouteErrorPage } from './shared/layout/error-pages.tsx';
+import { rootRoute } from './shared/layout/root-route.tsx';
+import { UiProvider } from './shared/ui/index.ts';
 
-const messages = {
-  checking: '確認しています',
-  connected: 'API に接続しました',
-  failed: 'API に接続できません',
-};
+const menu = features.flatMap((feature) => feature.menu);
+
+const routes: RouteObject[] = [
+  rootRoute([
+    {
+      element: <AppLayout tenantName="テナント" menu={menu} />,
+      children: [
+        {
+          // 画面の失敗は、ヘッダーとメニューを残して表示する
+          errorElement: <RouteErrorPage />,
+          children: [
+            { index: true, element: <Home /> },
+            ...features.flatMap((feature) => feature.routes),
+            { path: '*', element: <NotFoundPage /> },
+          ],
+        },
+      ],
+    },
+  ]),
+];
 
 export function App() {
-  const [state, setState] = useState<keyof typeof messages>('checking');
-
-  useEffect(() => {
-    fetchHealth().then(
-      () => {
-        setState('connected');
-      },
-      () => {
-        setState('failed');
-      },
-    );
-  }, []);
+  const [client] = useState(createQueryClient);
+  const [router] = useState(() => createBrowserRouter(routes));
 
   return (
-    <main>
-      <h1>groupware-lab</h1>
-      <p role="status">{messages[state]}</p>
-    </main>
+    <QueryClientProvider client={client}>
+      <UiProvider>
+        <RouterProvider router={router} />
+      </UiProvider>
+    </QueryClientProvider>
   );
 }

@@ -66,7 +66,7 @@
 ```
 
 - `fields` は `invalid_request` のときだけ付ける。入力された値は返さない。
-- API は日本語の文を返さない。画面が、`packages/contract` にある code と日本語の対応表から表示する。
+- API は日本語の文を返さない。画面が、`packages/contract` にある code と日本語の対応表から表示する。共通の code は `common/error.ts`、`fields` の code は `common/field-error.ts` にあり、server も `toFieldErrorCode` で同じ code を付ける。
 - 画面には `requestId` も表示し、利用者からの問い合わせをログと結び付けられるようにする。
 
 | HTTP | code | 使う場面 | 画面の動き |
@@ -143,7 +143,7 @@
 | CORS | 許可しない |
 | request ID | server が作る。クライアントの値は使わない |
 
-- `style-src` は、Mantine が inline の style を使うため `'unsafe-inline'` が必要になる見込みで、T-11 で確認する。
+- `style-src` は `'self' 'unsafe-inline'` とする。Mantine が `<style>` で変数を入れるためで、ブラウザーで確認した（[画面の共通部品](detail/ui-common.md) 8 章）。
 - メールなどに載せる URL は `APP_ORIGIN` から作り、request の `Host` を使わない。
 - CSV は UTF-8（BOM つき）、改行は CRLF とする。`=`、`+`、`-`、`@`、tab、改行で始まる値には `'` を付け、Excel で数式にならないようにする。ただし、server が計算した数値には付けない。作成は `platform/http` の共通の関数を使う。
 

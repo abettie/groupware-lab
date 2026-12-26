@@ -1,0 +1,57 @@
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  overflow-wrap: anywhere;
+}
+
+.cardTitle {
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+.fields {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.field dt {
+  color: var(--mantine-color-dimmed);
+}
+
+.field dd {
+  margin: 0;
+}
+
+.scroll {
+  /* 中の絶対配置の要素(読み上げ用の文字)が、画面全体の横幅を広げないようにする */
+  position: relative;
+  overflow-x: auto;
+}
+
+.scroll td,
+.scroll th {
+  overflow-wrap: break-word;
+}
+
+/* 日本語は 1 文字ずつ折り返せるため、最小の幅がないと列が縦長になる */
+.scroll td {
+  min-width: 7rem;
+}
+
+.scroll .rowTitle {
+  min-width: 12rem;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}

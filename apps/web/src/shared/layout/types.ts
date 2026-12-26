@@ -1,0 +1,25 @@
+import type { RouteObject } from 'react-router';
+
+/** この順にメニューに表示する */
+export const menuSections = [
+  { id: 'schedule', label: '予定・設備' },
+  { id: 'communication', label: 'コミュニケーション' },
+  { id: 'sharing', label: '情報共有' },
+  { id: 'attendance', label: '勤怠' },
+  { id: 'me', label: '自分' },
+  { id: 'admin', label: '管理' },
+  { id: 'system', label: 'システム管理' },
+] as const;
+
+export type MenuSection = (typeof menuSections)[number]['id'];
+
+export interface MenuItem {
+  section: MenuSection;
+  label: string;
+  to: string;
+}
+
+export interface FeatureDefinition {
+  routes: RouteObject[];
+  menu: MenuItem[];
+}

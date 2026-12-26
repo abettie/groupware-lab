@@ -563,7 +563,8 @@ apps/
   web/                      画面（React）
     src/
       features/{機能}/       画面、部品、API の呼び出し。route と menu の定義を持つ
-      shared/               共通 UI（添付、日時入力など）、API client、レイアウト
+      shared/               共通 UI（添付、日時入力など）、API client、レイアウト（詳細設計: detail/ui-common.md）
+      app/                  機能の一覧、見本の画面（gallery/。本番の build には含めない）
   server/                   API、worker、ops（1 つの image）
     Dockerfile              画面の build 結果も含める
     src/

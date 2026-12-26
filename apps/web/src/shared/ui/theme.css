@@ -1,0 +1,77 @@
+/* 指で押せるように、押す範囲を 44px 以上にする */
+.mantine-Button-root,
+.mantine-Input-input,
+.mantine-Tabs-tab,
+.mantine-Menu-item,
+.mantine-NavLink-root,
+.mantine-Checkbox-label,
+.mantine-Radio-label,
+.mantine-Switch-labelWrapper,
+.mantine-Combobox-option {
+  min-height: 2.75rem;
+}
+
+.mantine-ActionIcon-root,
+.mantine-CloseButton-root {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.mantine-Checkbox-body,
+.mantine-Radio-body,
+.mantine-Switch-body {
+  min-height: 2.75rem;
+  align-items: center;
+}
+
+.mantine-Checkbox-label,
+.mantine-Radio-label,
+.mantine-Switch-labelWrapper {
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+}
+
+/* 16px より小さいと、iOS は入力のときに画面を拡大する */
+.mantine-Input-input,
+.mantine-TimePicker-field {
+  font-size: 1rem;
+}
+
+.mantine-TimePicker-field {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+/* 入力欄の中の button も 44px にして、その分の余白を空け、文字と重ならないようにする */
+.mantine-Input-wrapper:has(
+  .mantine-InputClearButton-root,
+  .mantine-PasswordInput-visibilityToggle
+) {
+  --input-right-section-size: 2.75rem;
+}
+
+.mantine-InputClearButton-root.mantine-InputClearButton-root,
+.mantine-PasswordInput-visibilityToggle.mantine-PasswordInput-visibilityToggle {
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.mantine-SegmentedControl-label {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+}
+
+/* button を広げても、× の印は大きくしない */
+.mantine-InputClearButton-root.mantine-InputClearButton-root {
+  --cb-icon-size: 1rem;
+}
+
+/* 入力欄と同じ高さのため、背景があると枠線が隠れる */
+.mantine-Input-section .mantine-InputClearButton-root.mantine-InputClearButton-root {
+  background: transparent !important;
+}

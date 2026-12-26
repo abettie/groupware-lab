@@ -1,0 +1,182 @@
+import { Button, Group, Stack } from '@mantine/core';
+import { fieldErrorMessage, fieldErrorMessages } from '@groupware-lab/contract/common/field-error';
+import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { ApiError, describeError } from '../api/error.ts';
+import { ErrorNotice } from './error-notice.tsx';
+import { notifySuccess } from './notify.ts';
+import { useUnsavedEntry } from './unsaved-context.ts';
+import type { AppFormHandle } from './use-app-form.ts';
+
+export interface AppFormProps<Input, Output, Result> {
+  form: AppFormHandle<Input, Output>;
+  onSubmit: (values: Output) => Promise<Result>;
+  /** 画面の移動はここで行う。onSubmit の中で移ると、未保存の確認が出る */
+  onSuccess?: (result: Result) => void;
+  successMessage?: string;
+  submitLabel: string;
+  onCancel?: () => void;
+  errorMessages?: Readonly<Record<string, string>>;
+  children: ReactNode;
+}
+
+interface Failure {
+  message: string;
+  requestId: string | null;
+}
+
+interface FieldProblem {
+  path: string;
+  message: string;
+}
+
+const focusable = 'input:not([type="hidden"]), textarea, select, button, [tabindex]';
+
+const pathOf = (element: Element) => element.getAttribute('data-path') ?? '';
+
+/** 入力欄がある項目と、ないものに分ける */
+function assign(root: HTMLElement, problems: readonly FieldProblem[]) {
+  const shown = new Set([...root.querySelectorAll('[data-path]')].map(pathOf));
+  const fields = new Map<string, string>();
+  const others: string[] = [];
+  for (const { path, message } of problems) {
+    // 配列の要素の誤り(tags.0)は、まとめて選ぶ欄(tags)に出す
+    const parts = path.split('.');
+    while (parts.length > 0 && !shown.has(parts.join('.'))) parts.pop();
+    const name = parts.join('.');
+    if (name === '') others.push(message);
+    else if (!fields.has(name)) fields.set(name, message);
+  }
+  return { fields: Object.fromEntries(fields), others };
+}
+
+export function AppForm<Input, Output, Result>({
+  form,
+  onSubmit,
+  onSuccess,
+  successMessage,
+  submitLabel,
+  onCancel,
+  errorMessages,
+  children,
+}: AppFormProps<Input, Output, Result>) {
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ paths: string[] } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const running = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const scope = useUnsavedEntry({
+    isDirty: form.internal.isDirty,
+    isSubmitting: () => running.current,
+  });
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const fields = formRef.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [];
+    const first = [...fields].find((element) => focusRequest.paths.includes(pathOf(element)));
+    if (!first) return;
+    const target = first.matches(focusable) ? first : first.querySelector<HTMLElement>(focusable);
+    target?.focus();
+  }, [focusRequest]);
+
+  /** 入力欄に出せなかった誤りを返す */
+  const showFieldErrors = (problems: readonly FieldProblem[]): string[] => {
+    if (!formRef.current) return [];
+    const { fields, others } = assign(formRef.current, problems);
+    form.internal.setErrors(fields);
+    setFocusRequest({ paths: Object.keys(fields) });
+    return others;
+  };
+
+  const showSubmitError = (error: unknown) => {
+    const { message, requestId } = describeError(error, errorMessages);
+    if (error instanceof ApiError && error.fields.length > 0) {
+      const messages: Readonly<Record<string, string>> = fieldErrorMessages;
+      const others = showFieldErrors(
+        error.fields.map(({ path, code }) => ({
+          path,
+          message: (Object.hasOwn(messages, code) && messages[code]) || fieldErrorMessages.invalid,
+        })),
+      );
+      if (others.length === 0) return;
+    }
+    setFailure({ message, requestId });
+  };
+
+  const submit = async () => {
+    if (running.current) return;
+    setFailure(null);
+    form.internal.clearErrors();
+
+    const parsed = form.internal.parse();
+    if (!parsed.success) {
+      const others = showFieldErrors(
+        parsed.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: fieldErrorMessage(issue),
+        })),
+      );
+      if (others.length > 0) {
+        setFailure({ message: [...new Set(others)].join('、'), requestId: null });
+      }
+      return;
+    }
+
+    running.current = true;
+    setPending(true);
+    let result: Result;
+    try {
+      result = await onSubmit(parsed.data);
+    } catch (error) {
+      showSubmitError(error);
+      return;
+    } finally {
+      running.current = false;
+      setPending(false);
+    }
+    // onSuccess で画面を移るときに止められないように、先に保存済みにする
+    form.internal.markSaved();
+    if (successMessage) notifySuccess(successMessage);
+    if (mounted.current) onSuccess?.(result);
+  };
+
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    // dialog の中の form の送信は、React の上では外側の form にも伝わる
+    event.stopPropagation();
+    void submit();
+  };
+
+  const cancel =
+    onCancel &&
+    (() => {
+      if (scope.requestLeave) scope.requestLeave(onCancel);
+      else onCancel();
+    });
+
+  return (
+    <form ref={formRef} noValidate onSubmit={handleSubmit}>
+      <Stack>
+        {failure && <ErrorNotice message={failure.message} requestId={failure.requestId} />}
+        {children}
+        <Group justify="flex-end">
+          {cancel && (
+            <Button variant="default" disabled={pending} onClick={cancel}>
+              キャンセル
+            </Button>
+          )}
+          <Button type="submit" loading={pending}>
+            {submitLabel}
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
