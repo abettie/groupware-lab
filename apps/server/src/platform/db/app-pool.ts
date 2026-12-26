@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { DbServer } from '../config/index.ts';
+import { DbConnectTimeoutError, isConnectTimeout } from './connect-timeout.ts';
 import { APP_LIMITS, clientConfig } from './server.ts';
 
 export interface AppPoolOptions {
@@ -41,15 +42,22 @@ export function createAppPool(options: AppPoolOptions): AppPool {
   pool.on('error', () => {});
 
   let ended: Promise<void> | undefined;
+  async function connect() {
+    try {
+      return await pool.connect();
+    } catch (error) {
+      if (!(error instanceof pg.DatabaseError) || error.code !== INVALID_PASSWORD) throw error;
+      // password が変わっていたら、読み直して 1 回だけやり直す
+      cached = undefined;
+      return await pool.connect();
+    }
+  }
   return {
     async connect() {
       try {
-        return await pool.connect();
+        return await connect();
       } catch (error) {
-        if (!(error instanceof pg.DatabaseError) || error.code !== INVALID_PASSWORD) throw error;
-        // password が変わっていたら、読み直して 1 回だけやり直す
-        cached = undefined;
-        return await pool.connect();
+        throw isConnectTimeout(error) ? new DbConnectTimeoutError(error) : error;
       }
     },
     end: () => (ended ??= pool.end()),

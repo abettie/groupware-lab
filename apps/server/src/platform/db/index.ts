@@ -1,5 +1,6 @@
 // 機能が使うもの。接続の内部は internal.ts(platform だけ)、共通 DB は control.ts
 export {
+  bytea,
   createdAt,
   deletedAt,
   idColumn,
@@ -8,6 +9,7 @@ export {
   updatedAt,
   version,
 } from './columns.ts';
+export { DbConnectTimeoutError } from './connect-timeout.ts';
 export { assertSameTenant } from './scoped-db.ts';
 export type { TenantDb, TenantTx } from './scoped-types.ts';
 export { tenantTable } from './tables.ts';

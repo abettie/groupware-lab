@@ -4,9 +4,7 @@ import { AppLayout } from '../shared/layout/app-layout.tsx';
 import { NotFoundPage, RouteErrorPage } from '../shared/layout/error-pages.tsx';
 import { PublicLayout } from '../shared/layout/public-layout.tsx';
 import type { FeatureDefinition } from '../shared/layout/types.ts';
-
-// テナント名を取得できるようになるまでの仮の名前
-const TENANT_NAME = 'テナント';
+import { TenantLayout } from './tenant-layout.tsx';
 
 /** 画面の失敗は、枠(ヘッダーとメニュー)を残して表示する */
 function withErrorPage(children: RouteObject[]): RouteObject[] {
@@ -31,7 +29,7 @@ export function layoutRoutes(
 
   const layouts: RouteObject[] = [
     {
-      element: <AppLayout tenantName={TENANT_NAME} menu={tenant.menu} />,
+      element: <TenantLayout menu={tenant.menu} />,
       children: withErrorPage([
         { index: true, element: home },
         ...tenant.routes,
@@ -42,7 +40,8 @@ export function layoutRoutes(
   // 中身のない枠を足すと、それ自体が `/` に一致してしまう
   if (system.routes.length > 0) {
     layouts.push({
-      element: <AppLayout tenantName={TENANT_NAME} menu={system.menu} variant="system" />,
+      // system の枠はテナント名を出さない
+      element: <AppLayout tenantName="" menu={system.menu} variant="system" />,
       children: withErrorPage(system.routes),
     });
   }

@@ -258,10 +258,11 @@ sequenceDiagram
     participant H as 機能の処理
     participant T as テナント DB
     B->>M: request（session の cookie）
-    M->>C: token の hash で session とテナントを検索
-    C-->>M: tenant ID、user ID、テナントの状態
-    Note over M: 見つからない、期限切れ、<br/>停止中なら 401
+    M->>C: token の hash で session を検索
+    C-->>M: tenant ID、user ID
+    Note over M: 見つからない、期限切れなら 401
     M->>R: tenant ID
+    R->>C: テナントの状態を確認（停止中なら 401）
     R->>T: テナント専用の user で接続
     R->>T: DB 内の tenant ID を照合（新しい接続ごと）
     Note over R,T: 一致しなければ接続を破棄して失敗
@@ -298,11 +299,11 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 
 | 環境 | process | pool の最大 | 通常 | deploy 中（2 倍） | 上限の見積もり |
 |---|---|---|---|---|---|
-| local | API 1、worker 1 | 共通 2、テナントごとに 4 | 20 | - | 100 |
-| dev（1 GB） | API 1、worker 1 | 共通 2、テナントごとに 4 | 20 | 40 | 約 80 |
-| prod（2 GB） | API 2、worker 1 | 共通 3、テナントごとに 6 | 45 | 90 | 約 180 |
+| local | API 1、worker 1 | 共通 2、ログイン 2、テナントごとに 4 | 22 | - | 100 |
+| dev（1 GB） | API 1、worker 1 | 共通 2、ログイン 2、テナントごとに 4 | 22 | 44 | 約 80 |
+| prod（2 GB） | API 2、worker 1 | 共通 3、ログイン 2、テナントごとに 6 | 49 | 98 | 約 180 |
 
-どれも 2 テナントの場合で、ops と調査用の接続（5 程度）が別に必要である。pg-boss の接続は pool の数に含める。pg-boss は独自の pool を作らず、テナントの pool を受け取る形にする（T-14 で実装）。使われない接続は閉じる。
+ログインの pool は共通 DB に接続し、API だけが持つ（[認証](detail/auth.md) 5 章）。どれも 2 テナントの場合で、ops と調査用の接続（5 程度）が別に必要である。pg-boss の接続は pool の数に含める。pg-boss は独自の pool を作らず、テナントの pool を受け取る形にする（T-14 で実装）。使われない接続は閉じる。
 
 ### 4.5 DB の user とテナントの作成
 
@@ -339,7 +340,7 @@ stateDiagram-v2
 | 対象 | 分け方 | 取り違えを防ぐ方法 |
 |---|---|---|
 | ファイル | 1 bucket、`tenants/{tenant ID}/` の prefix | key は `TenantContext` を受け取る共通部品だけが作り、クライアントから受け取らない。URL の発行と削除の直前に、DB から読んだ key も含めて、自テナントの prefix で始まることを照合する |
-| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定と、テナントごとの接続（4.3）だけ。session、権限、業務データは保存しない |
+| キャッシュ | 使わない | process 内に保存してよいのは、テナントと無関係な設定、テナントごとの接続（4.3）、接続元ごとのログインの制限（[認証](detail/auth.md) 5 章）だけ。session、権限、業務データは保存しない |
 | 非同期処理 | テナントの DB の中に job を置く | job はその DB の接続からしか取り出せない。message に tenant ID を入れて信用する必要がない（6 章） |
 | メール | テナントの worker の処理から送る | 宛先と内容は、`ctx.db` から読んだものだけを使う |
 | 監査ログ | テナントの DB の table | 閲覧 API は自テナントの DB だけを読む。システム管理者の操作は共通 DB に記録する |
@@ -729,10 +730,9 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
 | pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
-| 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
+| 接続元の IP address は、`X-Forwarded-For` の右から 2 番目に決めた（[認証](detail/auth.md) 6 章）。実際の CloudFront と ALB での確認 | T-44、T-52 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |
 | 削除の取り消しを運用者が行う手順 | T-46 |
-| 試行の回数の制限と、同時に計算する hash の数の確定 | T-10 |
 | 無記名のアンケートで、DB の内部の情報（transaction の番号など）から回答者を推測できるか | T-37 |
 | ALB から API への HTTPS（自己署名証明書）。Floci では動くことを確認した（T-07、[コンテナ](detail/container.md)）。AWS では未確認 | T-52 |
 | RDS の実際の接続数の上限、復旧と復元にかかる時間 | T-52、T-53 |

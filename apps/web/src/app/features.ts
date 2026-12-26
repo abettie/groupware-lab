@@ -1,4 +1,5 @@
+import { auth } from '../features/auth/index.ts';
 import type { FeatureDefinition } from '../shared/layout/types.ts';
 
 /** 機能を作ったら、ここに 1 行を足す */
-export const features: FeatureDefinition[] = [];
+export const features: FeatureDefinition[] = [auth];

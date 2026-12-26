@@ -17,9 +17,11 @@ import {
   defineRoute,
   type AnyRoute,
 } from '../../src/platform/http/index.ts';
+import { testOptions } from '../../src/platform/http/test-options.ts';
 import { controlPasswordName, tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import {
   createTenantConnections,
+  withSystemAdmin,
   withUser,
   type ControlContext,
   type SystemContext,
@@ -47,7 +49,7 @@ beforeAll(async () => {
   [a, b] = created.tenants as [TestTenant, TestTenant];
   tenantA = await a.open();
   ctxA = withUser(tenantA, { id: userId, permissions: new Set() });
-  system = { ...testContext(), control: cluster.control, systemAdmin: { id: adminId } };
+  system = withSystemAdmin(testContext(), cluster.control, { id: adminId });
   controlOps = await cluster.ops(cluster.env.names.controlDatabase);
   const business =
     'CREATE TABLE sample_business (name text NOT NULL, CONSTRAINT sample_business_name_uq UNIQUE (name))';
@@ -250,6 +252,16 @@ describe('transaction と操作した人の取り違え', () => {
     expect(await rowsOf(controlOps, 'control_audit_logs', admin.request.id)).toEqual([]);
   });
 
+  it('差し替えた systemAdmin では、共通 DB に記録できない', async () => {
+    const admin = systemCtx();
+    const forged = { ...admin, systemAdmin: { id: randomUUID() } } as unknown as SystemContext;
+    await admin.control.transaction(async (tx) => {
+      await expect(recordControlAudit(forged, tx, resumed())).rejects.toThrow('組が一致しません');
+    });
+
+    expect(await rowsOf(controlOps, 'control_audit_logs', admin.request.id)).toEqual([]);
+  });
+
   it('テナントの記録は、ほかのテナントの DB にない', async () => {
     const ctx = userCtx();
     await ctx.db.transaction((tx) => recordAudit(ctx, tx, entry));
@@ -391,8 +403,13 @@ describe('API', () => {
       },
       clock: systemClock,
       log,
+      appOrigin: testOptions.appOrigin,
+      trustedProxyHops: 0,
     });
-    const res = await app.request(route.path, { method: route.method.toUpperCase() });
+    const res = await app.request(route.path, {
+      method: route.method.toUpperCase(),
+      headers: { origin: testOptions.appOrigin },
+    });
     const text = await res.text();
     const exposed = `${text}${JSON.stringify([...res.headers])}${lines.join()}`;
     return { status: res.status, text, exposed, entries: entries() };

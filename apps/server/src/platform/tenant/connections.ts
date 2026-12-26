@@ -118,7 +118,7 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
       if (!isTenantId(tenantId)) throw new TenantUnavailableError('not_found');
       // 停止をすぐに反映するため、毎回共通 DB で確かめる
       const [tenant] = await control
-        .select({ status: tenants.status })
+        .select({ status: tenants.status, code: tenants.code, name: tenants.name })
         .from(tenants)
         .where(eq(tenants.id, tenantId));
       if (tenant?.status !== 'active') {
@@ -137,7 +137,7 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         (await entry.pool.connect()).release();
         entry.verified = true;
       }
-      const tenantRef = Object.freeze({ id: tenantId });
+      const tenantRef = Object.freeze({ id: tenantId, code: tenant.code, name: tenant.name });
       bindTenant(tenantRef, entry.db);
       // base は展開しない。PublicContext に項目を足すときは、ここにも足す
       // TenantContext を作る cast は、ここだけに置く

@@ -1,4 +1,4 @@
-export { assertContext } from '../db/internal.ts';
+export { assertContext, assertSystemContext } from '../db/internal.ts';
 export {
   createTenantConnections,
   type TenantConnections,
@@ -6,7 +6,9 @@ export {
 } from './connections.ts';
 export {
   createPublicContext,
+  withSystemAdmin,
   withUser,
+  type AuthenticatedSystemAdmin,
   type AuthenticatedUser,
   type ControlContext,
   type PublicContext,

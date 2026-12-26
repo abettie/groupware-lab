@@ -45,24 +45,33 @@ npm ci
 cp .env.example .env   # 任意。port を変えるときだけ
 ```
 
+### 起動とログイン
+
+API は DB を使うため、先に local の AWS 環境（Floci）を起動します。Docker、terraform 1.14 以上、AWS CLI v2 が必要です。
+
+```bash
+npm run local -- up                                       # 起動。接続情報を .env.local に作る
+npm run local -- exec --ops -- npm run ops -- bootstrap   # DB の user と共通 DB を作る（初回だけ）
+npm run local -- exec -- npm run ops -- migrate           # table を最新にする（master を取り込んだ後も実行する）
+npm run local -- exec -- npm run ops -- seed              # 見本のテナントとユーザーを作り、パスワードを表示する
+```
+
 2 つの terminal で、API と画面をそれぞれ起動します。
 
 ```bash
-npm run dev:api   # http://127.0.0.1:3000
-npm run dev:web   # http://127.0.0.1:5173
+npm run local -- exec -- npm run dev:api   # http://127.0.0.1:3000
+npm run local -- exec -- npm run dev:web   # http://127.0.0.1:5173
 ```
 
-画面を開いて「API に接続しました」と表示されれば、準備は完了です。
+画面を開き、`seed` が表示したテナントコード（`alpha` か `beta`）、ログイン ID（`admin` か `member`）、パスワードでログインします。「API に接続しました」と表示されれば、準備は完了です。
+
+- パスワードは `seed` のたびに乱数で作り、1 回だけ表示します。どこにも保存しません。忘れたら `seed` をもう一度実行してください（前のパスワードと session は使えなくなります）。
+- `seed` は local 以外では動きません。
+- URL は `localhost` ではなく `127.0.0.1` で開いてください。違うとログインが 403 になります。Safari では cookie が保存されないため、Chrome か Firefox を使ってください。
 
 ### local の AWS 環境（Floci）
 
-DB や S3 を使う場合に起動します。Docker、terraform 1.14 以上、AWS CLI v2 が必要です。
-
 ```bash
-npm run local -- up                          # 起動。接続情報を .env.local に作る
-npm run local -- exec --ops -- npm run ops -- bootstrap   # DB の user と共通 DB を作る（初回だけ）
-npm run local -- exec -- npm run ops -- seed              # 見本のテナントを 2 つ作る
-npm run local -- exec -- npm run dev:api     # 接続情報を渡して起動
 npm run local -- app                         # AWS と同じ image を ECS と ALB で起動
 npm run local -- down                        # 停止（データは残る）。消すときは destroy
 ```
@@ -129,5 +138,5 @@ AI 向けの詳しいルールは [CLAUDE.md](CLAUDE.md) にあります。
 | 基本設計: 認証・認可 | [docs/design/auth-and-permissions.md](docs/design/auth-and-permissions.md) | 作成済み |
 | 基本設計: API と処理の規則 | [docs/design/api-conventions.md](docs/design/api-conventions.md) | 作成済み |
 | 基本設計: 画面と機能の一覧 | [docs/design/screens-and-features.md](docs/design/screens-and-features.md) | 作成済み |
-| 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成（local 環境、CI、画面の共通部品、コンテナ、テナントの分離、監査ログ、AWS） |
+| 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成（local 環境、CI、画面の共通部品、コンテナ、テナントの分離、監査ログ、認証、AWS） |
 | 結合テスト仕様書（Excel） | `docs/test/integration-test-spec.xlsx` | 未作成 |

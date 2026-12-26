@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureDefinition } from '../shared/layout/types.ts';
 import { renderPage } from '../shared/test/render.tsx';
 import { layoutRoutes } from './routes.tsx';
@@ -20,6 +20,21 @@ const features: FeatureDefinition[] = [
     menu: [],
   },
 ];
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', () =>
+    Promise.resolve(
+      Response.json({
+        user: { id: '00000000-0000-4000-8000-000000000001', loginId: 'taro', displayName: '太郎' },
+        tenant: { code: 'alpha', name: 'テナント甲' },
+        permissions: [],
+      }),
+    ),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const show = (path: string, list = features) =>
   renderPage(layoutRoutes(list, <p>ホームの本文</p>), { path });

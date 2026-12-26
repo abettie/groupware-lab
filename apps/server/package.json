@@ -12,6 +12,7 @@
     "@aws-sdk/client-ssm": "3.1196.0",
     "@groupware-lab/contract": "*",
     "@hono/node-server": "2.1.13",
+    "@node-rs/argon2": "2.2.2",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.28",
     "pg": "8.23.1",

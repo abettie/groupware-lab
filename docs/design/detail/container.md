@@ -42,6 +42,9 @@ flowchart LR
 | `PORT` | `3000` | `3000` | 待ち受ける port |
 | `API_TLS` | `on` | 指定なし | `off` にすると HTTP。`npm run dev:api` は `off` を指定する |
 | `WEB_DIST_DIR` | なし | `/app/web` | 画面の build 結果。指定がなければ画面を配信しない |
+| `APP_ORIGIN` | local だけ `http://127.0.0.1:5173` | 指定なし | 画面の origin。変更する request の `Origin` と比べる。AWS では必須で https だけ |
+| `TRUSTED_PROXY_HOPS` | local だけ `0` | 指定なし | API の前の proxy の数。AWS では必須で `2`（[認証](auth.md) 6 章） |
+| `DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX` | `2`、`2`、`4` | 指定なし | DB の接続の上限（[基本設計書](../basic-design.md) 4.4） |
 | `DB_CA` | なし | 指定なし | DB の CA 証明書（PEM の内容）。手元では代わりに `DB_CA_FILE`（file の path）を使う |
 
 **DB の CA は `DB_CA` で渡す。** 証明書は公開してよい値で、環境ごとに違う（Floci は起動ごと、AWS は region ごとの RDS の CA）。image に入れずに terraform の変数で渡せば、同じ image をどの環境でも使え、CA の更新も task の入れ替えだけで済む。Floci では `npm run local -- app` が渡す。AWS では、T-44 が RDS の CA の file を terraform に置いて渡す。
@@ -59,6 +62,7 @@ GET と HEAD 以外で API の route でないものは 404。`index.html` が�
 ## 4. TLS と停止
 
 - `API_TLS=on` では、起動のたびに `openssl` で自己署名証明書を作る。鍵は stdout で受け取り、disk に書かない。このための `child_process` は、`platform/http/certificate.ts` だけを lint の例外にした。
+- 接続数と受信の時間の上限は、[認証](auth.md) 7 章に書いた。
 - `keepAliveTimeout` は 65 秒にする。ALB の idle timeout（60 秒）より短いと、502 になることがある。
 
 ```mermaid
@@ -130,6 +134,5 @@ npm run local -- up           # アプリの資源を消して、普段の構成
 |---|---|
 | T-14 | job は `entry/worker.ts` に足し、ECS の service を作る |
 | T-15 | CSP の `connect-src` に S3 を足す（`platform/http/app.ts` と `apps/web/vite.config.ts`） |
-| 本文を受ける最初の route を作るタスク | 接続数と、request の時間の上限を決める（本文の大きさは `defineRoute` が 1 MB に制限する） |
 | T-44 | `DB_CA` に RDS の CA を渡し、`AWS_TARGET=aws` を指定する。ECS の role の信頼 policy に `aws:SourceAccount` などの条件を足す。deploy 済みの image の新しい脆弱性を定期的に検査する。AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
 | T-47 | arm64 の build と起動は未確認。`--platform linux/arm64` で build し、`cpu_architecture` を `ARM64` にする |

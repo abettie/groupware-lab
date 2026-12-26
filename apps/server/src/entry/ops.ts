@@ -6,8 +6,7 @@ import {
   describeOpsError,
   migrateAll,
   provisionPendingTenants,
-  provisionTenant,
-  registerTenant,
+  seed,
   type Failure,
   type OpsEnvironment,
 } from '../platform/ops/index.ts';
@@ -17,11 +16,6 @@ import { logUncaughtExceptions } from './lifecycle.ts';
 
 const log = createLogger({ service: 'ops' });
 logUncaughtExceptions(log);
-
-const SEED_TENANTS = [
-  { code: 'alpha', name: 'Alpha' },
-  { code: 'beta', name: 'Beta' },
-];
 
 function report(failed: Failure[]) {
   for (const { tenantId, error } of failed) {
@@ -61,12 +55,12 @@ const commands = new Map<string, Command>([
   [
     'seed',
     async (env, config) => {
-      if (config.aws.target !== 'local') throw new Error('seed は local だけで使えます');
-      for (const tenant of SEED_TENANTS) {
-        const tenantId = await registerTenant(env, tenant);
-        const result = await provisionTenant(env, tenantId);
-        log.child({ tenantId }).info('tenant_seeded', { result });
-      }
+      const users = await seed(env, config.aws.target);
+      log.info('seed_finished', { users: users.length });
+      // パスワードは log に残さず、この表で 1 回だけ表示する
+      const rows = users.map((u) => [u.tenantCode, u.loginId, u.password]);
+      const table = [['テナント', 'ログイン ID', 'パスワード'], ...rows];
+      process.stdout.write(`${table.map((row) => row.join('\t')).join('\n')}\n`);
     },
   ],
 ]);

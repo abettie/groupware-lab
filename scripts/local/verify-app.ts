@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { appUrl, waitForApp } from './app-http.ts';
 import { awsClient, type AwsClient } from './aws.ts';
@@ -49,6 +50,22 @@ async function assetsAreImmutable(config: SlotConfig): Promise<boolean> {
   );
 }
 
+/** 実在しないテナントへのログイン。共通 DB まで届くと 401 になる */
+async function loginStatus(config: SlotConfig, origin: string): Promise<number> {
+  const response = await fetch(`${appUrl(config)}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    // 何回確認しても、ログイン ID の回数の制限に当たらないようにする
+    body: JSON.stringify({
+      tenantCode: 'no-such-tenant',
+      loginId: `verify-${randomUUID()}`,
+      password: 'not-a-password',
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  return response.status;
+}
+
 async function verifyHttp(config: SlotConfig, check: Check): Promise<void> {
   await check('ALB 経由の health check が 200', async () => {
     const response = await get(config, '/api/health');
@@ -64,6 +81,12 @@ async function verifyHttp(config: SlotConfig, check: Check): Promise<void> {
       ['/api/unknown', '/assets/none.js'].map((path) => get(config, path)),
     );
     return responses.every((response) => response.status === 404);
+  });
+  await check('ALB 経由のログインは、画面の Origin だけを受け付ける', async () => {
+    const statuses = await Promise.all(
+      [appUrl(config), 'http://attacker.example'].map((origin) => loginStatus(config, origin)),
+    );
+    return statuses.join() === '401,403';
   });
 }
 

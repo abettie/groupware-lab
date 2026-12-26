@@ -90,9 +90,10 @@ flowchart LR
 
 | file | 変数 | 使う場所 |
 |---|---|---|
-| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
+| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`APP_ORIGIN`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
 | `.env.local.ops` | `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、`PGSSLMODE`、`PGSSLROOTCERT`（master） | ops と、DB を使うテストの準備だけ |
 
+- `app` の ECS task には、terraform が `APP_ORIGIN`（ALB の URL）と `TRUSTED_PROXY_HOPS=1`（ALB の 1 段）を渡す。画面は `127.0.0.1` で開く（`localhost` は Origin が一致せず、ログインできない）。task role には、SSM の `/groupware-lab/app/*` を読む権限を付ける（`infra/envs/local/app-permissions.tf`）。
 - DB へは `sslmode=verify-full` に相当する設定で接続する。CA は `DB_CA_FILE`、host 名は `127.0.0.1`。TLS なしの接続は拒否される（`rds.force_ssl=1`）。
 - master の password は RDS が Secrets Manager に作る。terraform の code と state には入らない。
 - ECS task からは、DB が terraform の output `db_address`（Floci のコンテナ名）と `db_port`、AWS の API が自動で入る `AWS_ENDPOINT_URL` で届く。host 用の `.env.local` は使わない。

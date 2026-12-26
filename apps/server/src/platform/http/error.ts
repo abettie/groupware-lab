@@ -2,6 +2,7 @@
 import type { CommonErrorCode } from '@groupware-lab/contract/common/error';
 import type { FieldErrorCode } from '@groupware-lab/contract/common/field-error';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { DbConnectTimeoutError } from '../db/index.ts';
 import { TenantUnavailableError } from '../tenant/index.ts';
 
 const commonStatuses: Record<CommonErrorCode, ContentfulStatusCode> = {
@@ -88,6 +89,10 @@ export function toAppError(error: unknown): AppError {
       return new AppError(signedOut ? 'unauthenticated' : 'unavailable');
     }
     if (error instanceof AppError) return error;
+    // 混雑なので、待てば通る
+    if (causes(error).some((e) => e instanceof DbConnectTimeoutError)) {
+      return new AppError('unavailable');
+    }
   } catch {
     // 調べると throw する値も、内容を出さずに 500 にする
   }

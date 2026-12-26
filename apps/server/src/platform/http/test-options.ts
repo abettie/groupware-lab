@@ -17,4 +17,6 @@ export const testOptions: ServeOptions = {
   },
   clock: () => new Date(0),
   log: silent,
+  appOrigin: 'http://app.example',
+  trustedProxyHops: 0,
 };

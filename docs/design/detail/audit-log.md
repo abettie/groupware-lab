@@ -149,7 +149,7 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 | `target_type`、`target_id` | 対象 |
 | `detail` | 一覧で決めた項目だけの JSON |
 | `request_id` | エラーの応答、アプリケーションログと同じ ID |
-| `ip_address` | 接続元。取り方が決まるまでは `null`（T-10、T-44） |
+| `ip_address` | 接続元（[認証](auth.md) 6 章）。分からなければ `null` |
 
 - `actor_id` と `target_id` に外部キーを付けない。対象の table は操作ごとに違い、記録を参照先の都合で失敗させないためである。
 - 操作名の値は `CHECK` で限らず、形だけを確かめる（[データモデル](../data-model.md) 3.1）。
@@ -183,14 +183,13 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 ## 6. 残る危険
 
 - アプリ用の DB user は記録を追加できるので、API の process が乗っ取られると、偽の記録は作られる。既存の記録は変えられない。
-- 共通 DB の操作した人（`systemAdmin`）は、テナントの `user` と違い、差し替えを実行時に見つけられない。T-10 で同じ照合を足す。
 - ops 用の user は table の所有者なので、変更も削除もできる。運用者を信頼する前提で、バックアップと照合して気づく。
 
 ## 7. 後のタスクへの引き継ぎ
 
 | タスク | 内容 |
 |---|---|
-| T-10 | 認証の処理（`authenticateUser`）の中で監査ログを記録しない（呼ばれた API の `audit` の宣言と合わず 500 になる）。context を request をまたいで使い回さない（500 になる）。`withUser` と同じ、システム管理者の差し替えの照合を足す。接続元は、信頼する proxy の段数だけ右から選ぶ。`auth` の残りの操作（ログアウト、制限の開始など）を一覧に足す。`readIpAddress` で接続元を決める。存在しないテナントのコードでの失敗をログに出す |
+| 認証に関わるタスク | 認証の処理（`authenticateUser`）の中で監査ログを記録しない（呼ばれた API の `audit` の宣言と合わず 500 になる）。context を request をまたいで使い回さない（500 になる）。`SystemContext` は `withSystemAdmin` で作る |
 | T-14 | job ごとに `createPublicContext` から context を作る（log に付いた tenant ID は後から変わらない）。元の request の ID は job の data に入れ、`originRequestId` としてログに出す。`entry/worker.ts` で log を渡す |
 | T-12 | ロールの名前は `contract/src/audit/user.ts` に仮で置いた。ロールの定義に合わせて 1 か所にする |
 | T-16 | テナントの操作と、ops の操作（`provision`、`migrate` など）を共通 DB に記録する。ops は `pg` の接続を直接使うので、`openControlDb` で別に記録するか、経路を足すかを決める。`bootstrap` は table を作る前なので対象にできない |

@@ -1,5 +1,6 @@
 // ほかの module が schema を作る前に設定するため、最初に読み込む
 import '../../shared/setup/zod.ts';
+import '../../shared/ui/styles.ts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

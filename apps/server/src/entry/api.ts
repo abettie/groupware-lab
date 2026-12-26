@@ -1,26 +1,48 @@
+import { fileURLToPath } from 'node:url';
+import { createAuth } from '../platform/auth/index.ts';
 import { systemClock } from '../platform/clock/index.ts';
-import { loadConfigFromProcess } from '../platform/config/index.ts';
-import { createApp, startServer, type Authenticator } from '../platform/http/index.ts';
+import { loadApiConfigFromProcess } from '../platform/config/index.ts';
+import { openControlDb } from '../platform/db/control.ts';
+import { createApp, startServer } from '../platform/http/index.ts';
 import { createLogger } from '../platform/log/index.ts';
+import { controlPasswordName, createSsmSecretStore } from '../platform/secrets/index.ts';
+import { createTenantConnections, loadTenantSchemaVersion } from '../platform/tenant/index.ts';
 import { logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
 import { apiRoutes } from './routes.ts';
 
-// ログインの実装(T-10)までは、誰も認証しない
-const authenticator: Authenticator = {
-  authenticateUser: () => Promise.resolve(undefined),
-  authenticateSystem: () => Promise.resolve(undefined),
-};
-
 // 設定の誤りは message を読む必要があるので、log の handler を入れる前に読む
-const config = loadConfigFromProcess();
+const config = loadApiConfigFromProcess();
 const log = createLogger({ service: 'api' });
 logUncaughtExceptions(log);
 const stopped = waitForStopSignal();
+
+// DB と SSM には、最初に使うときに接続する。届かなくても起動する
+const secrets = createSsmSecretStore(config.aws);
+const controlPassword = async () => {
+  const password = await secrets.get(controlPasswordName);
+  if (password === undefined) throw new Error('共通 DB の password がありません');
+  return password;
+};
+const openControl = (max: number) =>
+  openControlDb({ server: config.db, password: controlPassword, max });
+const control = openControl(config.dbControlPoolMax);
+// ログインが混んでも、ログイン済みの request が接続を待たないように分ける
+const loginControl = openControl(config.dbLoginPoolMax);
+const connections = createTenantConnections({
+  control: control.db,
+  server: config.db,
+  secrets,
+  poolMax: config.dbTenantPoolMax,
+  requiredSchemaVersion: loadTenantSchemaVersion(fileURLToPath(new URL('../..', import.meta.url))),
+});
+
 const app = createApp({
   routes: apiRoutes,
-  authenticator,
+  authenticator: createAuth({ control: control.db, loginControl: loginControl.db, connections }),
   clock: systemClock,
   log,
+  appOrigin: config.appOrigin,
+  trustedProxyHops: config.trustedProxyHops,
   webDistDir: config.webDistDir,
 });
 const server = await startServer({ app, host: config.host, port: config.port, tls: config.tls });
@@ -37,4 +59,6 @@ if (forced) {
   log.warn('api_forced_close');
   process.exit(1);
 }
+await connections.close();
+await Promise.all([control.close(), loginControl.close()]);
 log.info('api_stopped');

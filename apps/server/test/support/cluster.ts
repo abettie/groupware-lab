@@ -44,6 +44,8 @@ export interface TestCluster {
   env: OpsEnvironment & { secrets: MemorySecretStore };
   master: { user: string; password: string };
   control: ControlDb;
+  /** pool を分けた共通 DB の接続。close でまとめて閉じる */
+  openControl(max: number): ControlDb;
   connections: TenantConnections;
   /** pool の大きさなどを変えた接続管理。close でまとめて閉じる */
   createConnections(options?: {
@@ -80,19 +82,25 @@ export async function createTestCluster(): Promise<TestCluster> {
   await bootstrap(env, master);
 
   const password = async (secretName: string) => (await secrets.get(secretName)) ?? '';
-  const control = openControlDb({
-    server,
-    names: env.names,
-    password: () => password(controlPasswordName),
-    max: 2,
-  });
+  const controls: ReturnType<typeof openControlDb>[] = [];
+  const openControl = (max: number) => {
+    const opened = openControlDb({
+      server,
+      names: env.names,
+      password: () => password(controlPasswordName),
+      max,
+    });
+    controls.push(opened);
+    return opened.db;
+  };
+  const control = openControl(2);
   const managers: TenantConnections[] = [];
   const clients: pg.Client[] = [];
   const opsClients = new Map<string, pg.Client>();
 
   const createConnections: TestCluster['createConnections'] = (options = {}) => {
     const manager = createTenantConnections({
-      control: control.db,
+      control,
       server,
       secrets,
       poolMax: options.poolMax ?? 2,
@@ -124,7 +132,8 @@ export async function createTestCluster(): Promise<TestCluster> {
   return {
     env,
     master,
-    control: control.db,
+    control,
+    openControl,
     connections,
     createConnections,
     connect,
@@ -145,7 +154,7 @@ export async function createTestCluster(): Promise<TestCluster> {
     },
     async close() {
       await Promise.all(managers.map((manager) => manager.close()));
-      await control.close();
+      await Promise.all(controls.map((opened) => opened.close()));
       await Promise.all(clients.map((client) => client.end()));
     },
   };
