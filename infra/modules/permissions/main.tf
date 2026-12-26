@@ -1,0 +1,89 @@
+# アプリの IAM policy。role は、API などを動かす側が作って付ける
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+data "aws_region" "current" {}
+
+data "aws_caller_identity" "current" {}
+
+locals {
+  arn_suffix = "${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
+  parameters = "arn:aws:ssm:${local.arn_suffix}:parameter"
+  # アプリが扱うのは、テナントのファイルだけ
+  tenant_files = "${var.files_bucket_arn}/tenants/*"
+
+  read_app_parameters = {
+    Sid      = "ReadAppParameters"
+    Effect   = "Allow"
+    Action   = ["ssm:GetParameter"]
+    Resource = "${local.parameters}/groupware-lab/app/*"
+  }
+
+  statements = {
+    api = [
+      local.read_app_parameters,
+      {
+        Sid    = "ReadWriteFiles"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:PutObject",
+          "s3:AbortMultipartUpload",
+          "s3:ListMultipartUploadParts",
+        ]
+        Resource = local.tenant_files
+      },
+    ]
+    worker = [
+      local.read_app_parameters,
+      {
+        # 旧版は消せないようにして、誤りや乗っ取りで消されても戻せるようにする
+        Sid      = "DeleteFiles"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject", "s3:AbortMultipartUpload"]
+        Resource = local.tenant_files
+      },
+      {
+        # sandbox では宛先の identity にも権限が要るので、identity は絞らず、送信元を条件で絞る
+        Sid    = "SendMail"
+        Effect = "Allow"
+        Action = ["ses:SendEmail"]
+        Resource = [
+          "arn:aws:ses:${local.arn_suffix}:identity/*",
+          var.mail_configuration_set_arn,
+        ]
+        Condition = { StringEquals = { "ses:FromAddress" = var.mail_sender_address } }
+      },
+    ]
+    ops = [
+      {
+        Sid      = "ReadWriteParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:PutParameter"]
+        Resource = "${local.parameters}/groupware-lab/*"
+      },
+      {
+        Sid      = "DenyEnvironmentMarkerChange"
+        Effect   = "Deny"
+        Action   = ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"]
+        Resource = "${local.parameters}/gwlab/environment"
+      },
+    ]
+  }
+}
+
+resource "aws_iam_policy" "this" {
+  for_each = local.statements
+
+  name = "${var.name}-${each.key}"
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = each.value
+  })
+}

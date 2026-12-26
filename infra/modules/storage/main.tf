@@ -60,6 +60,36 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
       days_after_initiation = 7
     }
   }
+
+  # 利用者が削除したファイルの旧版を消す(基本設計書 5.3)
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+
+  rule {
+    id     = "intelligent-tiering"
+    status = "Enabled"
+
+    filter {}
+
+    transition {
+      days          = 0
+      storage_class = "INTELLIGENT_TIERING"
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.this]
 }
 
 resource "aws_s3_bucket_policy" "tls_only" {
@@ -78,4 +108,15 @@ resource "aws_s3_bucket_policy" "tls_only" {
   })
 
   depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+# bucket を消す、作り直す plan を、plan の時点で止める
+resource "terraform_data" "protection" {
+  count = var.deletion_protection ? 1 : 0
+
+  triggers_replace = aws_s3_bucket.this.id
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

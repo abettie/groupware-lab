@@ -11,4 +11,14 @@ variable "require_tls" {
 variable "force_destroy" {
   type    = bool
   default = false
+
+  validation {
+    condition     = !var.deletion_protection || !var.force_destroy
+    error_message = "削除を保護する bucket は、中身ごと消せるようにしない。"
+  }
+}
+
+variable "deletion_protection" {
+  type    = bool
+  default = true
 }

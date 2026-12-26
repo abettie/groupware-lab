@@ -17,3 +17,7 @@ output "private_subnet_ids" {
 output "security_group_ids" {
   value = module.network.security_group_ids
 }
+
+output "mail_dns_records" {
+  value = module.mail.dns_records
+}
