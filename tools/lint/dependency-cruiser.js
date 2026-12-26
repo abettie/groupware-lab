@@ -123,8 +123,13 @@ export default {
       comment:
         'src の外の code には層の規則が効きません。参照するものは src の中に置いてください。',
       severity: 'error',
-      from: { path: '^apps/(server|web)/src/', pathNot: testFile },
-      to: { path: '^apps/$1/', pathNot: '^apps/$1/src/' },
+      from: { path: '^(apps|packages)/[^/]+/src/', pathNot: testFile },
+      // package、Node.js の module、解決できない import は、ほかの規則が調べる
+      to: {
+        pathNot: '^(apps|packages)/[^/]+/src/|(^|/)node_modules/',
+        dependencyTypesNot: ['core'],
+        couldNotResolve: false,
+      },
     },
     {
       name: 'config-only-from-entry',

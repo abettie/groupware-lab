@@ -43,6 +43,16 @@ const violations: Case[] = [
   ['local/no-env-access', server, "export const a = import('node:process');"],
   ['local/no-env-access', http, 'export const a = process.env.HOST;'],
   ['local/no-env-access', web, 'export const a = process.env.HOST;'],
+  [
+    'local/no-env-access',
+    'apps/server/src/features/schedule/schedule.config.ts',
+    'export const a = process.env.HOST;',
+  ],
+  [
+    'local/no-env-access',
+    'apps/web/src/features/schedule/schedule.config.ts',
+    'export const a = process.env.HOST;',
+  ],
   ['local/no-import-meta-env', web, 'export const a = import.meta.env.MODE;'],
   ['local/no-import-meta-env', web, 'const { env } = import.meta; export const a = env;'],
   ['local/no-ambient-now', server, 'export const a = new Date();'],

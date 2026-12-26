@@ -74,6 +74,8 @@ const cases: Record<string, string[]> = {
   'web-src-outside-layout-to': ['outside-layout'],
   'web-features-file': ['outside-layout'],
   'server-src-to-outside-src': ['src-imports-only-src'],
+  'server-src-via-scripts': ['src-imports-only-src'],
+  'contract-src-to-outside-src': ['src-imports-only-src'],
   'config-value-outside-entry': ['config-only-from-entry'],
   'web-node-module': ['web-no-node-modules'],
   'web-test-support-from-src': ['test-support-only-from-tests'],

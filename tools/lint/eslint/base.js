@@ -32,7 +32,7 @@ export default defineConfig(
   {
     files: ['apps/**', 'packages/**'],
     // 道具の設定と DB を使うテストは、アプリの code ではないので環境変数を直接読める
-    ignores: ['apps/server/test/**', '**/*.config.ts'],
+    ignores: ['apps/server/test/**', 'apps/*/*.config.ts'],
     rules: { 'local/no-env-access': 'error' },
   },
   // JS の file も型チェック(checkJs)の対象で、未定義の名前はそちらで分かる
