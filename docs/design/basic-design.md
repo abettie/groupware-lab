@@ -369,7 +369,7 @@ sequenceDiagram
 - 添付を見る権限は、保存の共通部品では判定しない。掲示板、メッセージなどの各機能が自分の認可を終えてから、URL の発行を呼ぶ。ファイルの ID だけで取得できる共通の API は作らない。
 - 途中で止まった分割送信は lifecycle（7 日）で、「送信中」のまま残った object は worker で片付ける。
 - bucket は公開せず、保存時の暗号化は SSE-S3（追加費用なし）とする。TLS でない通信は bucket policy で拒否する。
-- S3 はアプリと別の origin なので、利用者の HTML や SVG はアプリの権限で動かない。取得は原則として `Content-Disposition: attachment` にする。
+- S3 はアプリと別の origin なので、利用者の HTML や SVG はアプリの権限で動かない。取得は必ず `Content-Disposition: attachment` にする。
 - テナントごとの bucket と KMS の鍵は採用しない。テナントの作成のたびに AWS の資源と権限が増え、アプリの権限は結局すべての bucket に及ぶためである。
 - S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増え、Floci では拒否を確かめられないため、初期は採用しない。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストし、T-43 で採否を再検討する。
 
@@ -562,7 +562,7 @@ apps/
   web/                      画面（React）
     src/
       features/{機能}/       画面、部品、API の呼び出し。route と menu の定義を持つ
-      shared/               共通 UI（対象者の選択、添付など）、API client、レイアウト
+      shared/               共通 UI（添付、日時入力など）、API client、レイアウト
   server/                   API、worker、ops（1 つの image）
     Dockerfile              画面の build 結果も含める
     src/
@@ -601,8 +601,8 @@ flowchart LR
 
 - `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
 - ユーザー、ロール、session の table と読み書きの関数は `platform/auth` と `platform/authz` が持つ。ユーザー管理（T-17）とテナントの作成（T-16）は、その関数を使う。
-- `schema.ts` に限り、外部キーのための機能間の参照を許す。ほかの機能の table を直接問い合わせることは禁止する。
-- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → `directory`（組織とグループ）・通知 → `platform`。通知は業務機能を参照しない。ここにない機能（掲示板、メッセージなど）も、`directory` と通知だけを参照する。機能の名前は[画面と機能の一覧](screens-and-features.md) 5 章による。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
+- `schema.ts` に限り、外部キーのための機能間の参照を許す。循環の検査からも `schema.ts` を除く（設備の予約が予定を参照するため）。table は `index.ts` から公開しない。ほかの機能の table を直接問い合わせることは禁止する。
+- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → `directory`（組織とグループ）・通知 → `platform`。通知は業務機能を参照しない。ここにない機能（掲示板、メッセージなど）も、`directory` と通知だけを参照する。機能の名前は[画面と機能の一覧](screens-and-features.md) 5 章による。設備は予約者と時間帯だけを返し、予定の件名は出さない。
 - ほかの機能から呼ばれる書き込みの関数は `(ctx, tx, input)` を受け取り、自分では transaction を始めない。予定と設備の同時予約（T-26）を 1 つの transaction にするためである。
 - 機能ごとに file を分け、並行するタスクが同じ file を触る機会を減らす。共通の一覧（route、menu、権限、通知）への追加は 1 行で済むようにする。
 
@@ -649,14 +649,27 @@ export const createEventRoute = defineRoute({
 // service.ts: 行ごとの認可と transaction
 export async function createEvent(ctx: UserContext, input: CreateEventInput) {
   return ctx.db.transaction(async (tx) => {
-    const row = await insertEvent(ctx, tx, input);
+    // 入力の ID はそのまま使わず、存在する有効なユーザーに展開する
+    const attendeeIds = await resolveAudience(ctx, tx, input.attendees);
+    const row = await insertEvent(ctx, tx, input, attendeeIds);
     await notify(ctx, tx, {
-      type: 'event-invited',
-      recipientIds: input.attendeeIds,
+      type: 'event_invited',
+      recipientIds: attendeeIds,
       title: row.title,
       targetId: row.id,
     });
     return toEventOutput(row); // 日時の変換はここで行う
+  });
+}
+
+export async function updateEvent(ctx: UserContext, id: string, input: UpdateEventInput) {
+  return ctx.db.transaction(async (tx) => {
+    const row = await findVisibleEvent(ctx, tx, id); // visibleEvent(ctx) の条件つき
+    if (!row) throw new AppError('not_found');
+    if (!canEditEvent(ctx, row)) throw new AppError('forbidden');
+    const updated = await updateEventRow(ctx, tx, id, input); // WHERE version = input.version
+    if (!updated) throw new AppError('version_conflict');
+    return toEventOutput(updated);
   });
 }
 ```
@@ -674,7 +687,7 @@ route が増えると型の計算が重くなるため、機能ごとに client 
 | 画面 | Vitest、Testing Library | 部品の動作 | 使わない |
 | E2E | Playwright | 主要な操作。PC とスマートフォンの幅 | local の全構成 |
 
-機能タスクで必ず確認する項目は、[API と処理の規則](api-conventions.md) 10 章にまとめた。
+機能タスクで必ず確認する項目は、[API と処理の規則](api-conventions.md) 11 章にまとめた。
 
 DB を mock にしない。制約、権限、分離が結果に関わるためである。Floci で確認できないもの（IAM、security group、暗号化、CloudFront のキャッシュ）は dev で確認する（T-52）。
 
