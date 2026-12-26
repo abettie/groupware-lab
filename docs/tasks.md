@@ -239,6 +239,7 @@ flowchart LR
 - タスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。
 - pg-boss の version を上げるときは、async-mail.md 8 章の手順（migration の先頭の検査 SQL）に必ず従う。
 - この PC（WSL）の時計は、約 31 秒ごとに約 1.2 秒戻ることがある（T-14 で計測）。作成順に頼るテストがまれに失敗する。
+- `apps/server/src/entry` では `process.exit` を直接呼ばず、`exitAfterLog` を使う（T-54）。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
 - PR は CI の `ci-ok` の成功を確認してからマージする（[CI の設計](design/detail/ci.md)）。`--admin` や API でのマージはしない。`master` への push のたびに進行中の PR が古くなるので、文書の push はまとめる。
@@ -302,7 +303,7 @@ flowchart LR
 | T-51 | スマートフォン表示の横断確認 | MOB-1, NFR-12 | T-21, T-28, T-34, T-36, T-40, T-41 | T-48, T-50 | 未着手 | - | - |
 | T-52 | dev 環境の構築と結合確認 | INF-1, INF-3, INF-4, NFR-1, NFR-10, NFR-11 | T-45, T-46, T-47, T-49 | 不可 | 未着手 | - | - |
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
-| T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 進行中 | - | - |
+| T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 完了 | #32 | #33 |
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
@@ -966,6 +967,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: stdout の読み手が先に消えると、worker が SIGTERM で終了しない問題（T-14 で 3 回中 3 回再現。共通の logger が原因の見込み）の原因を特定して直す。API でも起きるかを確認し、起きれば直す。
 - やらないこと: ログの形式や項目の変更。
 - 成果物: 修正と、再発を検出するテスト。
+- 残る問題: 読み手が残ったまま読まない場合は、ログが pipe に溜まると終了しない。ECS では 30 秒で強制終了されるため、対応しない（ログの library の更新時に見直す）。
 - 完了条件: stdout の読み手が消えた状態でも、worker と API が期限内に終了する。
 - 主な変更先: `apps/server` の logger と起動 file
 - セキュリティ: ログの伏せ字と許可制の項目を変えない。
