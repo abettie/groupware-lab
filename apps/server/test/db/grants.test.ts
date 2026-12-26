@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemClock } from '../../src/platform/clock/index.ts';
 import { setUpTenantDatabase } from '../../src/platform/ops/databases.ts';
 import { migrateAll } from '../../src/platform/ops/index.ts';
 import { inspect } from '../../src/platform/ops/inspect.ts';
@@ -8,6 +7,7 @@ import type { TableClasses } from '../../src/platform/ops/tables.ts';
 import { tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { codeOf, messageOf, unavailableReason } from '../support/errors.ts';
+import { testContext } from '../support/context.ts';
 
 let cluster: TestCluster;
 let a: TestTenant;
@@ -144,7 +144,7 @@ describe('分離の検査', () => {
       expect(await messageOf(setUp(a))).toContain(violation);
       expect(await schemaVersion(a)).toBeNull();
       const connections = cluster.createConnections();
-      expect(await unavailableReason(connections.open(a.id, { now: systemClock() }))).toBe(
+      expect(await unavailableReason(connections.open(a.id, testContext()))).toBe(
         'schema_outdated',
       );
       // migrate でも止まり、ほかのテナントは実行しない

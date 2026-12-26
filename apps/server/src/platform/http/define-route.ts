@@ -1,4 +1,9 @@
 // API の定義(docs/design/basic-design.md 9 章、api-conventions.md)
+import {
+  controlAuditActions,
+  tenantAuditActions,
+  type AuditActionName,
+} from '@groupware-lab/contract/audit';
 import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { Hono } from 'hono';
 import type { BlankEnv, BlankSchema, Schema } from 'hono/types';
@@ -18,6 +23,17 @@ export type ContextOf<A extends Access> = A extends 'public'
     : UserContext;
 
 export type RouteContext = PublicContext | UserContext | SystemContext;
+
+type ActionNames = readonly [AuditActionName, ...AuditActionName[]];
+
+/** 成功する処理が記録する監査ログ。配列は必ず 1 つ以上、when は記録しないこともある */
+export type RouteAudit =
+  'none' | ActionNames | { readonly when: string; readonly actions: ActionNames };
+
+/** 変更する API は、監査ログの宣言を省けない */
+type AuditDeclaration<M extends HttpMethod> = M extends 'get'
+  ? { readonly audit?: RouteAudit }
+  : { readonly audit: RouteAudit };
 
 export interface RequestSchemas {
   readonly params?: z.ZodType;
@@ -70,6 +86,7 @@ export interface Route<
   readonly request: Req;
   readonly response: Res;
   readonly status: Res extends null ? 204 : S;
+  readonly audit: RouteAudit;
   // こちらは method の書き方にして、どの route も AnyRoute に入るようにする
   handler(ctx: ContextOf<A>, input: ParsedInput<Req>): unknown;
 }
@@ -81,6 +98,7 @@ export interface AnyRoute {
   readonly request: RequestSchemas;
   readonly response: z.ZodType | null;
   readonly status: SuccessStatus | 204;
+  readonly audit: RouteAudit;
   handler(ctx: RouteContext, input: unknown): unknown;
 }
 
@@ -99,7 +117,23 @@ function objectKeys(schema: z.core.$ZodType): string[] | undefined {
   return def.type === 'object' ? Object.keys(def.shape) : undefined;
 }
 
-function check(route: AnyRoute, status: SuccessStatus | undefined): void {
+function checkAudit(
+  { path, audit }: AnyRoute,
+  declared: boolean,
+  fail: (reason: string) => never,
+): void {
+  if (!declared) fail('GET 以外は audit を指定してください');
+  if (audit === 'none') return;
+  const actions = 'actions' in audit ? audit.actions : audit;
+  if ('when' in audit && !audit.when) fail('audit の when に、記録する条件を書いてください');
+  if (actions.length === 0) fail('audit の操作がありません。記録しない場合は none にしてください');
+  const list = path.startsWith('/api/system/') ? controlAuditActions : tenantAuditActions;
+  if (actions.some((action) => !Object.hasOwn(list, action))) {
+    fail('audit に指定できるのは、この path の監査ログの一覧にある操作だけです');
+  }
+}
+
+function check(route: AnyRoute, status: SuccessStatus | undefined, auditDeclared: boolean): void {
   const { method, path, access, request, response } = route;
   const fail = (reason: string): never => {
     throw new Error(`route ${method.toUpperCase()} ${path}: ${reason}`);
@@ -138,6 +172,19 @@ function check(route: AnyRoute, status: SuccessStatus | undefined): void {
     }
   }
   if (response) checkResponseSchema(response);
+  checkAudit(route, auditDeclared, fail);
+}
+
+function freezeAudit(audit: RouteAudit): RouteAudit {
+  if (audit === 'none') return audit;
+  const copy = (names: ActionNames): ActionNames => {
+    const copied: ActionNames = [...names];
+    return Object.freeze(copied);
+  };
+  if ('actions' in audit) {
+    return Object.freeze({ when: audit.when, actions: copy(audit.actions) });
+  }
+  return copy(audit);
 }
 
 export function defineRoute<
@@ -147,8 +194,10 @@ export function defineRoute<
   Res extends z.ZodType | null,
   Req extends RequestSchemas = object,
   const S extends SuccessStatus = 200,
->(definition: RouteDefinition<M, P, A, Req, Res, S>): Route<M, P, A, Req, Res, S> {
-  const { method, path, access, response, status, handler } = definition;
+>(
+  definition: RouteDefinition<M, P, A, Req, Res, S> & AuditDeclaration<M>,
+): Route<M, P, A, Req, Res, S> {
+  const { method, path, access, response, status, handler, audit } = definition;
   const route = Object.freeze({
     method,
     path,
@@ -156,9 +205,10 @@ export function defineRoute<
     request: Object.freeze({ ...definition.request }) as Req,
     response,
     status: (response === null ? 204 : (status ?? 200)) as Res extends null ? 204 : S,
+    audit: freezeAudit(audit ?? 'none'),
     handler,
   });
-  check(route, status);
+  check(route, status, method === 'get' || 'audit' in definition);
   definedRoutes.add(route);
   return route;
 }

@@ -1,10 +1,14 @@
 // route を Hono に登録して実行する。/api の route を足してよいのはこの file だけ
+import { isIP } from 'node:net';
 import { toFieldErrorCode } from '@groupware-lab/contract/common/field-error';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
+import { recordedActions } from '../audit/index.ts';
 import type { Clock } from '../clock/index.ts';
+import type { Logger } from '../log/index.ts';
 import {
   assertContext,
+  createPublicContext,
   type PublicContext,
   type SystemContext,
   type UserContext,
@@ -19,46 +23,61 @@ interface Credentials {
   readonly context: PublicContext;
 }
 
+/** 認証の結果が、この request の context から作ったものであることを確かめる */
+function assertSameRequest(ctx: PublicContext, context: PublicContext): void {
+  // 前の request の context を使い回すと、ID と時刻が混ざる
+  if (ctx.request !== context.request || ctx.now !== context.now) {
+    throw new Error('認証の結果が、この request の context ではありません');
+  }
+}
+
 /** 認証できなければ undefined を返す */
 export interface Authenticator {
   authenticateUser(credentials: Credentials): Promise<UserContext | undefined>;
   authenticateSystem(credentials: Credentials): Promise<SystemContext | undefined>;
 }
 
-export interface ErrorInfo {
-  readonly requestId: string;
-  readonly method: string;
-  /** 定義の path。実際の path は、ID を含むので渡さない */
-  readonly path: string;
-}
-
 export interface ServeOptions {
   readonly routes: readonly AnyRoute[];
   readonly authenticator: Authenticator;
   readonly clock: Clock;
-  readonly onError: (error: unknown, info: ErrorInfo) => void;
+  readonly log: Logger;
+  /** 利用者の IP address の取り方。指定がなければ記録しない */
+  readonly readIpAddress?: (headers: Headers) => string | null;
 }
 
 const maxBodyBytes = 1024 * 1024;
 const maxFieldErrors = 100;
 
+function createContext(
+  { clock, log, readIpAddress }: ServeOptions,
+  headers?: Headers,
+): PublicContext {
+  const ip = (headers && readIpAddress?.(headers)) ?? '';
+  // zone ID(%eth0)の付いた address は、DB の inet に入らない
+  const ipAddress = isIP(ip) && !ip.includes('%') ? ip : null;
+  return createPublicContext({ now: clock(), log, ipAddress });
+}
+
 async function authorize(
   route: AnyRoute,
   headers: Headers,
-  { authenticator, clock }: ServeOptions,
+  context: PublicContext,
+  { authenticator }: ServeOptions,
 ): Promise<RouteContext> {
   const { access } = route;
-  const context: PublicContext = Object.freeze({ now: clock() });
   if (access === 'public') return context;
   if (access === 'system_admin') {
     const system = await authenticator.authenticateSystem({ headers, context });
     if (!system) throw new AppError('unauthenticated');
+    assertSameRequest(system, context);
     return system;
   }
   const ctx = await authenticator.authenticateUser({ headers, context });
   if (!ctx) throw new AppError('unauthenticated');
   // 認証の実装が値を差し替えた context は使わない
   assertContext(ctx);
+  assertSameRequest(ctx, context);
   if (access !== 'signed_in' && !ctx.user.permissions.has(access.permission)) {
     throw new AppError('forbidden');
   }
@@ -131,27 +150,78 @@ async function readInput(route: AnyRoute, c: Context): Promise<Record<string, un
   return input;
 }
 
-async function run(route: AnyRoute, c: Context, options: ServeOptions): Promise<Response> {
-  const ctx = await authorize(route, c.req.raw.headers, options);
+/** 成功した処理の記録が、route の宣言のとおりであることを確かめる */
+function assertAudited({ audit }: AnyRoute, request: PublicContext['request']): void {
+  const recorded = [...recordedActions(request)];
+  const declared: readonly string[] =
+    audit === 'none' ? [] : 'actions' in audit ? audit.actions : audit;
+  if (recorded.some((action) => !declared.includes(action))) {
+    throw new Error('route の audit にない操作を記録しました');
+  }
+  if (Array.isArray(audit) && recorded.length === 0) {
+    throw new Error('監査ログを記録していません');
+  }
+}
+
+/** 1 つの request の、log に出す内容 */
+interface Exchange {
+  readonly c: Context;
+  /** 定義の path。実際の path は、ID を含むので出さない */
+  readonly path: string;
+  readonly base: PublicContext;
+  readonly startedAt: number;
+  /** 認証の後は、テナントが分かる log にする */
+  log: Logger;
+}
+
+const startExchange = (c: Context, path: string, base: PublicContext): Exchange => ({
+  c,
+  path,
+  base,
+  startedAt: performance.now(),
+  log: base.log,
+});
+
+function finish(
+  { c, path, startedAt, log }: Exchange,
+  status: number,
+  failure?: { error: unknown; code: string },
+): void {
+  const fields = {
+    method: c.req.method,
+    path,
+    status,
+    ...(failure && { code: failure.code }),
+    durationMs: Math.round(performance.now() - startedAt),
+  };
+  if (status >= 500) log.error('request_failed', failure?.error, fields);
+  // 監視の成功は、数が多いので出さない
+  else if (failure || path !== '/api/health') log.info('request_completed', fields);
+}
+
+async function run(route: AnyRoute, exchange: Exchange, options: ServeOptions): Promise<Response> {
+  const { c, base } = exchange;
+  const ctx = await authorize(route, c.req.raw.headers, base, options);
+  if (route.access !== 'public') exchange.log = ctx.log;
   const input = await readInput(route, c);
   const result = await route.handler(ctx, input);
+  assertAudited(route, base.request);
   if (route.response === null) return c.body(null, 204);
   // 違反は server の誤りなので、そのまま投げて 500 にする
   const output = await route.response.parseAsync(result);
   return c.json(output as object, route.status === 204 ? 200 : route.status);
 }
 
-function errorResponse(
-  c: Context,
-  error: unknown,
-  path: string,
-  onError: ServeOptions['onError'],
-): Response {
-  const requestId = crypto.randomUUID();
+function errorResponse(exchange: Exchange, error: unknown): Response {
+  const { c, base } = exchange;
   const appError = toAppError(error);
-  if (appError.status >= 500) onError(error, { requestId, method: c.req.method, path });
+  finish(exchange, appError.status, { error, code: appError.code });
   const fields = appError instanceof InvalidInputError ? { fields: appError.fields } : {};
-  return c.json({ error: { code: appError.code, requestId, ...fields } }, appError.status);
+  if (appError.retryAfterSeconds !== undefined) {
+    c.header('Retry-After', String(appError.retryAfterSeconds));
+  }
+  const body = { code: appError.code, requestId: base.request.id, ...fields };
+  return c.json({ error: body }, appError.status);
 }
 
 /** 同じ位置では、固定の文字列が :name より先になる並び順の key */
@@ -162,7 +232,7 @@ const priority = ({ path }: AnyRoute) =>
     .join('/');
 
 export function serveRoutes(app: Hono, options: ServeOptions): void {
-  const { routes, onError } = options;
+  const { routes } = options;
   const registered = new Set<string>();
   // Hono は登録順に照合するので、定義の順に関係なく固定の path が先に当たるようにする
   const ordered = routes.toSorted((a, b) => (priority(a) < priority(b) ? -1 : 1));
@@ -174,15 +244,23 @@ export function serveRoutes(app: Hono, options: ServeOptions): void {
     registered.add(key);
 
     app.on(route.method.toUpperCase(), route.path, async (c) => {
+      const exchange = startExchange(c, route.path, createContext(options, c.req.raw.headers));
       try {
-        return await run(route, c, options);
+        const response = await run(route, exchange, options);
+        finish(exchange, response.status);
+        return response;
       } catch (error) {
-        return errorResponse(c, error, route.path, onError);
+        return errorResponse(exchange, error);
       }
     });
   }
 
-  app.all('/api/*', (c) => errorResponse(c, new AppError('not_found'), '/api/*', onError));
+  app.all('/api/*', (c) => {
+    const exchange = startExchange(c, '/api/*', createContext(options, c.req.raw.headers));
+    return errorResponse(exchange, new AppError('not_found'));
+  });
   // route の外(middleware)の error も、内容を出さずに同じ形にする
-  app.onError((error, c) => errorResponse(c, error, '(route の外)', onError));
+  app.onError((error, c) =>
+    errorResponse(startExchange(c, '(route の外)', createContext(options)), error),
+  );
 }

@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { TenantUnavailableError } from '../tenant/index.ts';
 import { createApp } from './app.ts';
 import { defineRoute, type AnyRoute } from './define-route.ts';
-import { AppError, describeError } from './error.ts';
-import type { ServeOptions } from './serve-routes.ts';
+import { createLogger } from '../log/index.ts';
+import { AppError, convertViolation } from './error.ts';
+import type { Authenticator, ServeOptions } from './serve-routes.ts';
 
 // context の値の組の検査は、本物の context が必要なので test/db/context.test.ts で確かめる
 vi.mock('../tenant/index.ts', async (importOriginal) => ({
@@ -13,25 +14,32 @@ vi.mock('../tenant/index.ts', async (importOriginal) => ({
 }));
 
 const now = new Date('2026-01-01T00:00:00.000Z');
-const user = { now, user: { permissions: new Set(['bbs.use']) } };
-const system = { now, systemAdmin: { id: 'a' } };
+const user = { user: { permissions: new Set(['bbs.use']) } };
+const system = { systemAdmin: { id: 'a' } };
 
 const Text = z.string().max(100);
 const PostInput = z.strictObject({ title: Text.min(1), tags: z.array(Text).max(2) });
 
-function setup(routes: readonly AnyRoute[], signedIn = true) {
+function setup(routes: readonly AnyRoute[], signedIn = true, options: Partial<ServeOptions> = {}) {
   // context は型の brand があるため、mock の戻り値にする
-  const authenticateUser = vi.fn().mockResolvedValue(signedIn ? user : undefined);
-  const authenticateSystem = vi.fn().mockResolvedValue(signedIn ? system : undefined);
+  const as = (identity: object) =>
+    vi
+      .fn()
+      .mockImplementation(({ context }: { context: object }) =>
+        Promise.resolve(signedIn ? { ...context, ...identity } : undefined),
+      );
+  const authenticateUser = as(user);
+  const authenticateSystem = as(system);
   const clock = vi.fn(() => now);
-  const onError = vi.fn<ServeOptions['onError']>();
-  const app = createApp({
-    routes,
-    authenticator: { authenticateUser, authenticateSystem },
-    clock,
-    onError,
+  const lines: string[] = [];
+  const log = createLogger({
+    service: 'test',
+    destination: { write: (line: string) => void lines.push(line) },
   });
-  return { app, authenticateUser, clock, onError };
+  const logged = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  const authenticator: Authenticator = { authenticateUser, authenticateSystem };
+  const app = createApp({ routes, authenticator, clock, log, ...options });
+  return { app, authenticateUser, clock, lines, logged };
 }
 
 const json = (body: string, type = 'application/json; charset=utf-8') => ({
@@ -43,6 +51,7 @@ const json = (body: string, type = 'application/json; charset=utf-8') => ({
 const create = vi.fn();
 const createPost = defineRoute({
   method: 'post',
+  audit: 'none',
   path: '/api/posts',
   access: { permission: 'bbs.use' },
   request: { json: PostInput },
@@ -82,7 +91,9 @@ describe('route の実行', () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ title: 'a' });
     expect(clock).toHaveBeenCalledTimes(1);
-    expect(authenticateUser).toHaveBeenCalledWith(expect.objectContaining({ context: { now } }));
+    expect(authenticateUser).toHaveBeenCalledWith(
+      expect.objectContaining({ context: expect.objectContaining({ now }) as object }),
+    );
   });
 
   it('認証できなければ、入力より先に 401', async () => {
@@ -95,6 +106,7 @@ describe('route の実行', () => {
   it('権限がなければ 403', async () => {
     const route = defineRoute({
       method: 'post',
+      audit: 'none',
       path: '/api/users',
       access: { permission: 'user.manage' },
       response: null,
@@ -109,6 +121,7 @@ describe('route の実行', () => {
   it('system_admin は system の認証を使う', async () => {
     const route = defineRoute({
       method: 'delete',
+      audit: 'none',
       path: '/api/system/tenants',
       access: 'system_admin',
       response: null,
@@ -154,6 +167,7 @@ describe('route の実行', () => {
   it('fields は先頭の 100 件まで', async () => {
     const route = defineRoute({
       method: 'post',
+      audit: 'none',
       path: '/api/many',
       access: 'public',
       request: { json: z.strictObject({ a: z.array(z.boolean()).max(1000) }) },
@@ -263,12 +277,12 @@ describe('route の実行', () => {
       response: z.object({ a: z.string().min(1) }),
       handler: () => ({ a: '' }),
     });
-    const { app, onError } = setup([route]);
+    const { app, logged } = setup([route]);
 
     const res = await app.request('/api/bad');
 
     expect(res.status).toBe(500);
-    expect(onError).toHaveBeenCalledOnce();
+    expect(logged()).toMatchObject([{ level: 'error', event: 'request_failed' }]);
   });
 
   const errors: [name: string, error: unknown, status: number, code: string, logged: boolean][] = [
@@ -293,18 +307,47 @@ describe('route の実行', () => {
   ];
 
   it.each(errors)('%sを応答に変える', async (_name, error, status, code, logged) => {
-    const { app, onError } = setup([failing(error)]);
+    const { app, logged: entries } = setup([failing(error)]);
 
     const res = await app.request('/api/fail/secret-id');
     const body = await errorBody(res);
 
     expect(res.status).toBe(status);
     expect(body).toEqual({ code, requestId: body.requestId });
-    expect(onError.mock.calls).toEqual(
-      logged
-        ? [[error, { requestId: body.requestId, method: 'GET', path: '/api/fail/:failId' }]]
-        : [],
-    );
+    expect(entries()).toMatchObject([
+      {
+        level: logged ? 'error' : 'info',
+        event: logged ? 'request_failed' : 'request_completed',
+        requestId: body.requestId,
+        method: 'GET',
+        path: '/api/fail/:failId',
+        status,
+        code,
+      },
+    ]);
+  });
+
+  it.each([
+    ['user', 'signed_in', '/api/reused'],
+    ['system', 'system_admin', '/api/system/reused'],
+  ] as const)('%s の認証が、別の request の context を返すと 500', async (_name, access, path) => {
+    const handler = vi.fn(() => undefined);
+    const route = defineRoute({ method: 'get', path, access, response: null, handler });
+    const identity = access === 'signed_in' ? user : system;
+    const request = { id: 'previous', ipAddress: null };
+
+    for (const stale of [{ request }, { now: new Date(now) }]) {
+      const reuse = ({ context }: { context: object }) =>
+        Promise.resolve({ ...context, ...identity, ...stale });
+      const authenticator = {
+        authenticateUser: vi.fn().mockImplementation(reuse),
+        authenticateSystem: vi.fn().mockImplementation(reuse),
+      };
+      const res = await setup([route], true, { authenticator }).app.request(path);
+
+      expect(res.status).toBe(500);
+    }
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('存在しない API は共通の形の 404', async () => {
@@ -328,17 +371,172 @@ describe('route の実行', () => {
   });
 });
 
-describe('describeError', () => {
-  it('message を含めず、name と DB の code、テナントの理由だけを返す', () => {
-    const cause = Object.assign(new Error('secret'), { code: '23505' });
+describe('log', () => {
+  const route = defineRoute({
+    method: 'get',
+    path: '/api/posts/:postId',
+    access: 'signed_in',
+    request: { params: z.strictObject({ postId: Text }) },
+    response: null,
+    handler: () => undefined,
+  });
 
-    expect(describeError(new Error('secret', { cause }))).toEqual({
-      name: 'Error',
-      dbCode: '23505',
+  it('成功は 1 回だけ、定義の path で出し、実際の path と query は出さない', async () => {
+    const { app, lines, logged } = setup([route]);
+
+    await app.request('/api/posts/private-id?q=private-query');
+
+    expect(logged()).toMatchObject([
+      { level: 'info', event: 'request_completed', path: '/api/posts/:postId', status: 204 },
+    ]);
+    expect(logged()[0]).toHaveProperty('durationMs');
+    expect(logged()[0]).not.toHaveProperty('code');
+    expect(lines.join()).not.toContain('private');
+  });
+
+  it('health の成功は出さない', async () => {
+    const { app, logged } = setup([]);
+
+    expect((await app.request('/api/health')).status).toBe(200);
+    expect(logged()).toEqual([]);
+  });
+
+  it('request ごとに違う ID を、server が作る', async () => {
+    const { app, logged } = setup([route]);
+    const headers = { 'x-request-id': 'from-client' };
+
+    await app.request('/api/posts/a', { headers });
+    await app.request('/api/posts/a', { headers });
+
+    const ids = logged().map((line) => line['requestId']);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain('from-client');
+  });
+
+  it.each([
+    ['192.0.2.1', '192.0.2.1'],
+    ['2001:db8::1', '2001:db8::1'],
+    ['fe80::1%eth0', null],
+    ['192.0.2.1, 10.0.0.1', null],
+    ['private', null],
+    [null, null],
+  ])('IP address の %j は %j になる', async (value, expected) => {
+    let ipAddress: string | null | undefined;
+    const probe = defineRoute({
+      method: 'get',
+      path: '/api/ip',
+      access: 'public',
+      response: null,
+      handler: (ctx) => {
+        ipAddress = ctx.request.ipAddress;
+        return undefined;
+      },
     });
-    expect(describeError(new TenantUnavailableError('connection_failed'))).toEqual({
-      name: 'TenantUnavailableError',
-      reason: 'connection_failed',
+
+    await setup([probe], true, { readIpAddress: () => value }).app.request('/api/ip');
+
+    expect(ipAddress).toBe(expected);
+  });
+});
+
+describe('AppError', () => {
+  it.each(['Bad', 'duplicate key value: a', '', 'a'.repeat(65), '1a'])(
+    'code にできない %j は throw し、message に値を入れない',
+    (code) => {
+      expect(() => new AppError(code)).toThrow(/^AppError の code の形式が違います$/);
+    },
+  );
+
+  it('retryAfterSeconds は Retry-After にする', async () => {
+    const error = new AppError('rate_limited', { retryAfterSeconds: 30 });
+    const res = await setup([failing(error)]).app.request('/api/fail/a');
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('30');
+  });
+});
+
+describe('convertViolation', () => {
+  const codes = { posts_title_uq: 'title_taken' };
+  const violation = (code: string, constraint: string) =>
+    new Error('query', { cause: Object.assign(new Error('db'), { code, constraint }) });
+  const run = (error: Error) => convertViolation(codes, () => Promise.reject(error));
+
+  it('対応表にある制約の違反は、code にする', async () => {
+    const error = violation('23505', 'posts_title_uq');
+
+    await expect(run(error)).rejects.toMatchObject({
+      name: 'AppError',
+      code: 'title_taken',
+      status: 409,
+      cause: error,
     });
+  });
+
+  it.each([
+    violation('23505', 'other_uq'),
+    violation('23505', 'constructor'),
+    violation('42501', 'posts_title_uq'),
+  ])('ほかは、元の error のまま投げる', async (error) => {
+    await expect(run(error)).rejects.toBe(error);
+  });
+
+  it('成功した値は返す', async () => {
+    await expect(convertViolation(codes, () => Promise.resolve(1))).resolves.toBe(1);
+  });
+});
+
+describe('応答と log に内容を出さない', () => {
+  const secret = 'S3cretValue';
+  const throwing = (key: string) =>
+    Object.defineProperty(new Error('x'), key, {
+      get() {
+        throw new Error(secret);
+      },
+    });
+  const revoked = () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    return proxy;
+  };
+
+  const values: [name: string, value: () => unknown][] = [
+    [
+      'SQL などを含む message',
+      () => new Error(`SELECT ${secret} password=${secret}\n    at ${secret}`),
+    ],
+    ['cause', () => new Error('x', { cause: new Error(secret) })],
+    ['Error でない値', () => ({ password: secret })],
+    ['name', () => Object.assign(new Error('x'), { name: `${secret} name` })],
+    ['throw する cause', () => throwing('cause')],
+    ['throw する stack', () => throwing('stack')],
+    ['throw する message', () => throwing('message')],
+    ['throw する code', () => throwing('code')],
+    ['取り消した proxy', revoked],
+    [
+      'すべてが throw する proxy',
+      () =>
+        new Proxy(new Error(secret), {
+          get() {
+            throw new Error(secret);
+          },
+          getPrototypeOf() {
+            throw new Error(secret);
+          },
+        }),
+    ],
+  ];
+
+  it.each(values)('%s', async (_name, value) => {
+    const { app, lines, logged } = setup([failing(value())]);
+
+    const res = await app.request('/api/fail/a');
+    const body = await errorBody(res);
+
+    expect(res.status).toBe(500);
+    expect(body).toEqual({ code: 'internal_error', requestId: body.requestId });
+    expect(JSON.stringify([...res.headers])).not.toContain(secret);
+    expect(logged()).toMatchObject([{ event: 'request_failed', requestId: body.requestId }]);
+    expect(lines.join()).not.toContain(secret);
   });
 });

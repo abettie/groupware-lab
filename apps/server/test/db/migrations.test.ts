@@ -2,13 +2,13 @@ import { appendFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemClock } from '../../src/platform/clock/index.ts';
 import { loadMigrations } from '../../src/platform/db/internal.ts';
 import { opsPasswordName } from '../../src/platform/secrets/index.ts';
 import { migrateAll, type OpsEnvironment } from '../../src/platform/ops/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { codeOf, unavailableReason } from '../support/errors.ts';
 import { copyMigrations, type ExtraMigration } from '../support/migrations.ts';
+import { testContext } from '../support/context.ts';
 
 let cluster: TestCluster;
 let a: TestTenant;
@@ -64,7 +64,7 @@ const usable = async (tenant: TestTenant, env: OpsEnvironment) => {
   const connections = cluster.createConnections({
     requiredSchemaVersion: env.migrations.tenant.latest,
   });
-  const work = connections.open(tenant.id, { now: systemClock() });
+  const work = connections.open(tenant.id, testContext());
   return work.then(
     () => 'usable',
     () => unavailableReason(work),

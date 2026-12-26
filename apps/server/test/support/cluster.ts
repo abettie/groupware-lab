@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { inject } from 'vitest';
-import { systemClock } from '../../src/platform/clock/index.ts';
 import { openControlDb, type ControlDb } from '../../src/platform/db/control.ts';
 import { clientConfig, tenantAppUser, tenantDatabaseName } from '../../src/platform/db/internal.ts';
 import {
@@ -19,6 +18,7 @@ import {
   type TenantContext,
 } from '../../src/platform/tenant/index.ts';
 import { createMemorySecretStore, type MemorySecretStore } from './secrets.ts';
+import { testContext } from './context.ts';
 
 const appDirectory = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -140,7 +140,7 @@ export async function createTestCluster(): Promise<TestCluster> {
         database,
         appUser: tenantAppUser(id),
         ops: await ops(database),
-        open: () => connections.open(id, { now: systemClock() }),
+        open: () => connections.open(id, testContext()),
       };
     },
     async close() {

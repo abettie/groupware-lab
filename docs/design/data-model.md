@@ -264,7 +264,7 @@ erDiagram
 | 種類、状態 | `text` と `CHECK`。値は英小文字の snake_case。PostgreSQL の enum は使わない。**機能の追加で増える値**（`files.purpose`、通知の種類、監査ログの操作名）には `CHECK` を付けず、`packages/contract` の型で守る。複数のタスクが同じ制約を作り直して、互いの値を消すのを防ぐ | `status` |
 | 制約、index | `{table}_{内容}_{種類}`。種類は `pk`、`uq`、`fk`、`ck`、`ex`、`ix`。1 列の主キーだけは、自動の `{table}_pkey` のままにする | `reservations_period_ex` |
 
-- 外部キーは必ず付け、`ON DELETE` は指定しない（既定の拒否）。DB をまたぐ ID だけは、外部キーなしで持つ。
+- 外部キーは必ず付け、`ON DELETE` は指定しない（既定の拒否）。DB をまたぐ ID と、監査ログの操作した人と対象の ID は、外部キーなしで持つ。
 - 制約名は API のエラーへの変換に使う（[API の規則](api-conventions.md) 4 章）ため、自動生成の名前に任せない。
 - `timestamptz` は精度をミリ秒（`timestamptz(3)`）にする。既定のマイクロ秒のままだと、JavaScript の `Date` で値が切り捨てられ、paging で行が抜けるためである。
 - 業務の値を `jsonb` に入れない。例外は、監査ログの詳細と `tenants.initial_admin` だけとする。

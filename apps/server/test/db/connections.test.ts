@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { text } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemClock } from '../../src/platform/clock/index.ts';
 import { assertSameTenant, idColumn, tenantTable } from '../../src/platform/db/index.ts';
 import { tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import { scramVerifier } from '../../src/platform/ops/scram.ts';
 import type { TenantContext } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { codeOf, errorOf, messageOf, unavailableReason } from '../support/errors.ts';
+import { testContext } from '../support/context.ts';
 
 const samples = tenantTable.entity('samples', { id: idColumn(), owner: text('owner').notNull() });
 
@@ -28,7 +28,7 @@ beforeAll(async () => {
     );
     await tenant.ops.query(`GRANT SELECT, INSERT, UPDATE ON public.samples TO ${tenant.appUser}`);
   }
-  single = await cluster.createConnections({ poolMax: 1 }).open(a.id, { now: systemClock() });
+  single = await cluster.createConnections({ poolMax: 1 }).open(a.id, testContext());
 });
 
 afterAll(() => cluster.close());
@@ -52,7 +52,7 @@ describe('テナントが決まらない接続', () => {
     ['前後の空白', () => ` ${a.id}`],
     ['存在しない ID', () => randomUUID()],
   ])('%s は開けない', async (_, id) => {
-    expect(await unavailableReason(cluster.connections.open(id(), { now: systemClock() }))).toBe(
+    expect(await unavailableReason(cluster.connections.open(id(), testContext()))).toBe(
       'not_found',
     );
   });
@@ -85,7 +85,7 @@ describe('2 テナントの同時処理', () => {
       [b, 0],
     ]);
     const work = async (tenant: TestTenant, i: number) => {
-      const ctx = await connections.open(tenant.id, { now: systemClock() });
+      const ctx = await connections.open(tenant.id, testContext());
       const check = async (db: Pick<TenantContext['db'], 'execute'>) => {
         const result = await db.execute(sql`SELECT current_database() AS name`);
         expect(result.rows).toEqual([{ name: tenant.database }]);
@@ -221,7 +221,7 @@ describe('tx の取り違え', () => {
 });
 
 describe('接続先の照合', () => {
-  const opened = () => cluster.createConnections().open(a.id, { now: systemClock() });
+  const opened = () => cluster.createConnections().open(a.id, testContext());
   const version = () => cluster.env.migrations.tenant.latest;
 
   it.each([
@@ -253,14 +253,11 @@ describe('接続先の照合', () => {
     const connections = cluster.createConnections();
     await broken();
     try {
-      expect(await unavailableReason(connections.open(a.id, { now: systemClock() }))).toBe(reason);
+      expect(await unavailableReason(connections.open(a.id, testContext()))).toBe(reason);
     } finally {
       await repair();
     }
-    await expect(connections.open(a.id, { now: systemClock() })).resolves.toHaveProperty(
-      'tenant.id',
-      a.id,
-    );
+    await expect(connections.open(a.id, testContext())).resolves.toHaveProperty('tenant.id', a.id);
   });
 
   it('開いた後の新しい接続も照合する', async () => {
@@ -287,19 +284,17 @@ describe('停止中と作成待ち', () => {
     '%s は開けず、使用中の pool は閉じる。戻すと使える',
     async (status) => {
       const connections = cluster.createConnections();
-      const ctx = await connections.open(b.id, { now: systemClock() });
+      const ctx = await connections.open(b.id, testContext());
       const running = ctx.db.transaction((tx) => tx.execute(sql`SELECT pg_sleep(0.3)`));
       await setStatus(status);
       try {
-        expect(await unavailableReason(connections.open(b.id, { now: systemClock() }))).toBe(
-          status,
-        );
+        expect(await unavailableReason(connections.open(b.id, testContext()))).toBe(status);
         expect(await unavailableReason(ctx.db.select().from(samples))).toBe('connection_failed');
         await running;
       } finally {
         await setStatus('active');
       }
-      const reopened = await connections.open(b.id, { now: systemClock() });
+      const reopened = await connections.open(b.id, testContext());
       await expect(reopened.db.select().from(samples).limit(0)).resolves.toEqual([]);
     },
   );
@@ -309,7 +304,7 @@ describe('password', () => {
   const secretName = () => tenantPasswordName(a.id);
 
   it('変わったら、読み直して接続する', async () => {
-    const ctx = await cluster.createConnections({ poolMax: 3 }).open(a.id, { now: systemClock() });
+    const ctx = await cluster.createConnections({ poolMax: 3 }).open(a.id, testContext());
     const password = `changed-${randomUUID()}`;
     await a.ops.query(`ALTER ROLE ${a.appUser} PASSWORD '${scramVerifier(password)}'`);
     cluster.env.secrets.set(secretName(), password);
@@ -322,7 +317,7 @@ describe('password', () => {
     const correct = (await cluster.env.secrets.get(secretName())) ?? '';
     cluster.env.secrets.set(secretName(), 'wrong-password');
     try {
-      const error = await errorOf(cluster.createConnections().open(a.id, { now: systemClock() }));
+      const error = await errorOf(cluster.createConnections().open(a.id, testContext()));
       expect(error).toMatchObject({ reason: 'connection_failed', cause: { code: '28P01' } });
       expect(String(error)).not.toContain(a.appUser);
       expect(String(error)).not.toContain(cluster.env.server.host);

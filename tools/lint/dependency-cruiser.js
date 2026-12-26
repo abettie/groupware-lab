@@ -128,7 +128,7 @@ const anySchema = `(${schemaFile}|${platformSchema})`;
  */
 function platformRules() {
   // index.ts のほかに部品の外から参照する module は、それぞれの規則で参照元を限る
-  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
+  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
   const publicOnly = {
     name: 'platform-public-only',
     comment:
@@ -172,6 +172,12 @@ function platformRules() {
       to: { path: `${platform}db/internal\\.ts$` },
     },
     only(
+      'after-commit-platform-only',
+      'commit の後の処理を登録できるのは platform だけです。',
+      `${platform}db/commit\\.ts$`,
+      [src('platform/')],
+    ),
+    only(
       'control-db-restricted',
       '共通 DB は、control と一部の platform だけが使います。機能は型も含めて参照できません。',
       `${platform}db/control\\.ts$`,
@@ -211,6 +217,14 @@ function platformRules() {
       `${platform}secrets/`,
       [src('platform/(tenant|ops|secrets)/'), src('entry/')],
     ),
+    {
+      name: 'logger-from-context',
+      comment:
+        'logger を作れるのは entry だけです。ctx.log を使い、型は import type で参照してください。',
+      severity: 'error',
+      from: { path: '^apps/', pathNot: [src('(entry|platform/log)/'), dbTests, testFile] },
+      to: { path: `${platform}log/`, dependencyTypesNot: ['type-only'] },
+    },
     {
       name: 'entry-imports',
       comment: 'entry が機能と control から参照できるのは、routes.ts、jobs.ts、index.ts だけです。',

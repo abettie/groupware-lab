@@ -1,6 +1,7 @@
 import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
+import type { Logger } from '../log/index.ts';
 import { assertContext, bindUser } from '../db/internal.ts';
 
 declare const contextBrand: unique symbol;
@@ -22,6 +23,23 @@ export type { AuthenticatedUser };
 /** 認証の前。テナントは決まっていない */
 export interface PublicContext {
   readonly now: Date;
+  /** 1 つの request や job を区別する。応答、log、監査ログで同じ ID を使う */
+  readonly request: { readonly id: string; readonly ipAddress: string | null };
+  readonly log: Logger;
+}
+
+/** request や job の最初に 1 回だけ呼ぶ。ID は server が作る */
+export function createPublicContext({
+  now,
+  log,
+  ipAddress = null,
+}: {
+  now: Date;
+  log: Logger;
+  ipAddress?: string | null;
+}): PublicContext {
+  const request = Object.freeze({ id: crypto.randomUUID(), ipAddress });
+  return Object.freeze({ now, request, log: log.child({ requestId: request.id }) });
 }
 
 /** テナントが確定した処理。TenantConnections.open だけが作れる */

@@ -129,5 +129,5 @@ AI 向けの詳しいルールは [CLAUDE.md](CLAUDE.md) にあります。
 | 基本設計: 認証・認可 | [docs/design/auth-and-permissions.md](docs/design/auth-and-permissions.md) | 作成済み |
 | 基本設計: API と処理の規則 | [docs/design/api-conventions.md](docs/design/api-conventions.md) | 作成済み |
 | 基本設計: 画面と機能の一覧 | [docs/design/screens-and-features.md](docs/design/screens-and-features.md) | 作成済み |
-| 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成（local 環境、CI、画面の共通部品、コンテナ） |
+| 詳細設計書 | [docs/design/detail/](docs/design/detail/) | 一部作成（local 環境、CI、画面の共通部品、コンテナ、テナントの分離、監査ログ、AWS） |
 | 結合テスト仕様書（Excel） | `docs/test/integration-test-spec.xlsx` | 未作成 |

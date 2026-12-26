@@ -28,7 +28,7 @@ export interface TenantConnectionsOptions {
 }
 
 export interface TenantConnections {
-  /** base は認証の前の context。now だけを写す */
+  /** base は認証の前の context。now、request、log を引き継ぐ */
   open(tenantId: string, base: PublicContext): Promise<TenantContext>;
   close(): Promise<void>;
 }
@@ -141,7 +141,15 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
       bindTenant(tenantRef, entry.db);
       // base は展開しない。PublicContext に項目を足すときは、ここにも足す
       // TenantContext を作る cast は、ここだけに置く
-      return Object.freeze({ now: base.now, tenant: tenantRef, db: entry.db }) as TenantContext;
+      // userId は log に自動で付けない。無記名アンケートの回答者が、アプリケーションログから
+      // 分からないようにするためである
+      return Object.freeze({
+        now: base.now,
+        request: base.request,
+        log: base.log.child({ tenantId }),
+        tenant: tenantRef,
+        db: entry.db,
+      }) as TenantContext;
     },
 
     async close() {

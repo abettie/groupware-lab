@@ -35,6 +35,22 @@ export default defineConfig(
     ignores: ['apps/server/test/**', 'apps/*/*.config.ts'],
     rules: { 'local/no-env-access': 'error' },
   },
+  {
+    // log は掃除をする logger から出す。console は、error の message に入った値をそのまま出す
+    files: ['apps/**', 'packages/**'],
+    // テストは、画面の console の出力の確認などに使う
+    ignores: ['**/*.test.{ts,tsx}', 'apps/server/test/**', 'apps/web/src/shared/test/**'],
+    rules: {
+      'no-console': 'error',
+      'no-restricted-globals': ['error', 'console'],
+      'local/no-console-access': 'error',
+    },
+  },
+  {
+    // ブラウザーで reportError がないときの、最後の出力先
+    files: ['apps/web/src/shared/ui/report-error.ts'],
+    rules: { 'no-console': 'off', 'no-restricted-globals': 'off' },
+  },
   // JS の file も型チェック(checkJs)の対象で、未定義の名前はそちらで分かる
   { files: ['**/*.{js,mjs}'], rules: { 'no-undef': 'off' } },
 );
