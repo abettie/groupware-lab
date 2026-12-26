@@ -302,6 +302,20 @@ describe('stdout の読み手がいない場合の終了', () => {
   );
 
   it(
+    '例外の後に正常の終了を指示しても、code 1 を保つ',
+    async () => {
+      // 後から登録した listener は、log の handler のすぐ後に呼ばれる
+      const script = startScript(`
+        lifecycle.logUncaughtExceptions(log);
+        process.on('uncaughtException', () => lifecycle.exitAfterLog(0));
+        throw new Error('test');`);
+
+      expect(await script.exit()).toBe(1);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'exitAfterLog は、直前の log を欠かさず、終了 code を保つ',
     async () => {
       // 動き続けるものがあっても終了する

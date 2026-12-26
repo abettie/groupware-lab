@@ -22,10 +22,10 @@ const LOG_FLUSH_MS = 200;
 /**
  * log を書いた後に終了する。書いた直後に process.exit すると、stdout の読み手がいないとき、
  * log の library が書き込みを再試行し続けて終わらない。event loop に戻って書き込みの失敗を
- * 処理させてから終了する。ほかに動くものがなければ、待たずに終わる
+ * 処理させてから終了する。ほかに動くものがなければ、待たずに終わる。先に失敗が決まっていれば、その code を保つ
  */
 export function exitAfterLog(code: number): void {
-  process.exitCode = code;
+  process.exitCode ||= code;
   setTimeout(() => process.exit(), LOG_FLUSH_MS).unref();
 }
 
