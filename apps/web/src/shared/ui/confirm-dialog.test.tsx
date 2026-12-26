@@ -105,3 +105,57 @@ describe('閉じている途中の ConfirmDialog', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
+
+describe('ConfirmDialog の成功後の例外', () => {
+  it.each(['onClose', 'onSuccess'])(
+    '%s の例外は失敗として表示せず、開き直してもエラーがない',
+    async (thrower) => {
+      const report = vi.fn();
+      vi.stubGlobal('reportError', report);
+      const error = new Error('after success');
+      const onSuccess = vi.fn(() => {
+        if (thrower === 'onSuccess') throw error;
+      });
+      function Reopen() {
+        const [opened, setOpened] = useState(true);
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setOpened(true);
+              }}
+            >
+              開き直す
+            </button>
+            <ConfirmDialog
+              opened={opened}
+              onClose={() => {
+                setOpened(false);
+                if (thrower === 'onClose') throw error;
+              }}
+              title="確認"
+              confirmLabel="削除する"
+              onConfirm={() => Promise.resolve()}
+              onSuccess={onSuccess}
+            >
+              x
+            </ConfirmDialog>
+          </>
+        );
+      }
+      const { user } = renderPage(<Reopen />);
+
+      await user.click(screen.getByRole('button', { name: '削除する' }));
+      await waitFor(() => {
+        expect(report).toHaveBeenCalledWith(error);
+      });
+      expect(onSuccess).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole('button', { name: '開き直す' }));
+
+      expect(screen.getByRole('button', { name: '削除する' })).toBeDefined();
+      expect(screen.queryByRole('alert')).toBeNull();
+      vi.unstubAllGlobals();
+    },
+  );
+});

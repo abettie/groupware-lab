@@ -11,3 +11,10 @@ export function nullIfEmpty<Output>(schema: z.ZodType<Output, string>) {
     .transform((value) => (value === null || value.trim() === '' ? null : value))
     .pipe(schema.nullable());
 }
+
+/** 画面で link にする URL。javascript: などは拒む */
+export const HttpUrl = z
+  .url({ protocol: /^https?$/ })
+  // `http:example.com` は、ブラウザーが相対の path として読む
+  .regex(/^https?:\/\//i)
+  .max(2000);

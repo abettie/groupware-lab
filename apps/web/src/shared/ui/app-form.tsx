@@ -12,6 +12,7 @@ import { useNavigation } from 'react-router';
 import { ApiError, describeError } from '../api/error.ts';
 import { MessageNotice } from './message-notice.tsx';
 import { notifySuccess } from './notify.ts';
+import { report } from './report-error.ts';
 import { useUnsavedEntry } from './unsaved-context.ts';
 import type { AppFormHandle } from './use-app-form.ts';
 
@@ -150,24 +151,31 @@ export function AppForm<Input, Output, Result>({
     sending.current = true;
     setPending(true);
     const sent = form.internal.getValues();
+    let result: Result;
     try {
-      const result = await onSubmit(parsed.data);
-      sending.current = false;
-      // onSuccess で画面を移るときに止められないように、先に保存済みにする
-      form.internal.markSaved(sent);
-      if (successMessage) notifySuccess(successMessage);
-      if (mounted.current) onSuccess?.(result);
-      // router の画面の移動と同じ描画で解除する
-      startTransition(() => {
-        setPending(false);
-        setSucceeded((count) => count + 1);
-      });
+      result = await onSubmit(parsed.data);
     } catch (error) {
       sending.current = false;
       locked.current = false;
       setPending(false);
       showSubmitError(error);
+      return;
     }
+    sending.current = false;
+    // onSuccess で画面を移るときに止められないように、先に保存済みにする
+    form.internal.markSaved(sent);
+    if (successMessage) notifySuccess(successMessage);
+    try {
+      if (mounted.current) onSuccess?.(result);
+    } catch (error) {
+      // 送信は成功しているため、form のエラーにはしない
+      report(error);
+    }
+    // router の画面の移動と同じ描画で解除する
+    startTransition(() => {
+      setPending(false);
+      setSucceeded((count) => count + 1);
+    });
   };
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {

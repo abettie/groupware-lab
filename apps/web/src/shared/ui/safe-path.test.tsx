@@ -16,6 +16,14 @@ describe('safePath', () => {
     expect(safePath(to)).toBe(to);
   });
 
+  it.each(['', 'https://example.com', 'javascript:alert(1)', 'posts', ' //example.com'])(
+    '`/` で始まらない %j は / に置き換える',
+    (to) => {
+      // @ts-expect-error -- 型を通り抜けた値でも止めること
+      expect(safePath(to)).toBe('/');
+    },
+  );
+
   it('戻る link は外に出ない', () => {
     renderPage(
       <Page title="x" backTo={{ to: '//example.com', label: '戻る' }}>

@@ -275,3 +275,39 @@ describe('AppForm の二重送信', () => {
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('AppForm の onSuccess の例外', () => {
+  it('送信の失敗として表示せず、報告して、もう一度送れる', async () => {
+    const report = vi.fn();
+    vi.stubGlobal('reportError', report);
+    const error = new Error('after success');
+    const onSubmit = vi.fn(() => Promise.resolve());
+    function Throws() {
+      const form = useAppForm({ schema: z.object({}), initialValues: {} });
+      return (
+        <AppForm
+          form={form}
+          submitLabel="保存"
+          onSubmit={onSubmit}
+          onSuccess={() => {
+            throw error;
+          }}
+        >
+          x
+        </AppForm>
+      );
+    }
+    const { user } = renderPage(<Throws />);
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(save().hasAttribute('data-loading')).toBe(false);
+    });
+    expect(report).toHaveBeenCalledWith(error);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(save());
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+});

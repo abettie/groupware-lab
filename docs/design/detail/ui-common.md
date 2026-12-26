@@ -163,7 +163,7 @@ export function PostNewPage() {
 | cache の無効化は `onSubmit` の中で、API の成功の後に行う | `onSuccess` は、利用者が先に画面を離れると呼ばれないため |
 | 未入力は、文字の欄は `''`、日付、選択、数値の欄は `null` を初期値にする | schema が `null` を許さなければ「入力してください」と表示される |
 | `Checkbox` と `Switch` は `form.checkbox()`、`NumberInput` は `form.number()`、ほかは `form.field()` を使う | 値の形が違うため。取り違えは型の error になる |
-| 任意で形式のある文字の欄（URL など）は、schema に `nullIfEmpty(z.url())` を使う（`packages/contract/src/common/text.ts`） | 空の欄は `''` で、そのままでは形式の誤りになるため |
+| 任意で形式のある文字の欄（URL など）は、schema に `nullIfEmpty(HttpUrl)` のように書く（`packages/contract/src/common/text.ts`）。URL には `z.url()` でなく `HttpUrl` を使う | 空の欄は `''` で、そのままでは形式の誤りになるため。`z.url()` は `javascript:` や `data:` も通す |
 | 必須の欄に `withAsterisk` を付ける | 必須かどうかの判定は schema が行い、印は自動では付かない |
 | 機能ごとの code の文は `errorMessages` に渡す | `packages/contract/{機能}` の対応表をそのまま渡す |
 | 項目をまたぐ検査（開始 < 終了）は、`refine` に日本語の文と `path` を付ける | 文がその欄の下に出る |

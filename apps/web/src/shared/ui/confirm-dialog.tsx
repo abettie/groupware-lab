@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { describeError, type ErrorDescription } from '../api/error.ts';
 import { MessageNotice } from './message-notice.tsx';
 import { notifySuccess } from './notify.ts';
+import { report } from './report-error.ts';
 
 export interface ConfirmDialogProps<T> {
   opened: boolean;
@@ -53,20 +54,29 @@ export function ConfirmDialog<T>({
     running.current = true;
     setPending(true);
     setFailure(null);
+    let result: T;
     try {
-      const result = await onConfirm();
-      if (successMessage) notifySuccess(successMessage);
-      if (mounted.current) {
-        onClose();
-        onSuccess?.(result);
-      }
+      result = await onConfirm();
     } catch (error) {
-      setFailure(describeError(error, errorMessages));
-    } finally {
-      // 成功のときは、閉じる指示を出した後で解除する
       running.current = false;
       setPending(false);
+      setFailure(describeError(error, errorMessages));
+      return;
     }
+    if (successMessage) notifySuccess(successMessage);
+    if (mounted.current) {
+      // 操作は成功しているため、ここの例外は dialog のエラーにしない
+      for (const notify of [onClose, () => onSuccess?.(result)]) {
+        try {
+          notify();
+        } catch (error) {
+          report(error);
+        }
+      }
+    }
+    // 閉じる指示を出した後で解除する
+    running.current = false;
+    setPending(false);
   };
 
   return (
