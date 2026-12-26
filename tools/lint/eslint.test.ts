@@ -112,6 +112,18 @@ const violations: Case[] = [
     web,
     "import { useState } from 'react'; export function A(x: boolean) { if (x) useState(0); return null; }",
   ],
+  ['no-console', server, 'console.log(1);'],
+  ['no-console', entry, 'console.error(1);'],
+  ['no-console', web, 'console.info(1);'],
+  ['no-console', contract, 'console.warn(1);'],
+  ['no-restricted-globals', server, 'export const a = console;'],
+  ['local/no-console-access', server, 'globalThis.console.log(1);'],
+  ['local/no-console-access', web, "window['console'].log(1);"],
+  ['local/no-console-access', server, 'const { console: c } = globalThis; export const a = c;'],
+  ['local/no-console-access', server, "import { log } from 'node:console'; export const a = log;"],
+  ['local/no-console-access', entry, "import c from 'console'; export const a = c;"],
+  ['local/no-console-access', server, "export const a = import('node:console');"],
+  ['local/no-console-access', server, "export { log } from 'node:console';"],
 ];
 
 const columns = 'apps/server/src/platform/db/columns.ts';
@@ -464,6 +476,12 @@ const allowed: [name: string, filePath: string, code: string][] = [
     'as const と、表の型',
     server,
     "export const codes = ['a'] as const; export const a = (x: string) => x as (typeof codes)[number];",
+  ],
+  ['console という文字列', server, "export const a = { log: 'console' };"],
+  [
+    'report-error の console',
+    'apps/web/src/shared/ui/report-error.ts',
+    'export const a = () => { console.error(1); };',
   ],
   ['script の環境変数と console', script, 'console.log(process.env);'],
 ];

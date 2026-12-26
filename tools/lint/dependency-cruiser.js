@@ -212,6 +212,14 @@ function platformRules() {
       [src('platform/(tenant|ops|secrets)/'), src('entry/')],
     ),
     {
+      name: 'logger-from-context',
+      comment:
+        'logger を作れるのは entry だけです。ctx.log を使い、型は import type で参照してください。',
+      severity: 'error',
+      from: { path: '^apps/', pathNot: [src('(entry|platform/log)/'), dbTests, testFile] },
+      to: { path: `${platform}log/`, dependencyTypesNot: ['type-only'] },
+    },
+    {
       name: 'entry-imports',
       comment: 'entry が機能と control から参照できるのは、routes.ts、jobs.ts、index.ts だけです。',
       severity: 'error',

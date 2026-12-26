@@ -5,6 +5,7 @@ export {
   type TenantConnectionsOptions,
 } from './connections.ts';
 export {
+  createPublicContext,
   withUser,
   type AuthenticatedUser,
   type ControlContext,

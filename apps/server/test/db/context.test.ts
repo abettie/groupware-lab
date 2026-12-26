@@ -12,6 +12,7 @@ import {
   type UserContext,
 } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
+import { captureLog, testContext } from '../support/context.ts';
 
 let cluster: TestCluster;
 let a: TestTenant;
@@ -69,7 +70,7 @@ describe('context の値の差し替え', () => {
 
   it.each(tampered)('認証が%sを差し替えた context は、handler に渡らない', async (_, create) => {
     const handler = vi.fn(() => undefined);
-    const onError = vi.fn();
+    const { log, entries } = captureLog();
     const app = createApp({
       routes: [
         defineRoute({
@@ -85,26 +86,28 @@ describe('context の値の差し替え', () => {
         authenticateSystem: () => Promise.resolve(undefined),
       },
       clock: systemClock,
-      onError,
+      log,
     });
     expect((await app.request('/api/probe')).status).toBe(500);
     expect(handler).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledOnce();
+    expect(entries()).toMatchObject([{ level: 'error', event: 'request_failed' }]);
   });
 });
 
 describe('open', () => {
-  it('base からは now だけを写す', async () => {
+  it('base からは now、request、log だけを引き継ぐ', async () => {
     const now = new Date(0);
-    const base = { now, db: ctxB.db, extra: z.string() } as PublicContext;
+    const base: PublicContext = { ...testContext(), now };
+    Object.assign(base, { db: ctxB.db, extra: z.string() });
     const ctx = await cluster.connections.open(a.id, base);
-    expect(Object.keys(ctx).sort()).toEqual(['db', 'now', 'tenant']);
+    expect(Object.keys(ctx).sort()).toEqual(['db', 'log', 'now', 'request', 'tenant']);
     expect(ctx.now).toBe(now);
+    expect(ctx.request).toBe(base.request);
     expect(ctx.db).not.toBe(ctxB.db);
   });
 
   it.each(['tenant', 'user'])('%s を持つ base は拒否する', async (key) => {
-    const base = { now: systemClock(), [key]: {} } as PublicContext;
+    const base = { ...testContext(), [key]: {} };
     await expect(cluster.connections.open(a.id, base)).rejects.toThrow('base にできません');
   });
 });

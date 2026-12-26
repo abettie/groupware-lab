@@ -10,6 +10,7 @@ import { createApp, type App, type Authenticator } from '../../src/platform/http
 import { schemaFields, type SchemaField } from '../../src/platform/http/schema-fields.ts';
 import { withUser, type PublicContext, type UserContext } from '../../src/platform/tenant/index.ts';
 import type { TestCluster, TestTenant } from './cluster.ts';
+import { silentLog, testContext } from './context.ts';
 
 type RequestPart = 'params' | 'query' | 'json';
 const requestParts: readonly RequestPart[] = ['params', 'query', 'json'];
@@ -466,7 +467,7 @@ async function runCases(
   const actor = async (tenant: TestTenant): Promise<Actor> => {
     const token = randomUUID();
     users.set(token, { tenant, userId: randomUUID() });
-    const ctx = await context(token, { now: systemClock() });
+    const ctx = await context(token, testContext());
     if (!ctx) throw new Error('context を作れません');
     return { tenant, ctx, token };
   };
@@ -483,7 +484,7 @@ async function runCases(
     routes,
     authenticator,
     clock: systemClock,
-    onError: () => undefined,
+    log: silentLog,
   });
 
   const failures: string[] = [];

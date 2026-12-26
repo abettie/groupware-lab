@@ -1,6 +1,9 @@
-import { waitForStopSignal } from './lifecycle.ts';
+import { createLogger } from '../platform/log/index.ts';
+import { logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
 
+const log = createLogger({ service: 'worker' });
+logUncaughtExceptions(log);
 const stopped = waitForStopSignal();
-console.log('worker を起動しました');
+log.info('worker_started');
 await stopped;
-console.log('worker を停止しました');
+log.info('worker_stopped');

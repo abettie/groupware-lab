@@ -4,6 +4,7 @@ import { defaultClusterNames, type ClusterNames } from './names.ts';
 import { createControlDb } from './scoped-db.ts';
 import type { ControlDb } from './scoped-types.ts';
 
+export { assertControlTx } from './scoped-db.ts';
 export type { ControlDb, ControlTx } from './scoped-types.ts';
 export { controlTable } from './tables.ts';
 

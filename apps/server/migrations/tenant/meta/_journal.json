@@ -8,6 +8,13 @@
       "when": 1798278796984,
       "tag": "20261226095316_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798296249738,
+      "tag": "20261226144409_add_audit_logs",
+      "breakpoints": true
     }
   ]
 }

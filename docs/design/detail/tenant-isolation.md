@@ -82,6 +82,7 @@ export const apiRoutes = [...bbsRoutes] as const satisfies readonly AnyRoute[];
 
 - request の object は、入れ子も含めて `z.strictObject` にする。文字列と配列には `.max()` を付け、ID は `z.uuid()` にする。日時は `precision` を指定し、`z.templateLiteral` は使わない。応答に `z.any()`、`z.unknown()`、`z.looseObject` を使わない。違反すると起動か分離テストが失敗する。
 - 処理は `throw new AppError('not_found')` のように error を投げる。
+- GET 以外の API には `audit` を必ず書く。監査ログとログの書き方は[監査ログ](audit-log.md) 2 章による。
 - DB は `ctx.db` か、引数で受け取った `tx` だけを使う。まとめて変更するときは `ctx.db.transaction(async (tx) => …)`。その中で `ctx.db` を使うと error になる。
 - ほかの機能から呼ばれる読み取りの関数は `(ctx, db: TenantDb | TenantTx, …)`、書き込みの関数は `(ctx, tx: TenantTx, …)` を受け取る。
 - `execute` に渡せるのは sql`…` だけ。文字列は渡せない。
@@ -173,7 +174,7 @@ sequenceDiagram
 - transaction の中の query の失敗を握りつぶした場合、commit は error になる。
 - 終わった transaction の `tx` を使うと error になる。
 - `ctx` と `tx` を受け取る共通部品（監査ログ、job の登録）は、最初に `assertSameTenant(ctx, tx)` を呼ぶ。
-- `open` は base の `now` だけを写す。`tenant` か `user` を持つ context は base にできない。
+- `open` は base の `now` と `request` を写し、`log` には tenant ID を付ける。`tenant` か `user` を持つ context は base にできない。
 - `open` が作った `tenant` と `db` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
 - SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。DB が応答しない場合も、20 秒で失敗して接続を捨てる。
 

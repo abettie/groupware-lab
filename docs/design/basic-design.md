@@ -627,7 +627,7 @@ flowchart LR
 | 応答に余分な項目が混ざる | 応答も schema に通し、定義にない項目を落とす |
 | テナントの取り違え | 4.3 の仕組み |
 | 他人のデータへのアクセス | repository の関数は `ctx` を受け取る。機能ごとに「権限がない場合」のテストを必須にする |
-| 監査ログの書き忘れ | 対象の操作は、`audit` を受け取る共通の関数を通す（T-09 で決める） |
+| 監査ログの書き忘れ | `defineRoute` に `audit` を必ず書く（GET は任意）。書いた操作を記録しなければ 500 にする（[監査ログ](detail/audit-log.md) 2 章） |
 | Promise の待ち忘れ | typescript-eslint の `no-floating-promises` |
 | 環境による分岐 | 設定の file だけが環境変数を読む |
 
@@ -635,7 +635,7 @@ flowchart LR
 
 | context | 持つもの | 使う場所 |
 |---|---|---|
-| `PublicContext` | `now`、`log` | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
+| `PublicContext` | `now`、`log`、`request`（request ID と接続元） | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
 | `TenantContext` | テナント、`db`、`jobs`、`now`、`log` | worker の job |
 | `UserContext` | `TenantContext` とユーザー | 通常の API |
 | `ControlContext` | 共通 DB、`jobs`、`now`、`log` | 共通 DB の job |
@@ -651,6 +651,7 @@ export const createEventRoute = defineRoute({
   method: 'post',
   path: '/api/events',
   access: { permission: 'schedule.use' },
+  audit: 'none',
   request: { json: CreateEventInput },
   response: EventOutput,
   handler: (ctx, { json }) => createEvent(ctx, json),

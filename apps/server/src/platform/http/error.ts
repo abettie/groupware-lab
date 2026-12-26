@@ -23,16 +23,30 @@ function isCommonCode(code: string): code is CommonErrorCode {
   return Object.hasOwn(commonStatuses, code);
 }
 
+const codePattern = /^[a-z][a-z0-9_]{0,63}$/;
+
 /** 処理で投げる error。機能ごとの code の status は、指定がなければ 409 */
 export class AppError extends Error {
   readonly code: string;
   readonly status: ContentfulStatusCode;
+  /** Retry-After で返す秒数 */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(code: string, options: { status?: ContentfulStatusCode; cause?: unknown } = {}) {
+  constructor(
+    code: string,
+    options: {
+      status?: ContentfulStatusCode;
+      cause?: unknown;
+      retryAfterSeconds?: number;
+    } = {},
+  ) {
+    // code は応答に出るので、ほかの error の message などを渡せないようにする
+    if (!codePattern.test(code)) throw new Error('AppError の code の形式が違います');
     super(code, { cause: options.cause });
     this.name = 'AppError';
     this.code = code;
     this.status = options.status ?? (isCommonCode(code) ? commonStatuses[code] : 409);
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 
@@ -66,27 +80,42 @@ function tenantUnavailable(error: unknown): TenantUnavailableError | undefined {
 
 /** 投げられた値を、応答に出してよい内容に変える */
 export function toAppError(error: unknown): AppError {
-  const tenant = tenantUnavailable(error);
-  if (tenant) {
-    // 使えないテナントの session は、ログインしていないのと同じに扱う
-    const signedOut = ['suspended', 'provisioning', 'not_found'].includes(tenant.reason);
-    return new AppError(signedOut ? 'unauthenticated' : 'unavailable');
+  try {
+    const tenant = tenantUnavailable(error);
+    if (tenant) {
+      // 使えないテナントの session は、ログインしていないのと同じに扱う
+      const signedOut = ['suspended', 'provisioning', 'not_found'].includes(tenant.reason);
+      return new AppError(signedOut ? 'unauthenticated' : 'unavailable');
+    }
+    if (error instanceof AppError) return error;
+  } catch {
+    // 調べると throw する値も、内容を出さずに 500 にする
   }
-  return error instanceof AppError ? error : new AppError('internal_error');
+  return new AppError('internal_error');
 }
 
 /**
- * log に出してよい項目。message には入力の値が入ることがあるため含めない
- * (drizzle の error は parameter を message に入れる)。
+ * DB の制約の違反を、制約名の対応表で機能の code に変える。
+ * 対応表にない違反は、そのまま投げて 500 にする
  */
-export function describeError(error: unknown): { name: string; dbCode?: string; reason?: string } {
-  const dbCode = causes(error)
-    .map((e) => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined))
-    .find((code) => typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code));
-  const tenant = tenantUnavailable(error);
-  return {
-    name: error instanceof Error ? error.name : typeof error,
-    ...(typeof dbCode === 'string' && { dbCode }),
-    ...(tenant && { reason: tenant.reason }),
-  };
+export async function convertViolation<T>(
+  codes: Readonly<Record<string, string>>,
+  run: () => PromiseLike<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    for (const cause of causes(error)) {
+      const { code, constraint } = (cause ?? {}) as { code?: unknown; constraint?: unknown };
+      if (
+        typeof code === 'string' &&
+        code.startsWith('23') &&
+        typeof constraint === 'string' &&
+        Object.hasOwn(codes, constraint)
+      ) {
+        throw new AppError(codes[constraint] ?? '', { cause: error });
+      }
+    }
+    throw error;
+  }
 }

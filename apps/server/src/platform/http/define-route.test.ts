@@ -7,7 +7,13 @@ import type { PublicContext, SystemContext, UserContext } from '../tenant/index.
 import { defineRoute, isDefinedRoute, type AnyRoute, type ApiOf } from './define-route.ts';
 
 const handler = () => undefined;
-const base = { method: 'post', access: 'signed_in', response: null, handler } as const;
+const base = {
+  method: 'post',
+  access: 'signed_in',
+  response: null,
+  audit: 'none',
+  handler,
+} as const;
 
 describe('defineRoute の検査', () => {
   const invalid: [name: string, define: () => unknown, message: RegExp][] = [
@@ -181,6 +187,7 @@ const getPost = defineRoute({
 
 const createPost = defineRoute({
   method: 'post',
+  audit: 'none',
   path: '/api/posts',
   access: 'signed_in',
   request: { json: z.strictObject({ title: z.string().max(9) }) },
@@ -189,6 +196,54 @@ const createPost = defineRoute({
     expectTypeOf(json).toEqualTypeOf<{ title: string }>();
     return undefined;
   },
+});
+
+describe('defineRoute の audit', () => {
+  it('GET 以外は、型でも起動時にも audit が必須', () => {
+    const omitted = () =>
+      // @ts-expect-error GET 以外は audit を省けない
+      defineRoute({ method: 'post', access: 'signed_in', path: '/api/a', response: null, handler });
+
+    expect(omitted).toThrow(/audit を指定/);
+  });
+
+  it('GET は省略でき、none になる', () => {
+    const route = defineRoute({
+      method: 'get',
+      path: '/api/a',
+      access: 'signed_in',
+      response: null,
+      handler,
+    });
+
+    expect(route.audit).toBe('none');
+  });
+
+  it('一覧にない操作は型の error で、起動時にも拒否する', () => {
+    // @ts-expect-error 一覧にない操作は指定できない
+    const unknown = () => defineRoute({ ...base, path: '/api/a', audit: ['a.b'] });
+    // @ts-expect-error 空の配列は指定できません
+    const empty = () => defineRoute({ ...base, path: '/api/a', audit: [] });
+
+    expect(unknown).toThrow(/一覧にある操作/);
+    expect(empty).toThrow(/操作がありません/);
+  });
+
+  it('path ごとに、tenant と共通の一覧に限る', () => {
+    const system = { ...base, access: 'system_admin', path: '/api/system/a' } as const;
+
+    expect(() => defineRoute({ ...system, audit: ['tenant.suspended'] })).not.toThrow();
+    expect(() => defineRoute({ ...system, audit: ['user.role_changed'] })).toThrow(/一覧/);
+    expect(() => defineRoute({ ...base, path: '/api/a', audit: ['tenant.resumed'] })).toThrow(
+      /一覧/,
+    );
+  });
+
+  it('when は条件の説明が必要', () => {
+    const audit = { when: '', actions: ['user.role_changed'] } as const;
+
+    expect(() => defineRoute({ ...base, path: '/api/a', audit })).toThrow(/条件/);
+  });
 });
 
 describe('defineRoute の型', () => {
@@ -228,8 +283,9 @@ describe('defineRoute の型', () => {
   });
 
   it('access の省略と、誤った権限名は型の error', () => {
-    // @ts-expect-error access は必須で、省略できない
-    const omitted = () => defineRoute({ method: 'post', path: '/api/a', response: null, handler });
+    const omitted = () =>
+      // @ts-expect-error access は必須で、省略できない
+      defineRoute({ method: 'post', path: '/api/a', response: null, audit: 'none', handler });
     // @ts-expect-error 存在しない権限名は指定できない
     const unknown = () => defineRoute({ ...base, path: '/api/a', access: { permission: 'x.use' } });
 

@@ -11,7 +11,12 @@ import {
   type Failure,
   type OpsEnvironment,
 } from '../platform/ops/index.ts';
+import { createLogger } from '../platform/log/index.ts';
 import { createSsmSecretStore } from '../platform/secrets/index.ts';
+import { logUncaughtExceptions } from './lifecycle.ts';
+
+const log = createLogger({ service: 'ops' });
+logUncaughtExceptions(log);
 
 const SEED_TENANTS = [
   { code: 'alpha', name: 'Alpha' },
@@ -20,7 +25,7 @@ const SEED_TENANTS = [
 
 function report(failed: Failure[]) {
   for (const { tenantId, error } of failed) {
-    console.error(`失敗: ${tenantId} ${describeError(error)}`);
+    log.child({ tenantId }).error('ops_tenant_failed', error, { detail: describeError(error) });
   }
   if (failed.length > 0) process.exitCode = 1;
 }
@@ -33,16 +38,14 @@ const commands = new Map<string, Command>([
     async (env, config) => {
       if (!config.master) throw new Error('bootstrap には PGUSER と PGPASSWORD が必要です');
       await bootstrap(env, config.master);
-      console.log('bootstrap が完了しました');
+      log.info('bootstrap_completed');
     },
   ],
   [
     'migrate',
     async (env) => {
       const { migrated, failed, pending } = await migrateAll(env);
-      console.log(
-        `migrate: テナント ${String(migrated.length)} 件が完了、未実行 ${String(pending.length)} 件`,
-      );
+      log.info('migrate_finished', { migrated: migrated.length, pending: pending.length });
       report(failed ? [failed] : []);
     },
   ],
@@ -50,8 +53,8 @@ const commands = new Map<string, Command>([
     'provision',
     async (env) => {
       const { provisioned, failed } = await provisionPendingTenants(env);
-      for (const tenantId of provisioned) console.log(`作成: ${tenantId}`);
-      console.log(`provision: ${String(provisioned.length)} 件を作成しました`);
+      for (const tenantId of provisioned) log.child({ tenantId }).info('tenant_provisioned');
+      log.info('provision_finished', { provisioned: provisioned.length });
       report(failed);
     },
   ],
@@ -62,7 +65,7 @@ const commands = new Map<string, Command>([
       for (const tenant of SEED_TENANTS) {
         const tenantId = await registerTenant(env, tenant);
         const result = await provisionTenant(env, tenantId);
-        console.log(`${result === 'provisioned' ? '作成' : '作成済み'}: ${tenantId}`);
+        log.child({ tenantId }).info('tenant_seeded', { result });
       }
     },
   ],
@@ -70,7 +73,7 @@ const commands = new Map<string, Command>([
 
 const command = commands.get(process.argv[2] ?? '');
 if (!command) {
-  console.error(`使い方: npm run ops -- <${[...commands.keys()].join(' | ')}>`);
+  process.stderr.write(`使い方: npm run ops -- <${[...commands.keys()].join(' | ')}>\n`);
   process.exitCode = 1;
 } else {
   try {
@@ -85,7 +88,10 @@ if (!command) {
       config,
     );
   } catch (error) {
-    console.error(`失敗: ${describeError(error)}`);
+    log.error('ops_failed', error, {
+      command: process.argv[2] ?? '',
+      detail: describeError(error),
+    });
     process.exitCode = 1;
   }
 }

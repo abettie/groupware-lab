@@ -1,5 +1,6 @@
 import defineRouteInRoutes from './define-route-in-routes.js';
 import noAmbientNow from './no-ambient-now.js';
+import noConsoleAccess from './no-console-access.js';
 import noDirectRoute from './no-direct-route.js';
 import noEnvAccess from './no-env-access.js';
 import noForgedContext from './no-forged-context.js';
@@ -19,6 +20,7 @@ export default {
   rules: {
     'define-route-in-routes': defineRouteInRoutes,
     'no-ambient-now': noAmbientNow,
+    'no-console-access': noConsoleAccess,
     'no-direct-route': noDirectRoute,
     'no-env-access': noEnvAccess,
     'no-forged-context': noForgedContext,

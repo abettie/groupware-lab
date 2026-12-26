@@ -4,7 +4,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { AppPool } from './app-pool.ts';
 import { assertContext } from './context-registry.ts';
-import type { ControlDb, TenantDb, TenantTx } from './scoped-types.ts';
+import type { ControlDb, ControlTx, TenantDb, TenantTx } from './scoped-types.ts';
 
 type Method = (...args: unknown[]) => unknown;
 type Send = (config: pg.QueryConfig, values?: unknown[]) => Promise<pg.QueryResult>;
@@ -160,4 +160,11 @@ export function assertSameTenant(
     db.tenantId === ctx.tenant.id &&
     transaction.tenantId === ctx.tenant.id;
   if (!same) throw new Error('context と transaction のテナントが一致しません');
+}
+
+/** 共通 DB の transaction であることを確かめる */
+export function assertControlTx(tx: ControlTx): void {
+  if (scopes.get(tx)?.kind !== 'control-tx') {
+    throw new Error('共通 DB の transaction ではありません');
+  }
 }

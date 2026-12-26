@@ -90,6 +90,7 @@ const cases: Record<string, string[]> = {
   'web-test-support-from-src': ['test-support-only-from-tests'],
   'web-gallery-from-app': ['gallery-is-isolated'],
   'platform-allowed': [],
+  'logger-from-context': ['logger-from-context'],
   'platform-part-internal': ['platform-public-only'],
   'platform-part-internal-from-platform': ['platform-public-only'],
   'platform-root-to-internal': ['platform-public-only'],

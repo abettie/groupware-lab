@@ -87,6 +87,7 @@ const rename = (db: TenantDb, id: string, title: string) =>
 function updateRoute(handler: (ctx: UserContext, id: string, title: string) => Promise<Post>) {
   return defineRoute({
     method: 'patch',
+    audit: 'none',
     path: '/api/posts/:postId',
     access: 'signed_in',
     request: updateRequest,
@@ -102,6 +103,7 @@ const updatePost = updateRoute(async (ctx, id, title) =>
 function createRoute(verifyMembers: boolean) {
   return defineRoute({
     method: 'post',
+    audit: 'none',
     path: '/api/posts',
     access: 'signed_in',
     request: {
@@ -209,6 +211,7 @@ function failsAfterSuccessRoute() {
 function closeRoute() {
   return defineRoute({
     method: 'post',
+    audit: 'none',
     path: '/api/posts/:postId/close',
     access: 'signed_in',
     request: { params, json: z.strictObject({ memberId: z.uuid() }) },
@@ -242,6 +245,7 @@ function heldCreateRoute() {
   let held: UserContext | undefined;
   return defineRoute({
     method: 'post',
+    audit: 'none',
     path: '/api/posts',
     access: 'signed_in',
     request: { json: z.strictObject({ title: z.string().max(100) }) },
@@ -260,6 +264,7 @@ function unionRoute() {
   const id = z.uuid();
   return defineRoute({
     method: 'post',
+    audit: 'none',
     path: '/api/open',
     access: 'signed_in',
     request: {
@@ -394,6 +399,7 @@ describe('分離テストの engine', () => {
       () => {
         const route = defineRoute({
           method: 'post',
+          audit: 'none',
           path: '/api/sample',
           access: 'public',
           request: { json: z.strictObject({ tenantIds: z.array(z.string().max(100)).max(10) }) },
@@ -409,6 +415,7 @@ describe('分離テストの engine', () => {
       () => {
         const route = defineRoute({
           method: 'post',
+          audit: 'none',
           path: '/api/sample',
           access: 'public',
           response: null,
@@ -478,6 +485,7 @@ describe('分離テストの engine', () => {
       () => {
         const route = defineRoute({
           method: 'post',
+          audit: 'none',
           path: '/api/owned',
           access: 'signed_in',
           request: { json: z.strictObject({ target: z.string().max(100) }) },
@@ -498,6 +506,7 @@ describe('分離テストの engine', () => {
         const id = z.uuid();
         const route = defineRoute({
           method: 'post',
+          audit: 'none',
           path: '/api/open',
           access: 'signed_in',
           request: {
@@ -560,6 +569,7 @@ describe('分離テストの engine', () => {
       () => {
         const route = defineRoute({
           method: 'post',
+          audit: 'none',
           path: '/api/owned',
           access: 'signed_in',
           request: { json: z.strictObject({ owner: z.string().max(100) }) },
@@ -594,6 +604,7 @@ describe('分離テストの engine', () => {
   it('loginId は UUID でなくてよい', async () => {
     const route = defineRoute({
       method: 'post',
+      audit: 'none',
       path: '/api/sample',
       access: 'public',
       request: { json: z.strictObject({ loginId: z.string().max(100) }) },

@@ -4,7 +4,7 @@ import { createTestTenants, type TestCluster, type TestTenant } from '../support
 /** created_at を付けない table(data-model.md 3.2) */
 const WITHOUT_CREATED_AT = ['survey_targets', 'survey_responses', 'survey_answers'];
 /** jsonb を使ってよい列(data-model.md 3.1) */
-const JSONB_COLUMNS = ['tenants.initial_admin'];
+const JSONB_COLUMNS = ['audit_logs.detail', 'control_audit_logs.detail', 'tenants.initial_admin'];
 
 let cluster: TestCluster;
 let tenant: TestTenant;
