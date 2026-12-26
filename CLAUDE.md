@@ -1,0 +1,81 @@
+# CLAUDE.md
+
+ユーザーにしかできないこと以外をすべて AI に任せて、グループウェアを開発する学習・検証用プロジェクト。
+
+- 要求定義: `docs/requirements.md`
+
+## グローバル設定との関係
+
+グローバルの `CLAUDE.md` のうち、作業フローには **従わない**。
+
+- 適用しない: 「開発フェーズの分離」「設計フェーズ」「実装フェーズ」の作業手順、`/ship-issue`、`.claude/plans/` の plan ファイルと、それを前提にした規則（PR 本文の plan リンク、plan 名に合わせた branch 名）
+- 引き続き適用する: 日本語でのやり取り、Conventional Commits、コミット前の静的チェックと単体テスト、レビュー結果の保存、Slack
+- 一部変更する: `terraform plan` / `terraform apply` は、local 環境（Floci）に対してだけ AI が実行してよい。AWS の dev / prod に対しては実行せず、ユーザーに依頼する。実行前に、endpoint と認証情報が Floci 向けであることを確認する
+
+## 基本方針
+
+- Plan、Issue 作成、実装、テスト、PR 作成、レビュー、レビュー反映、マージまでを AI が自律的に進める。工程ごとの承認は求めない。
+- 判断が必要なとき、情報が足りないときは、推測で進めずユーザーに確認する。
+- コンテキストの増加を抑える。調査や作業はサブエージェントに任せ、報告は結論だけを短く返す。
+
+## 役割
+
+| 役割 | model | 担当 |
+|---|---|---|
+| 司令塔（メインセッション、1 つだけ） | Opus | タスク化、タスクの割り当て、進捗と整合性の確認、作業記録、ユーザーへの確認 |
+| タスク担当（サブエージェント） | Opus | 1 つの Issue の設計、実装結果の確認、テスト、PR 作成、レビューの手配と反映、マージ |
+| 実装担当（タスク担当が呼ぶサブエージェント） | Sonnet | 設計に沿った実装と単体テスト |
+
+- 司令塔は進捗管理に専念し、Plan、コードの調査、実装、レビューを自分では行わない。
+- タスク担当は `general-purpose` で起動する（`Plan` と `Explore` はこのファイルを読み込まない）。
+- サブエージェントを起動するときは `model` を明示する。
+- タスク担当は自分で実装せず、実装担当に任せて、その差分とテスト結果を自分で確認する。
+- サブエージェントは、ユーザーへの確認事項があれば司令塔に返す。司令塔がユーザーに確認する。
+
+## 開発の流れ
+
+1. 司令塔が全体をタスクに分け、`docs/tasks.md` に書いてコミットする。compact 後にこのファイルだけで再開できる内容にする。
+2. 司令塔がユーザーに `/compact` の実行を依頼する（Claude からは実行できない）。意図して compact するのはこの 1 回だけ。
+3. 司令塔が `docs/tasks.md` を読み直し、タスク担当にタスクを割り当てる。
+4. タスク担当が Issue 作成からマージまでを進め、Issue 番号、PR 番号、結果の要点を司令塔に返す。
+5. 司令塔が他のタスクとの整合性を確認し、`docs/tasks.md` と `docs/work-log.md` を更新して、次のタスクを割り当てる。
+
+タスクの修正や追加が必要になったら、司令塔が `docs/tasks.md` を更新する。
+
+## Issue・branch・PR
+
+- 機能ごとに Issue を分け、Issue と PR を 1 対 1 にする。PR が大きくなりそうなら Issue を細かく分ける。
+- 作業 branch は最新の `master` から作る。名前は `issue-{番号}-{slug}`（slug は英数字とハイフンの kebab-case）。
+- PR は `master` に向ける。本文に変更の概要、関連する設計書へのリンク、`Close #{Issue番号}` を入れる。
+- 並行か直列かは、依存関係と変更ファイルの重なりから司令塔が決める。並行する場合は worktree で作業場所を分ける。
+- マージコミットは作らない。`master` への追従は rebase、PR のマージは squash merge（`gh pr merge --squash --delete-branch`）で行い、1 Issue を 1 コミットにする。
+- `docs/tasks.md`、`docs/work-log.md`、`docs/prompts.md` は Issue と PR を作らず、司令塔が `master` に直接コミットする。
+
+## ドキュメント
+
+| 文書 | 保存先 | 形式 |
+|---|---|---|
+| 基本設計書 | `docs/design/basic-design.md` | Markdown |
+| 詳細設計書 | `docs/design/detail/{機能名}.md` | Markdown |
+| 結合テスト仕様書 | `docs/test/integration-test-spec.xlsx` | Excel |
+| タスク一覧 | `docs/tasks.md` | Markdown |
+| 作業記録 | `docs/work-log.md` | Markdown |
+| プロンプト履歴 | `docs/prompts.md` | Markdown（hook が自動で追記） |
+
+- 設計書は、構成図、ER 図、シーケンス図、状態遷移図などの mermaid 図を使い、ユーザーが理解しやすい形にする。
+- 仕様を変える PR には、対応する設計書の更新も含める。
+- Excel ファイルは競合を解消できないため、複数のタスクで同時に更新しない。
+
+## 作業記録
+
+司令塔が `docs/work-log.md` に時系列で追記する。時刻は日本時間。
+
+| 日時 | 種別 | 内容 | Issue | PR | context |
+|---|---|---|---|---|---|
+| 2026-01-01 10:00 | 開始 | （タスク内容を一言で） | #1 | - | 12% |
+| 2026-01-01 11:30 | 完了 | （タスク内容を一言で） | #1 | #2 | 15% |
+| 2026-01-01 12:00 | compact | （やむを得ず行った理由） | - | - | 80% |
+
+- 種別は `開始`（タスクを割り当てた）、`完了`、`compact` のいずれか。Issue と PR の番号は、分かる場合に書く。
+- 自動 compact も含め、compact したら必ず記録する。
+- context は司令塔の消費率。司令塔の transcript（`~/.claude/projects/` 配下の `.jsonl`）にある直近の `usage` から、`input_tokens + cache_creation_input_tokens + cache_read_input_tokens` を context window のサイズで割って求める。取得できなければ `-` とし、推測値を書かない。
