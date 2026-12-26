@@ -132,10 +132,11 @@ async function verifyCredentials(
 }
 
 async function verifyContainer(container: string, check: Check): Promise<void> {
-  await check('root でない user で、root filesystem は read-only', async () => {
-    const readOnly = await docker(['inspect', '-f', '{{.HostConfig.ReadonlyRootfs}}', container]);
+  await check('root でない user、read-only、capability なし', async () => {
+    const format = '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}';
+    const settings = await docker(['inspect', '-f', format, container]);
     const uid = await inContainer(container, 'process.stdout.write(String(process.getuid()))');
-    return readOnly.trim() === 'true' && uid !== '0';
+    return settings.trim() === 'true [ALL]' && uid !== '0';
   });
 }
 

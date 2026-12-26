@@ -30,7 +30,7 @@ flowchart LR
 
 - build の context は repository の root で、root の `.dockerignore` に書いたものだけを渡す。
 - `packages/contract` は `node_modules` からの symlink のまま置く（Node.js は `node_modules` の中の `.ts` を実行できない）。
-- npm、npx、corepack、yarn は消す。file の所有者は root で、実行する user（`node`）は書き込めない。root filesystem を read-only にしても動く。
+- npm、npx、corepack、yarn は消す。file の所有者は root で、実行する user（`node`）は書き込めない。root filesystem を read-only にしても動く。ECS の task は read-only にして、Linux の capability をすべて外す。
 - 実行用の段階では `apk upgrade` を実行する。base の image（digest で固定）より後に出た OS の脆弱性の修正を入れるためである。
 - Dockerfile に `HEALTHCHECK` は書かない（ECS は使わず、API の確認は ALB の target group が行う）。
 
@@ -128,5 +128,6 @@ npm run local -- up           # アプリの資源を消して、普段の構成
 | T-08 | ops の command は `entry/ops.ts` の `commands` に足す。`apps/server/migrations/` は image に含まれる。**DB の CA（`DB_CA_FILE`）をコンテナに渡す方法は未決**で、ECS の task にはまだ渡していない |
 | T-14 | job は `entry/worker.ts` に足し、ECS の service を作る |
 | T-15 | CSP の `connect-src` に S3 を足す（`platform/http/app.ts` と `apps/web/vite.config.ts`） |
-| T-44 | AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
+| 本文を受ける最初の route を作るタスク | 本文の大きさ（Hono の `bodyLimit`）と、接続数、request の時間の上限を決める |
+| T-44 | ECS の role の信頼 policy に `aws:SourceAccount` などの条件を足す。deploy 済みの image の新しい脆弱性を定期的に検査する。AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
 | T-47 | arm64 の build と起動は未確認。`--platform linux/arm64` で build し、`cpu_architecture` を `ARM64` にする |

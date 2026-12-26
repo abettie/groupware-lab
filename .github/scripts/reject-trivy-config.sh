@@ -4,7 +4,8 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-ignores=$(git ls-files -- ':(glob)**/.trivyignore*' ':(glob)**/trivy.yaml' ':(glob)**/trivy.yml')
+ignores=$(git ls-files -- ':(glob)**/.trivyignore*' ':(glob)**/trivy.yaml' ':(glob)**/trivy.yml' \
+  ':(glob)**/trivy-secret.yaml' ':(glob)**/trivy-secret.yml')
 if [[ -n "$ignores" ]]; then
   echo "error: trivy の設定 file は使えません。例外は対象の行に #trivy:ignore で書いてください" >&2
   echo "$ignores" >&2

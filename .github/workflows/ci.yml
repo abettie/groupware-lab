@@ -85,7 +85,9 @@ jobs:
       - name: image の脆弱性と秘密情報の検査
         run: |
           .github/scripts/reject-trivy-config.sh
-          trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 app:ci
+          # 空の指定で、作業 directory の trivy-secret.yaml と .trivyignore を読ませない
+          trivy image --scanners vuln,secret --image-config-scanners secret --secret-config "" --ignorefile "" \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 app:ci
 
   workflows:
     runs-on: ubuntu-24.04

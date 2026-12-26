@@ -46,7 +46,7 @@ wait_exit() { # <名前>。終了 code を出力する
 
 logs() { timeout 30 docker logs "$prefix-$1" 2>&1; }
 
-# ECS の task と同じ制限で動かす
+# ECS の task の制限(read-only、capability なし)に、no-new-privileges を足して動かす
 hardened=(--read-only --cap-drop ALL --security-opt no-new-privileges)
 
 # --- image の中身 ---
@@ -83,8 +83,7 @@ problem=""
 report "root でない user で動く" "$problem"
 
 # read-only を指定せずに、権限だけで書き込めないことを確かめる
-start writable "$image" sh -c \
-  'find /app | while IFS= read -r f; do if [ -w "$f" ]; then echo "$f"; fi; done'
+start writable "$image" find /app -exec test -w {} ';' -print
 code=$(wait_exit writable)
 problem=$(logs writable)
 [[ "$code" == 0 ]] || problem="確認に失敗しました: $code $problem"
@@ -93,7 +92,10 @@ report "アプリの directory に書き込めない" "$problem"
 names='[A-Za-z0-9_]*(TOKEN|PASSWORD|PASSWD|SECRET|CREDENTIAL|PRIVATE_KEY|API_?KEY|ACCESS_KEY)[A-Za-z0-9_]*'
 timeout 30 docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" >"$work/env"
 timeout 30 docker history --no-trunc --format '{{.CreatedBy}}' "$image" >"$work/history"
-report "ENV に秘密情報らしい名前がない" "$(cut -d= -f1 "$work/env" | grep -iE "$names" || true)"
+# ENV は、増やしたら気づけるように、名前の一覧にあるものだけを許す
+allowed_env='PATH|NODE_VERSION|YARN_VERSION|NODE_ENV|HOST|PORT|WEB_DIST_DIR'
+report "ENV は決めた名前だけ" \
+  "$(cut -d= -f1 "$work/env" | grep -vxE "$allowed_env|" || true)"
 report "build の履歴に秘密情報らしい代入がない" \
   "$(grep -ioE "(^|[[:space:]])$names=" "$work/history" || true)"
 

@@ -79,7 +79,9 @@ resource "aws_ecs_task_definition" "this" {
     essential              = true
     readonlyRootFilesystem = true
     stopTimeout            = 30
-    portMappings           = [{ containerPort = local.container_port, protocol = "tcp" }]
+    # add の空の指定がないと、Floci では plan のたびに作り直しになる
+    linuxParameters = { capabilities = { add = [], drop = ["ALL"] } }
+    portMappings    = [{ containerPort = local.container_port, protocol = "tcp" }]
     environment = [for name in sort(keys(local.environment)) :
       { name = name, value = local.environment[name] }
     ]
@@ -135,6 +137,13 @@ resource "aws_lb_listener" "this" {
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.this.arn
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.allow_http || (var.certificate_arn != null && var.target_tls)
+      error_message = "certificate_arn がないか target_tls が false の場合は、allow_http = true を指定する。"
+    }
   }
 }
 

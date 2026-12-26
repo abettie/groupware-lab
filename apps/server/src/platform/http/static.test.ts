@@ -69,6 +69,18 @@ describe('画面の配信', () => {
     expect(res.headers.get('cache-control')).toBe(IMMUTABLE);
   });
 
+  it('範囲の指定には、返せた場合だけ immutable を付ける', async () => {
+    const partial = await app.request('/assets/app-abc123.js', { headers: { range: 'bytes=0-3' } });
+    const outside = await app.request('/assets/app-abc123.js', {
+      headers: { range: 'bytes=999-' },
+    });
+
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('cache-control')).toBe(IMMUTABLE);
+    expect(outside.status).toBe(416);
+    expect(outside.headers.get('cache-control')).toBeNull();
+  });
+
   it('HEAD は本文なしで同じ header を返す', async () => {
     const res = await app.request('/schedule', { method: 'HEAD' });
 

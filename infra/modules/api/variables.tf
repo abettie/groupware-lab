@@ -47,6 +47,12 @@ variable "target_tls" {
   type        = bool
 }
 
+variable "allow_http" {
+  description = "暗号化しない区間を許す。証明書のない local だけで true にする。"
+  type        = bool
+  default     = false
+}
+
 variable "task_subnet_ids" {
   type = list(string)
 }

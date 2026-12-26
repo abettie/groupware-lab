@@ -53,6 +53,7 @@ module "api" {
   listener_port           = var.alb_http_port
   certificate_arn         = null
   target_tls              = true
+  allow_http              = true
   task_subnet_ids         = data.aws_subnets.default[0].ids
   task_security_group_ids = [data.aws_security_group.default[0].id]
   assign_public_ip        = false
