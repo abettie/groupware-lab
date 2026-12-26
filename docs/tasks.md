@@ -237,6 +237,8 @@ flowchart LR
 - リポジトリは public なので、AWS アカウント ID、実在のドメイン、メールアドレス、秘密情報を commit、Issue、PR に書かない。
 - この PC には別の目的の AWS profile が設定されている。local のアプリ、terraform、AWS CLI は、必ず `npm run local -- exec -- <command>` などの `npm run local` 経由で実行する（[local 環境](design/detail/local-floci.md)）。`infra/envs/local` の外で `aws` や `terraform` を直接実行すると守られない。
 - タスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。
+- pg-boss の version を上げるときは、async-mail.md 8 章の手順（migration の先頭の検査 SQL）に必ず従う。
+- この PC（WSL）の時計は、約 31 秒ごとに約 1.2 秒戻ることがある（T-14 で計測）。作成順に頼るテストがまれに失敗する。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
 - PR は CI の `ci-ok` の成功を確認してからマージする（[CI の設計](design/detail/ci.md)）。`--admin` や API でのマージはしない。`master` への push のたびに進行中の PR が古くなるので、文書の push はまとめる。
@@ -260,7 +262,7 @@ flowchart LR
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
 | T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 未着手 | - | - |
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
-| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 進行中 | #28 | - |
+| T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 完了 | #28 | #31 |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 未着手 | - | - |
 | T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 未着手 | - | - |
 | T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
@@ -300,6 +302,7 @@ flowchart LR
 | T-51 | スマートフォン表示の横断確認 | MOB-1, NFR-12 | T-21, T-28, T-34, T-36, T-40, T-41 | T-48, T-50 | 未着手 | - | - |
 | T-52 | dev 環境の構築と結合確認 | INF-1, INF-3, INF-4, NFR-1, NFR-10, NFR-11 | T-45, T-46, T-47, T-49 | 不可 | 未着手 | - | - |
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
+| T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 進行中 | - | - |
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
@@ -489,6 +492,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - やること: 再設定の申請、メールの送信、期限つきで 1 回だけ使える token、新しいパスワードの設定、ログイン中のパスワード変更、既存 session の無効化、監査ログ。T-16 と T-17 の初回パスワード設定でも使える作りにする。
 - 成果物: 再設定機能、`docs/design/detail/auth.md` の更新。
   - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: 秘密の質問、管理者によるパスワードの閲覧。
 - 完了条件: 期限切れ、使用済み、別テナントの token が拒否される。
 - 主な変更先: `apps/` の認証関連
@@ -517,6 +521,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - CSP の `connect-src` に S3 を追加する。
   - T-08 からの引き継ぎ: 分離テストに偽の storage を注入できるようにする。`ctx.tenant.id` を使う前に `assertContext` を呼ぶ。
   - T-43 からの引き継ぎ: upload 時に `If-None-Match: *`（ないと policy が拒否する）と `x-amz-storage-class: INTELLIGENT_TIERING` を付け、テストで確認する。bucket の CORS は未設定。local は分割送信の開始の条件も外す必要がある。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: フォルダと検索（T-33）、ウイルス検査（D-9 の結論に従う）。
 - 成果物: 保存機能、`docs/design/detail/file-storage.md`。
 - 完了条件: 添付先のデータを見る権限がないユーザーは取得できない。削除の扱いが C-1 の回答に従っている。
@@ -533,6 +538,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-08 からの引き継ぎ: 利用開始前のテナントに、最初の管理者を登録する経路を作る。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: ops の操作の監査ログの経路を決める（今は未記録）。
   - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -577,6 +583,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - やること: 通知の登録 API、通知の一覧、未読数、既読、通知から対象への移動、NTF-3 の 5 種類（予定への招待、お知らせ、メッセージ、回覧、アンケート）の定義。発生元の処理は各機能タスクで組み込む。
   - 通知の取り消しと、表示期限を扱う。
   - 共通レイアウトの `notifications` に部品を渡す（`docs/design/detail/ui-common.md` 9 章）。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: メール（T-21）、プッシュ通知、WebSocket などの即時配信（更新方法は詳細設計で決める）。
 - 成果物: 通知機能、`docs/design/detail/notification.md`。
 - 完了条件: 5 種類の通知をテスト用のデータで表示でき、本人以外は閲覧と既読の操作ができない。
@@ -587,6 +594,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 
 - 目的: 画面内の通知をメールでも受け取れるようにし、種類ごとに止められるようにする。
 - やること: 種類ごとのメール文面、ユーザーごとの設定画面、送信の振り分け、送信に失敗した場合の扱い。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: まとめ配信、社外への配信。
 - 成果物: メール通知、設定画面、`docs/design/detail/notification.md` の更新。
 - 完了条件: 5 種類それぞれで、設定に応じて送信の有無が変わる。パスワードの再設定メールは設定の影響を受けない。
@@ -834,6 +842,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - RDS の CA は `DB_CA`（PEM の内容）で渡し、`AWS_TARGET=aws` にする。
   - T-43 からの引き継ぎ: IAM policy を role に付ける。master の secret を読む role は `ops bootstrap` 専用に分ける。DNS は C-9 の回答に従う。
   - T-10 からの引き継ぎ: `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、DB pool の 3 変数、API の task role の policy を渡す。ALB への経路を CloudFront に限る。大量の接続による妨害（auth.md 10 章）を踏まえて WAF の要否を決める。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -847,6 +856,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - 予算アラートは `infra/bootstrap/` に置く。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - T-43 からの引き継ぎ: DB の log の閲覧者の制限、CPU credit（dev も）と空き容量の alarm、予算の予測通知。
   - T-10 からの引き継ぎ: 503 も監視の対象にする。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: 外部の監視サービスの導入。
 - 成果物: terraform の module、alarm ごとの対応手順、設計書の更新。
 - 完了条件: C-5 の値を変数で渡せる。alarm の一覧と閾値の理由が設計書にある。
@@ -861,6 +871,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - snapshot の tag を決める。
   - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - T-43 からの引き継ぎ: RDS の自動バックアップの日数と時間帯は設定済み。別アカウントに複製する場合は、自分で管理する KMS の鍵を prod の作成前に決める。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: 別 region への複製（必要ならユーザーに確認する）。
 - 成果物: terraform の module、`docs/design/detail/backup-restore.md`。
 - 完了条件: 失うデータが約 1 日分以内に収まる。保存期限による自動削除の設定がない（バックアップの世代と、C-1 で決めた削除済みデータの扱いを除く）。バックアップは 2:00〜4:00 に行う。
@@ -930,6 +941,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - [aws-infrastructure.md](design/detail/aws-infrastructure.md) 9 章の「dev で確かめること」をすべて確認する。
   - [aws-data.md](design/detail/aws-data.md) 7 章の項目を確認する。35 日バックアップの transaction log の量を測る（理論上の最悪は月約 60 USD 増）。
   - T-10 からの引き継ぎ: 監査ログに残る接続元の IP、ARM での hash の速さ、接続を多数保持されたときの影響を確認する。
+  - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
@@ -945,6 +957,18 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 完了条件: prod が対象の全項目を実施し、復元の検証の結果と所要時間を記録している。
 - 主な変更先: `infra/`、`docs/`、`README.md`
 - セキュリティ: 検証用のユーザーとデータを残さない。最初の管理者のパスワードを変更済みにする。
+
+### 5.8 追加のタスク
+
+#### T-54 ログの出力先が消えたときに終了しない問題の修正
+
+- 目的: worker と API が、どの状況でも SIGTERM で確実に終了するようにする。
+- やること: stdout の読み手が先に消えると、worker が SIGTERM で終了しない問題（T-14 で 3 回中 3 回再現。共通の logger が原因の見込み）の原因を特定して直す。API でも起きるかを確認し、起きれば直す。
+- やらないこと: ログの形式や項目の変更。
+- 成果物: 修正と、再発を検出するテスト。
+- 完了条件: stdout の読み手が消えた状態でも、worker と API が期限内に終了する。
+- 主な変更先: `apps/server` の logger と起動 file
+- セキュリティ: ログの伏せ字と許可制の項目を変えない。
 
 ## 6. 未決事項
 
