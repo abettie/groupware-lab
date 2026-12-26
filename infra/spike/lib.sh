@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # 共通処理。aws / terraform / SDK は、必ずここの wrapper 経由で実行する。
 set -euo pipefail
+# 呼び出し元の設定で、別の project や別の Docker を操作しないようにする。
+unset "${!COMPOSE_@}" DOCKER_HOST DOCKER_CONTEXT
 
 SPIKE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$SPIKE_DIR/.work"
@@ -13,10 +15,10 @@ export FLOCI_PORT="${FLOCI_PORT:-4566}"
 ENDPOINT="http://127.0.0.1:${FLOCI_PORT}"
 REGION=ap-northeast-1
 # 以下の image 名は checks/*.sh が使う。
-export PG_IMAGE=postgres:17.4-alpine
-export MYSQL_IMAGE=mysql:8.4.4
-export NGINX_IMAGE=nginx:1.29.4-alpine
-export AWSCLI_IMAGE=amazon/aws-cli:2.34.0
+export PG_IMAGE=postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
+export MYSQL_IMAGE=mysql:8.4.4@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091
+export NGINX_IMAGE=nginx:1.29.4-alpine@sha256:4870c12cd2ca986de501a804b4f506ad3875a0b1874940ba0a2c7f763f1855b2
+export AWSCLI_IMAGE=amazon/aws-cli:2.34.0@sha256:97cc5f847898f54432492c128408c62e0df2153d9ad36573be8e5a03826123b0
 
 # 環境を空にして実行する。HOME も差し替えて ~/.aws に触れないようにする。
 clean_env() {
@@ -79,7 +81,7 @@ preflight() {
   [[ "$account" == 000000000000 ]] || { echo "Floci ではない可能性があるため中断します" >&2; exit 1; }
 }
 
-compose() { docker compose -f "$SPIKE_DIR/compose.yaml" "$@"; }
+compose() { docker compose -p gwspike -f "$SPIKE_DIR/compose.yaml" "$@"; }
 
 wait_api() {
   local i
@@ -120,7 +122,9 @@ expect_eq() {
 expect_ok() {
   local name="$1" out
   shift
-  if out="$("$@" 2>&1)"; then pass "$name" "$out"; else fail "$name" "$out"; fi
+  local rc=0
+  out="$("$@" 2>&1)" || rc=$?
+  if [[ $rc -eq 0 ]]; then pass "$name" "$out"; else fail "$name" "exit=$rc $out"; fi
 }
 # expect_ng 項目名 期待するエラー(正規表現) command... : そのエラーで拒否されれば PASS
 expect_ng() {

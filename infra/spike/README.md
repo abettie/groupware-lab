@@ -19,6 +19,8 @@ Docker(Compose 含む)、AWS CLI v2、terraform 1.14 以上、uv、jq、openssl�
 
 `01`、`12`、`13` は Floci の volume を消してから始める。
 
+`.work/` には検証用の password、鍵、token、state が残る。結果の照合が済んだら削除する。
+
 ## 注意
 
 - Docker socket を渡すコンテナは、PC の root 相当の権限を持つ。port は `127.0.0.1` だけに公開する。
@@ -27,4 +29,6 @@ Docker(Compose 含む)、AWS CLI v2、terraform 1.14 以上、uv、jq、openssl�
 - 実行のたびに必要な値(DB の password など)は乱数で作り `.work/` に置く。commit しない。
 - 一部の検証は `FLOCI_*` を変えて Floci を作り直す。同時に 2 つ実行しない。
 - ECR の backing registry(`floci-aws-gwspike-ecr-registry`)は `compose down` では消えないので、`cleanup.sh` を使う。
+- Floci が起動する image は `compose.yaml` で digest に固定する。RDS だけは、固定すると engine version の指定が実際の
+  server に反映されなくなるので固定しない(version tag で起動する)。
 - terraform の S3 は S3 Control も使うので、`localhost.floci.io`(公開 DNS で 127.0.0.1 を返す)を名前解決できる必要がある。解決結果に loopback 以外があれば `lib.sh` の `tf()` は中断する。

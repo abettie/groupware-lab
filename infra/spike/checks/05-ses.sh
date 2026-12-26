@@ -2,7 +2,7 @@
 # SES: 保存された内容の確認と、SMTP relay。
 CHECK_NAME=05-ses
 source "$(dirname "$0")/../lib.sh"
-MAILPIT_IMAGE=axllent/mailpit:v1.35.1
+MAILPIT_IMAGE=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
 floci_up
 preflight
 section py "$SPIKE_DIR/py/ses.py" store

@@ -98,6 +98,7 @@ create() {
   actual=$(q $MASTER "$PW" "$(admin_db)" 'select version()')
   if [[ $actual == *"$VERSION"* ]]; then pass "${ENGINE}_指定version($VERSION)が実serverに反映" "$actual"; else fail "${ENGINE}_指定version($VERSION)が実serverに反映" "$actual"; fi
   info "${ENGINE}_子コンテナ" "$(containers)"
+  info "${ENGINE}_子コンテナのimage" "$(docker ps -q --filter label=floci_namespace=gwspike --filter label=io.floci.service=rds | xargs docker inspect --format '{{.Config.Image}}')"
 }
 
 databases() {
@@ -145,10 +146,23 @@ migrations() {
   expect_eq "${ENGINE}_再適用後の行数" 1 "$(q app_a "$PW_A" tenant_a 'select count(*) from memo')"
 }
 
+# app_b が tenant_a の表を書き換えられないことを確認する。引数は接続先 DB と表の名前。
+write_denied() {
+  local label=$1 db=$2 table=$3 stmt
+  for stmt in "insert into $table(id, body) values (2, 'x')" "update $table set body='x' where id=1" "delete from $table where id=1"; do
+    expect_ng "${ENGINE}_${label}app_bがtenant_aの表に${stmt%% *}" "permission denied for table|command denied" q app_b "$PW_B" "$db" "$stmt"
+  done
+  expect_eq "${ENGINE}_${label}拒否後のtenant_aのデータ" "1/日本語-tenant_a" \
+    "$(q app_a "$PW_A" tenant_a 'select count(*) from memo')/$(q app_a "$PW_A" tenant_a 'select body from memo where id=1')"
+}
+
 isolation() {
   if [[ $ENGINE == postgres ]]; then
     info "postgres_REVOKE前_app_bがtenant_aに接続" "$(q app_b "$PW_B" tenant_a 'select current_database()' 2>&1 | tail -n2)"
     expect_ng "postgres_REVOKE前_app_bがtenant_aの表を読む" "permission denied" q app_b "$PW_B" tenant_a 'select * from memo'
+    write_denied "REVOKE前_" tenant_a memo
+    info "postgres_app_aから見えるDB名(pg_database)" "$(q app_a "$PW_A" tenant_a 'select datname from pg_database order by 1' 2>&1)"
+    info "postgres_app_aから見えるuser名(pg_roles)" "$(q app_a "$PW_A" tenant_a "select rolname from pg_roles where rolname !~ '^pg_' order by 1" 2>&1)"
     q $MASTER "$PW" postgres 'revoke connect on database tenant_a from public; revoke connect on database tenant_b from public'
     expect_ng "postgres_REVOKE後_app_bがtenant_aに接続" "permission denied for database" q app_b "$PW_B" tenant_a 'select 1'
     expect_ng "postgres_REVOKE後_app_aがtenant_bに接続" "permission denied for database" q app_a "$PW_A" tenant_b 'select 1'
@@ -156,6 +170,7 @@ isolation() {
   else
     expect_ng "mysql_app_bがtenant_aに接続" "Access denied" q app_b "$PW_B" tenant_a 'select 1'
     expect_ng "mysql_app_bがtenant_aの表を読む" "denied" q app_b "$PW_B" tenant_b 'select * from tenant_a.memo'
+    write_denied "" tenant_b tenant_a.memo
     info "mysql_app_bに見えるDB" "$(q app_b "$PW_B" tenant_b 'show databases')"
   fi
   expect_ng "${ENGINE}_誤ったpasswordの拒否" "authentication failed|Access denied" q app_a "wrong-$PW_A" tenant_a 'select 1'

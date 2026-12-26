@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # この検証で作ったコンテナ、volume、network だけを消す。prune は使わない。
 set -euo pipefail
+# 呼び出し元の設定で、別の project や別の Docker を操作しないようにする。
+unset "${!COMPOSE_@}" DOCKER_HOST DOCKER_CONTEXT
 cd "$(dirname "$0")"
 
 NS_LABEL=floci_namespace=gwspike
 MINE_LABEL=gwspike=1
 
 # 先に Floci を止める。動いたままだと ECS service が task を作り直す。
-docker compose -f compose.yaml stop >/dev/null 2>&1 || true
+docker compose -p gwspike -f compose.yaml stop >/dev/null 2>&1 || true
 
 remove() {
   local kind="$1" label="$2" ids
@@ -27,7 +29,7 @@ remove() {
 
 remove container "$NS_LABEL"
 remove container "$MINE_LABEL"
-docker compose -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
+docker compose -p gwspike -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
 remove volume "$NS_LABEL"
 remove network "$NS_LABEL"
 
