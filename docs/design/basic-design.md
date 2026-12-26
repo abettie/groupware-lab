@@ -178,7 +178,7 @@ T-01 の検証は 17.4 だったため、18.4 でも Floci で次のことを確
 
 Drizzle 0.45 の migration は「最後に適用したものより新しい日時の file」だけを適用する。並行する branch を後から merge すると、**古い日時の migration が何も言わずに飛ばされる**（source で確認［6］）。次の規則で防ぐ。
 
-- 後から merge する側は、`master` に rebase してから自分の migration を作り直す。除外制約、権限、データの変更は、生成される file と分けて書く。
+- 後から merge する側は、`master` に rebase してから自分の migration を作り直す。除外制約とデータの変更は、生成される file と分けて書く。
 - `meta/` の競合は手で直さず、自分の migration を消して生成し直す。手書きの SQL は `drizzle-kit generate --custom` で作る。
 - CI の成功は、その時点の `master` に対するものである。merge の前に branch を最新にして CI を通し直す（GitHub の設定で必須にするのが確実）。
 - Drizzle は、未適用の file をまとめて 1 つの transaction で実行する。同じ transaction で使えない変更を避けるため、種類や状態には PostgreSQL の enum を使わず、`text` と `CHECK` 制約を使う。
@@ -231,7 +231,7 @@ Cognito を使っても、テナントの所属、無効化、ロールの確認
 | バックアップ | RDS の snapshot はインスタンス単位で、直接 1 テナントだけは戻せない | 別のインスタンスに復元し、該当の DB だけを `pg_dump` で移す（T-46 で手順にする） |
 | 監視 | テナントごとの DB の状態を見る必要がある | migration の version と失敗した job の数を、テナントごとに metric にする（prod だけ） |
 
-**session の無効化:** パスワードはテナント DB、session は共通 DB にあるため、片方の更新だけが失敗すると古い session が残る。これを防ぐため、テナント DB のユーザーに乱数の `session_stamp` を持たせる。session の作成時に写し、request ごとの確認で照合する。パスワードの変更や無効化では、同じ transaction で `session_stamp` を変えるだけで、すべての session がすぐに使えなくなる。共通 DB の session の行の削除は、後始末として行う。ログインでは、テナント DB に監査ログを commit してから session を作り、後者に失敗したらログインし直してもらう。
+**session の無効化:** パスワードはテナント DB、session は共通 DB にあるため、片方の更新だけが失敗すると古い session が残る。これを防ぐため、テナント DB のユーザーに乱数の `session_stamp` を持たせる。session の作成時に、パスワードの hash と同時に読んだ値を写し、request ごとの確認で照合する。パスワードの変更や無効化では、同じ transaction で `session_stamp` を変えるだけで、すべての session がすぐに使えなくなる。共通 DB の session の行の削除は、後始末として行う。ログインでは、テナント DB に監査ログを commit してから session を作り、後者に失敗したらログインし直してもらう。
 
 見直す目安は、テナントが 10 を超えるか、7.3 のインスタンスで接続数が足りなくなったときとする。その場合は、先に接続 pool の調整やインスタンスの変更を検討する。
 
@@ -276,7 +276,7 @@ API の URL、body、header に tenant ID を含めない。含まれていて�
 残る危険:
 
 - API と worker の process は、全テナントの接続情報と、bucket 全体への権限を持つ。process が乗っ取られた場合、この設計の分離では防げない。依存の更新、最小の権限、監視で可能性を下げる。
-- 共通 DB を使う処理に SQL injection があると、session を偽造される可能性がある。共通 DB への問い合わせは `control/` と `platform/auth` に限り、lint で守る。
+- 共通 DB を使う処理に SQL injection があると、session を偽造される可能性がある。共通 DB への問い合わせは `control/` と、`platform` のうち認証、接続管理、監査ログ、job に限り、lint で守る。
 
 **接続情報の読み込み:** テナントの接続情報は最初に使うときに読み、pool と一緒に process 内に保持する。DB の認証に失敗したら読み直し、停止したテナントの pool は閉じる。テナントの追加や停止に、アプリの再起動は必要ない。
 
@@ -302,7 +302,8 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 | テナント用（テナントごと） | API、worker | そのテナントの DB の行の読み書き。監査ログは追加と参照だけ |
 
 - DB 名と user 名には、テナントの実名を使わず、内部で作る ID を使う。外部の入力から組み立てない。
-- 権限は、login できない共通の role（例: `app_rw`）に与え、テナント用の user を所属させる。migration の SQL を全テナントで同じにするためである。`CONNECT` だけは user ごとに与える。追加だけを許す table（監査ログ、打刻の履歴）は、テストで権限を確認する。
+- table の権限は migration の SQL に書かず、migration の後に ops がテナント用の user に直接与える。規則（通常の table は読み書き、監査ログや打刻の履歴など一覧にした table は追加と参照だけ）はコードの 1 か所に置く。全テナント共通の role は使わない。`CONNECT` の取り消しが漏れたときに、他のテナントの table まで読めてしまうためである。
+- ops は、作成、migration、個別の復元の最後に、権限を付け直し、他の user がその DB に接続できないことを検査する。検査に通らないテナントは「利用中」にしない。DB を作り直すと、接続の既定の許可が戻るためである。
 - master 以外の password は SSM に置き、path を ops 用とアプリ用に分ける。API と worker の role からは ops 用を読めなくする。
 - テナント用の password は ops が乱数で作り、SSM Parameter Store の SecureString に保存する。terraform では扱わず、state に残さない。IAM 認証は、DB に 300〜1000 MiB の追加のメモリーが必要なため［18］、小さいインスタンスでは採用しない。
 
@@ -442,8 +443,8 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 ### 6.2 規則
 
 - job は、各機能の `jobs.ts` で名前と payload の型を定義し、登録ではその定義を渡す。文字列の名前を直接書かない。
-- 通知は、各機能が `notify(ctx, tx, …)` を 1 回呼ぶ形にする。画面内とメールの振り分けは、通知の機能の中に閉じ込める。
-- job には ID だけを入れ、本文、メールアドレス、token を入れない。
+- 通知は、各機能が `notify(ctx, tx, …)` を 1 回呼ぶ形にする。受信者と表示する内容は呼び出し側が渡し、受信者が見てよいものに限る。通知の機能はそれを table に保存し、job には通知の ID だけを入れる。画面内とメールの振り分けは、通知の機能の中に閉じ込める。
+- job には ID だけを入れ、本文、メールアドレス、token を入れない。再設定メールの token は、worker が送信の直前に作り、hash を保存してから送る。再試行では作り直す。
 - 同じ job が 2 回実行されることを前提に、処理を作る。
 - 失敗用の queue の件数と、最も古い未処理の job の経過時間を metric にし、prod で通知する。
 - worker は共通 DB で「利用中」のテナントを定期的に確認し、停止したテナントの処理を止める。
@@ -592,7 +593,7 @@ flowchart LR
 - `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
 - ユーザー、ロール、session の table と読み書きの関数は `platform/auth` と `platform/authz` が持つ。ユーザー管理（T-17）とテナントの作成（T-16）は、その関数を使う。
 - `schema.ts` に限り、外部キーのための機能間の参照を許す。ほかの機能の table を直接問い合わせることは禁止する。
-- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → 組織・グループ → `platform`。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
+- 機能の参照は一方向にする: ポータル → 日程調整 → 予定 → 設備 → 組織・グループ・通知 → `platform`。通知は業務機能を参照しない。ここにない機能（掲示板、メッセージなど）も、組織・グループ・通知だけを参照する。設備は予約者と時間帯だけを返し、件名は予定の側が公開範囲を確認して付ける。
 - ほかの機能から呼ばれる書き込みの関数は `(ctx, tx, input)` を受け取り、自分では transaction を始めない。予定と設備の同時予約（T-26）を 1 つの transaction にするためである。
 - 機能ごとに file を分け、並行するタスクが同じ file を触る機会を減らす。共通の一覧（route、menu、権限、通知）への追加は 1 行で済むようにする。
 
@@ -611,14 +612,15 @@ flowchart LR
 | Promise の待ち忘れ | typescript-eslint の `no-floating-promises` |
 | 環境による分岐 | 設定の file だけが環境変数を読む |
 
-`access` の値で、処理が受け取る context の型が決まる。使えないものは型に現れない。
+`access` の値で、API の処理が受け取る context の型が決まる。使えないものは型に現れない。
 
 | context | 持つもの | 使う場所 |
 |---|---|---|
-| `PublicContext` | `log` | ログイン、パスワードの再設定の申請 |
+| `PublicContext` | `log` | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
 | `TenantContext` | テナント、`db`、`jobs`、`log` | worker の job |
 | `UserContext` | `TenantContext` とユーザー | 通常の API |
-| `SystemContext` | 共通 DB、システム管理者、`log` | テナント管理（T-16） |
+| `ControlContext` | 共通 DB、`jobs`、`log` | 共通 DB の job |
+| `SystemContext` | `ControlContext` とシステム管理者 | テナント管理（T-16） |
 
 `access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の service の 1 か所で判定する。
 
@@ -639,7 +641,12 @@ export const createEventRoute = defineRoute({
 export async function createEvent(ctx: UserContext, input: CreateEventInput) {
   return ctx.db.transaction(async (tx) => {
     const row = await insertEvent(ctx, tx, input);
-    await notify(ctx, tx, { type: 'event-invited', eventId: row.id });
+    await notify(ctx, tx, {
+      type: 'event-invited',
+      recipientIds: input.attendeeIds,
+      title: row.title,
+      targetId: row.id,
+    });
     return toEventOutput(row); // 日時の変換はここで行う（形式は T-03）
   });
 }
@@ -684,7 +691,9 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 独自ドメインの有無（C-3）。使わない場合は 7.2 の CloudFront → ALB の扱いを確認する | T-43 の前 |
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
 | pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
-| 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順 | T-46 |
+| 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
+| 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
+| `tx` の入れ子を禁止するか、印を引き継ぐか | T-08 |
 | storage の自動拡張の上限、Extended Support の無効化、S3 endpoint の policy | T-42、T-43 |
 | 設備の予約は、繰り返しでも 1 回ごとに 1 行を持つ（除外制約の前提）。展開の上限と、取消済みの扱い | T-03、T-23、T-25、T-26 |
 | ALB から API への HTTPS（自己署名証明書）が Floci で動くか。動かない場合も、設定値で切り替えて dev で確認する | T-07、T-52 |
