@@ -10,3 +10,7 @@ describe('HealthOutput', () => {
     expect(HealthOutput.safeParse({ status: 'ok', extra: 1 }).success).toBe(false);
   });
 });
+
+it('CI の失敗を確認する', () => {
+  expect(1).toBe(2);
+});
