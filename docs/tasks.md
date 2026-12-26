@@ -288,7 +288,7 @@ flowchart LR
 | T-39 | 打刻と修正、履歴 | ATT-1, ATT-2, ATT-5, NFR-8 | T-17 | ATT 以外 | 未着手 | - | - |
 | T-40 | 勤怠の集計と CSV 出力 | ATT-3, ATT-4, ATT-6 | T-18, T-39 | ATT 以外 | 未着手 | - | - |
 | T-41 | ポータル | PTL-1, PTL-2 | T-24, T-30, T-32, T-38 | ATT、FIL、ADR、RSV、ADJ、P4 | 未着手 | - | - |
-| T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 進行中 | - | - |
+| T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 完了 | #22 | #23 |
 | T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 未着手 | - | - |
 | T-44 | AWS 3: アプリの実行環境と公開経路 | INF-2, INF-4, NFR-1, NFR-5 | T-07, T-43 | P3 | 未着手 | - | - |
 | T-45 | AWS 4: 監視、通知、予算アラート | NFR-10, NFR-11 | T-44 | T-46, T-47, P3 | 未着手 | - | - |
@@ -799,6 +799,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: データを扱う資源を、暗号化と最小の権限で用意する。
 - やること: RDS、S3、SES、暗号鍵、秘密情報の管理、S3 の権限を prefix ごとに絞る案（STS）の採否の判断。dev は最低スペックにする。
   - S3 の古い版の期限と、RDS の log 出力を決める。
+  - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
 - やらないこと: バックアップの詳細（T-46）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: DB を外部に公開していない。保存と通信の暗号化が有効で、prod の DB と bucket に削除防止がある。
@@ -811,6 +812,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: コンテナの実行環境、image の保存先、load balancer と CDN（T-02 の構成に従う）、証明書、DNS、IAM role、migration の実行方法、health check と自動再起動。
   - 接続元 IP の取り方を T-10 の実装と合わせる。
   - ECR の権限、証明書、ECS の role の信頼 policy の条件（アカウントの限定）、deploy 済み image の定期検査を含める（[container.md](design/detail/container.md) 8 章）。
+  - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -821,6 +823,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 
 - 目的: prod の異常と、両アカウントの費用の増加に気づけるようにする。
 - やること: ログとメトリクスの収集、prod の alarm（エラー、応答時間、DB、pg-boss の job の滞留、worker の失敗）、メールでの通知、アカウントごとの予算アラート。
+  - 予算アラートは `infra/bootstrap/` に置く。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
 - やらないこと: 外部の監視サービスの導入。
 - 成果物: terraform の module、alarm ごとの対応手順、設計書の更新。
 - 完了条件: C-5 の値を変数で渡せる。alarm の一覧と閾値の理由が設計書にある。
@@ -833,6 +836,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: DB とファイルの日次バックアップ、保持世代（C-4 の回答）、低頻度アクセス向けの保存先への移行、監査ログの長期保存、復元の手順書、1 テナントだけを戻す手順、local での DB の復元の練習。
   - 利用者が削除したファイルなどを、30 日以内に運用者が戻す手順を作る。
   - snapshot の tag を決める。
+  - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
 - やらないこと: 別 region への複製（必要ならユーザーに確認する）。
 - 成果物: terraform の module、`docs/design/detail/backup-restore.md`。
 - 完了条件: 失うデータが約 1 日分以内に収まる。保存期限による自動削除の設定がない（バックアップの世代と、C-1 で決めた削除済みデータの扱いを除く）。バックアップは 2:00〜4:00 に行う。
@@ -844,6 +848,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: dev と prod に同じ手順で安全に反映し、問題があれば戻せるようにする。
 - やること: image の作成と push、migration、サービスの更新、戻し方、メンテナンス表示、手順書。実行方法（GitHub Actions の手動実行か、ユーザーの手元か）は詳細設計で決める。
   - arm64 の build を扱う。
+  - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
 - やらないこと: AI による AWS への deploy の実行、terraform apply の自動化。
 - 成果物: deploy の workflow かスクリプト、`docs/design/detail/deploy.md`。
 - 完了条件: dev と prod の違いが設定値だけになっている。prod への反映にはユーザーの操作が必要になっている。
@@ -897,6 +902,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: Floci では確認できない部分を AWS で確認する。
 - やること: ユーザー向けの apply と deploy の手順の提示、ユーザーから受け取った結果に基づく修正、ネットワーク、IAM、HTTPS、メール、監視、予算アラート、復元の確認、dev が対象の結合テスト。
   - Floci で確認できなかった点を必ず確認する: IAM の権限不足、S3 の暗号化、security group の通信制限、Cognito を使う場合はアカウントのロック（`docs/design/detail/local-floci.md` の未検証の項目）。
+  - [aws-infrastructure.md](design/detail/aws-infrastructure.md) 9 章の「dev で確かめること」をすべて確認する。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
@@ -964,6 +970,7 @@ T-01 と T-02 の着手を妨げる事項はない。
 | U-9 | GitHub の environment と変数の設定（T-47 で GitHub Actions を選んだ場合） | T-47 の後、T-52 の前 |
 | U-10 | スマートフォンの実機での確認（任意） | T-52 |
 | U-11 | sudo が必要なインストール（必要になった場合だけ） | 随時 |
+| U-12 | prod の SES を従量制に戻す（任意。月 1.80 USD ほど下がる） | T-53 |
 
 ## 8. 要件との対応
 
