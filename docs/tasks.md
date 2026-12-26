@@ -301,6 +301,8 @@ flowchart LR
 | T-52 | dev 環境の構築と結合確認 | INF-1, INF-3, INF-4, NFR-1, NFR-10, NFR-11 | T-45, T-46, T-47, T-49 | 不可 | 未着手 | - | - |
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
 
+table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
+
 「並行」が広く取れる P3 でも、同時に進めるのは 2 つまでを目安とする。migration の番号、画面のメニュー、権限の定義、通知の種類は複数のタスクが触るため、後から merge する側が `master` に rebase して直す。
 
 ## 5. タスクの詳細
@@ -459,7 +461,8 @@ flowchart LR
   - 接続元 IP の取り方（CloudFront と ALB を経由する場合）を決める。
   - `platform/auth` の table がほかの機能に公開されていないことを確認する。
   - 画面側の引き継ぎ（`docs/design/detail/ui-common.md` 9 章）: 401 での移動と cache・通知の消去、戻り先の検査、テナント名の表示、`userMenu`。
-  - 本文の大きさと接続数の上限を決める（本文を読む最初の API のため。[container.md](design/detail/container.md) 8 章）。DB の CA（`DB_CA_FILE`）をコンテナに渡す方法は、T-08 で決まっていなければここで決める。
+  - 本文の大きさと接続数の上限を決める（本文を読む最初の API のため。[container.md](design/detail/container.md) 8 章）。
+  - T-08 からの引き継ぎ: 認証の実装（それまで公開 API 以外は 401）、分離テストの user を DB に作る、cookie、応答 header、共通 DB を使う route。機能の中で権限を調べる関数は、最初に `assertContext` を呼ぶ。
 - やらないこと: MFA、SSO、パスワードの再設定（T-13）、ロール（T-12）。
 - 成果物: 認証機能、`docs/design/detail/auth.md`（シーケンス図、状態遷移図）。
 - 完了条件: 未認証では、ログインなど明示した経路以外を利用できない。無効なユーザーと停止中のテナントはログインできない。
@@ -493,6 +496,7 @@ flowchart LR
 - やること: pg-boss による job の登録（業務データと同じ transaction）、worker、再試行、失敗した処理の退避、重複実行への対策、定期実行の土台、メールの template と送信、local での送信内容の確認方法。
   - 直接の `fetch` を lint で制限する。
   - worker の ECS service を追加する。
+  - T-08 からの引き継ぎ: pg-boss を `tx` に載せる口を作り、worker の job も分離テストの対象にする。
 - やらないこと: 通知の種類と設定（T-20、T-21）。
 - 成果物: 基盤のコード、`docs/design/detail/async-mail.md`。
 - 完了条件: worker がテナントを確認して正しい DB に接続する。失敗後の再試行で二重に処理しない。
@@ -505,6 +509,7 @@ flowchart LR
 - やること: アップロード、ダウンロード、削除、大きいファイルの分割送信、サイズと種類の制限、テナントごとの保存先、metadata、途中で失敗したファイルの後始末、添付の共通 UI。
   - AWS SDK を最初に入れるタスクでは、local で endpoint が `127.0.0.1` でなければ起動しない検証を入れる。
   - CSP の `connect-src` に S3 を追加する。
+  - T-08 からの引き継ぎ: 分離テストに偽の storage を注入できるようにする。`ctx.tenant.id` を使う前に `assertContext` を呼ぶ。
 - やらないこと: フォルダと検索（T-33）、ウイルス検査（D-9 の結論に従う）。
 - 成果物: 保存機能、`docs/design/detail/file-storage.md`。
 - 完了条件: 添付先のデータを見る権限がないユーザーは取得できない。削除の扱いが C-1 の回答に従っている。
@@ -518,6 +523,7 @@ flowchart LR
   - EventBridge の rule から ops を起動できるかを Floci で検証する。
   - システム管理者の作成と再設定、テナント管理者への招待の再送は ops で行う。
   - 画面は `layout: 'system'` を使う（`docs/design/detail/ui-common.md` 9 章）。
+  - T-08 からの引き継ぎ: 利用開始前のテナントに、最初の管理者を登録する経路を作る。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -763,6 +769,7 @@ flowchart LR
 
 - 目的: 日と月の勤務時間を把握し、外部で利用できるようにする。
 - やること: 日次と月次の集計、月次の CSV 出力。閲覧と出力ができるのは、本人、組織の上長、テナント管理者（C-6）。上長の範囲は D-12 の結論に従う。
+  - CSV の応答を `defineRoute` と分離テストで扱えるようにする。
 - やらないこと: 給与計算、割増の計算。
 - 成果物: 画面と API、`docs/design/detail/attendance.md` の更新。
 - 完了条件: 日付や月をまたぐ勤務、休憩、打刻忘れの集計をテストしている。CSV が Excel で文字化けしない。
@@ -813,6 +820,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - 接続元 IP の取り方を T-10 の実装と合わせる。
   - ECR の権限、証明書、ECS の role の信頼 policy の条件（アカウントの限定）、deploy 済み image の定期検査を含める（[container.md](design/detail/container.md) 8 章）。
   - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
+  - RDS の CA は `DB_CA`（PEM の内容）で渡し、`AWS_TARGET=aws` にする。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -849,6 +857,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - やること: image の作成と push、migration、サービスの更新、戻し方、メンテナンス表示、手順書。実行方法（GitHub Actions の手動実行か、ユーザーの手元か）は詳細設計で決める。
   - arm64 の build を扱う。
   - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
+  - `migrate` が失敗したら deploy を必ず止める（共通 DB の検査に落ちても、アプリは使い続けるため）。
 - やらないこと: AI による AWS への deploy の実行、terraform apply の自動化。
 - 成果物: deploy の workflow かスクリプト、`docs/design/detail/deploy.md`。
 - 完了条件: dev と prod の違いが設定値だけになっている。prod への反映にはユーザーの操作が必要になっている。
