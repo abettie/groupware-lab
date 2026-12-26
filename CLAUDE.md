@@ -42,6 +42,18 @@
 
 タスクの修正や追加が必要になったら、司令塔が `docs/tasks.md` を更新する。
 
+### 利用枠による割り当ての制限
+
+司令塔は、タスクを割り当てる前に毎回、プランの利用枠の消費率を確認する。
+
+```bash
+jq -r '.updated_at, (.rate_limits // {} | to_entries[]? | "\(.key) \(.value.used_percentage // "-")% reset: \(.value.resets_at // empty | strflocaltime("%Y-%m-%d %H:%M"))")' ~/.cache/claude-statusline/"$CLAUDE_CODE_SESSION_ID".json
+```
+
+- 5 時間枠（`five_hour`）と 7 日枠（`seven_day`）のどちらかが 80% を超えていたら、新しいタスクを割り当てない。進行中のタスクは続ける。
+- 割り当てを控えたら、消費率とリセット時刻をユーザーに伝える。リセット後に消費率を確認し直し、80% 以下なら再開する。
+- 値がない、または更新日時が 10 分以上前なら、一度応答してから読み直す。それでも取得できなければ、ユーザーに確認する。
+
 ## Issue・branch・PR
 
 - 機能ごとに Issue を分け、Issue と PR を 1 対 1 にする。PR が大きくなりそうなら Issue を細かく分ける。
@@ -78,4 +90,10 @@
 
 - 種別は `開始`（タスクを割り当てた）、`完了`、`compact` のいずれか。Issue と PR の番号は、分かる場合に書く。
 - 自動 compact も含め、compact したら必ず記録する。
-- context は司令塔の消費率。司令塔の transcript（`~/.claude/projects/` 配下の `.jsonl`）にある直近の `usage` から、`input_tokens + cache_creation_input_tokens + cache_read_input_tokens` を context window のサイズで割って求める。取得できなければ `-` とし、推測値を書かない。
+- context は司令塔の消費率（context window 全体に対する割合。画面の statusline と同じ）。次のコマンドで取得する。
+
+  ```bash
+  jq -r '"\(.updated_at) \(.context_window | if .total_input_tokens and .context_window_size then "\(.total_input_tokens * 100 / .context_window_size | round)%" else "-" end)"' ~/.cache/claude-statusline/"$CLAUDE_CODE_SESSION_ID".json
+  ```
+
+- 値がない、または更新日時が 10 分以上前なら `-` とし、推測値を書かない。
