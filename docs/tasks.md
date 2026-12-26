@@ -226,7 +226,8 @@ flowchart LR
 | 言語など | Node.js 24.14.0（npm 11、yarn 1.22）、Python 3.14 と uv、Java 25、PHP |
 | terraform / AWS CLI | 1.14.6（tfenv） / 2.34.0 |
 | Floci | 未導入。最新 release は 2.7.0（2026-12-15）。Docker image `floci/floci` を使うため、PC へのインストールは不要 |
-| 入っていないもの | pnpm、psql、tflint、trivy、gitleaks、actionlint、ブラウザー（Playwright 用）、LibreOffice、openpyxl |
+| 入っていないもの | pnpm、psql、tflint、trivy、gitleaks、actionlint、LibreOffice、openpyxl |
+| ブラウザー | Playwright 1.66.1 用の Chromium を user 領域に導入済み（T-11） |
 | GitHub | `abettie/groupware-lab` は **public**。GitHub App（bot）の token で認証済み。Issue は有効、workflow は 0 件、ruleset は 0 件 |
 | GitHub の merge 設定 | squash だけを許可し、merge 後に branch を自動削除する（2026-12-26 にユーザーが変更し、反映を確認） |
 
@@ -251,12 +252,12 @@ flowchart LR
 | T-03 | 基本設計 2: データモデル、認証・認可、画面 | TNT-3, TNT-5, NFR-1, NFR-2, NFR-8, NFR-9, NFR-12 | T-02 | 不可 | 完了 | #5 | #6 |
 | T-04 | リポジトリの雛形と静的チェック・単体テスト | NFR-3, NFR-12 | T-03 | 不可 | 完了 | #7 | #8 |
 | T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 完了 | #9 | #10 |
-| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 進行中 | #12 | - |
+| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 進行中 | #12 | #16 |
 | T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 未着手 | - | - |
 | T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 未着手 | - | - |
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 未着手 | - | - |
 | T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 未着手 | - | - |
-| T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 進行中 | #11 | #15 |
+| T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
 | T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 未着手 | - | - |
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 未着手 | - | - |
@@ -403,6 +404,7 @@ flowchart LR
 - 目的: AWS と同じ image を local でも動かす。
 - やること: API（画面を含む）、worker、ops の Dockerfile（1 つの image）、health check、Floci 上での起動（T-01 の結果に応じて ECS か Compose）、起動確認の自動テスト。
   - image 内でも `packages/contract` への symlink を保つ。`HOST=0.0.0.0` の指定と、SIGTERM の処理を入れる。
+  - API が画面を配信するときの CSP などの HTTP header を付ける（値は基本設計書と `docs/design/detail/ui-common.md` 9 章）。
 - やらないこと: AWS への push と deploy。
 - 成果物: Dockerfile、起動設定、手順。
 - 完了条件: コンテナで起動したアプリの health check に成功する。環境差分は環境変数だけで切り替わる。
@@ -428,6 +430,7 @@ flowchart LR
 - 目的: 認証や管理機能が最初から記録を残せるようにする。
 - やること: 監査ログの保存と共通の記録 API、構造化ログ（request ID、テナント ID）、共通のエラー応答。監査ログを閲覧する API と画面は、認可が必要なので T-17 で作る。
   - `console` の直接の使用を lint で禁止する。
+  - エラーの形式は `packages/contract` の `common/error.ts` と `toFieldErrorCode` を server でも使う。
 - やらないこと: AWS での収集と通知（T-45）。
 - 成果物: 共通部品、`docs/design/detail/audit-log.md`。
 - 完了条件: アプリからは監査ログを変更・削除できない。業務処理と監査ログの整合（片方だけ残らないこと）を確認している。
@@ -453,6 +456,7 @@ flowchart LR
 - やること: T-03 の方式でのテナント判定、ログイン、ログアウト、session の期限と無効化、連続失敗への対策、認証の共通 middleware（既定で全 API に認証を要求）、監査ログ。
   - 接続元 IP の取り方（CloudFront と ALB を経由する場合）を決める。
   - `platform/auth` の table がほかの機能に公開されていないことを確認する。
+  - 画面側の引き継ぎ（`docs/design/detail/ui-common.md` 9 章）: 401 での移動と cache・通知の消去、戻り先の検査、テナント名の表示、`userMenu`。
 - やらないこと: MFA、SSO、パスワードの再設定（T-13）、ロール（T-12）。
 - 成果物: 認証機能、`docs/design/detail/auth.md`（シーケンス図、状態遷移図）。
 - 完了条件: 未認証では、ログインなど明示した経路以外を利用できない。無効なユーザーと停止中のテナントはログインできない。
@@ -463,6 +467,7 @@ flowchart LR
 
 - 目的: 機能と操作の可否を、サーバー側の 1 か所の規則で判断する。
 - やること: 一般ユーザー、テナント管理者、システム管理者のロール、お知らせ掲載などの権限、権限の付与、共通の認可部品、画面の出し分け、権限変更の監査ログ。
+  - メニューを権限で絞り込む（`docs/design/detail/ui-common.md` 9 章）。
 - やらないこと: フォルダ単位の権限（T-34）、予定の公開範囲（T-22）。
 - 成果物: 認可の部品、`docs/design/detail/authorization.md`（権限表）。
 - 完了条件: 権限の指定がない API は拒否され、ロールごとの可否をテストで網羅している。
@@ -506,6 +511,7 @@ flowchart LR
 - やること: システム管理者のログイン、テナントの作成（DB、初期データ、最初のテナント管理者）、一覧、停止と再開、最初のシステム管理者を作る手順、監査ログ。
   - EventBridge の rule から ops を起動できるかを Floci で検証する。
   - システム管理者の作成と再設定、テナント管理者への招待の再送は ops で行う。
+  - 画面は `layout: 'system'` を使う（`docs/design/detail/ui-common.md` 9 章）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -548,6 +554,7 @@ flowchart LR
 - 目的: 各機能から共通の方法で通知を送れるようにする。
 - やること: 通知の登録 API、通知の一覧、未読数、既読、通知から対象への移動、NTF-3 の 5 種類（予定への招待、お知らせ、メッセージ、回覧、アンケート）の定義。発生元の処理は各機能タスクで組み込む。
   - 通知の取り消しと、表示期限を扱う。
+  - 共通レイアウトの `notifications` に部品を渡す（`docs/design/detail/ui-common.md` 9 章）。
 - やらないこと: メール（T-21）、プッシュ通知、WebSocket などの即時配信（更新方法は詳細設計で決める）。
 - 成果物: 通知機能、`docs/design/detail/notification.md`。
 - 完了条件: 5 種類の通知をテスト用のデータで表示でき、本人以外は閲覧と既読の操作ができない。
@@ -760,6 +767,7 @@ flowchart LR
 
 - 目的: ログイン後の最初の画面で、今日の予定と対応が必要なものを把握できるようにする。
 - やること: 当日の予定、お知らせ、未読メッセージ、未確認の回覧、未回答のアンケート、各機能への移動。
+  - 仮のホームを置き換える（`docs/design/detail/ui-common.md` 9 章）。
 - やらないこと: 配置の変更、天気などの外部情報。
 - 成果物: ポータル画面、`docs/design/detail/portal.md`。
 - 完了条件: 一部の取得に失敗しても、ほかの項目は表示される。件数が各機能の画面と一致する。
