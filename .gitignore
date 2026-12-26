@@ -38,3 +38,6 @@ tfplan
 crash.log
 *.log
 *.dump
+
+# local 環境の生成物
+.local/

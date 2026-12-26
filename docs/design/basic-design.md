@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-26
 - 対象: 構成、技術選定、DB の分離方式（前半）。後半は、読む量を減らすため次の 4 つの文書に分けた
-- 入力: [要求定義](../requirements.md)、[local 環境（Floci）の検証結果](detail/local-floci.md)
+- 入力: [要求定義](../requirements.md)、[local 環境（Floci）](detail/local-floci.md)
 
 version、料金、上限は 2026-12-26 に公式の情報で確認した。根拠は「[13. 根拠](#13-根拠)」にまとめ、本文では［番号］で示す。確認できなかったものは「未確認」と書く。
 
@@ -116,7 +116,7 @@ flowchart LR
     subgraph PC["開発用 PC（WSL2、8 GB）"]
         V["Vite<br/>画面の開発 server"]
         P["API / worker<br/>Node.js の process<br/>または Floci の ECS task"]
-        F["Floci<br/>S3、SES、SSM など"]
+        F["gateway → Floci<br/>S3、SES、SSM など"]
         D[("PostgreSQL<br/>Floci の RDS")]
     end
     B --> V --> P
@@ -372,7 +372,7 @@ sequenceDiagram
 - bucket は公開せず、保存時の暗号化は SSE-S3（追加費用なし）とする。TLS でない通信は bucket policy で拒否する。
 - S3 はアプリと別の origin なので、利用者の HTML や SVG はアプリの権限で動かない。取得は必ず `Content-Disposition: attachment` にする。
 - テナントごとの bucket と KMS の鍵は採用しない。テナントの作成のたびに AWS の資源と権限が増え、アプリの権限は結局すべての bucket に及ぶためである。
-- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増え、Floci では拒否を確かめられないため、初期は採用しない。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストし、T-43 で採否を再検討する。
+- S3 の権限を prefix ごとに絞った一時的な認証情報（STS）を使えば、アプリの誤りをもう 1 層で防げる。認証情報の更新と保持の処理が増えるため、初期は採用しない（拒否されることは Floci でも確かめられる）。その間、ファイルの分離は key の共通部品に頼る。T-15 と T-50 でテストし、T-43 で採否を再検討する。
 
 ### 5.3 削除と長期保存（D-4）
 
@@ -698,7 +698,7 @@ route が増えると型の計算が重くなるため、機能ごとに client 
 
 CI の job の構成と失敗の条件は [CI の設計書](detail/ci.md) にまとめた。
 
-DB を mock にしない。制約、権限、分離が結果に関わるためである。Floci で確認できないもの（IAM、security group、暗号化、CloudFront のキャッシュ）は dev で確認する（T-52）。
+DB を mock にしない。制約、権限、分離が結果に関わるためである。Floci で確認できないもの（security group、暗号化、CloudFront のキャッシュ）と、IAM の実際の判定は dev で確認する（T-52）。task role の権限の過不足は、IAM の強制を有効にした Floci でも一部を確かめられる（[local 環境](detail/local-floci.md) 4 章）。
 
 ## 11. セキュリティのまとめ
 

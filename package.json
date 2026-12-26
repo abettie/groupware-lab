@@ -13,6 +13,7 @@
   "scripts": {
     "dev:api": "npm run dev -w @groupware-lab/server",
     "dev:web": "npm run dev -w @groupware-lab/web",
+    "local": "node scripts/local/cli.ts",
     "build": "npm run build -w @groupware-lab/web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

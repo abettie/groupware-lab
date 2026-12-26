@@ -38,7 +38,6 @@ flowchart LR
 
 - ツールは `.github/scripts/install-tool.sh <tool> <directory>` で、sha256 を照合して取得する（linux x86_64 専用）。
 - `terraform` は AWS の認証情報を使わず、plan / apply をしない。どの root module からも使われない `.tf` は、validate していないことを警告する。
-- `infra/spike/` は検証用で T-06 で削除するため、trivy の対象から外す。
 
 秘密情報の検出には、次の範囲は含まれない。
 

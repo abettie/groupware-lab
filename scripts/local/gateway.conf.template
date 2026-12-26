@@ -1,0 +1,71 @@
+# Floci の前に置き、ブラウザーの他のサイトからの操作を断る。
+# 署名が壊れないように、Host、method、URI はそのまま渡す。
+
+# DNS rebinding を断る。12 桁の host は terraform の S3 Control。
+map $http_host $gw_host_ok {
+  default 0;
+  "127.0.0.1:${GW_FLOCI_PORT}" 1;
+  "~^[0-9]{12}\.floci\.localhost:${GW_FLOCI_PORT}$" 1;
+}
+
+map $http_origin $gw_origin_ok {
+  default 0;
+  "" 1;
+  "http://127.0.0.1:${GW_WEB_PORT}" 1;
+  "http://127.0.0.1:${GW_APP_PORT}" 1;
+  "http://127.0.0.1:${GW_ALB_HTTP_PORT}" 1;
+}
+
+map $http_sec_fetch_site $gw_site_ok {
+  default 0;
+  "" 1;
+  "none" 1;
+  "same-origin" 1;
+  "same-site" 1;
+}
+
+# Floci は署名した GET でも Query API を受け付け、<img> などの GET には Origin が付かない。
+# query の Action は、percent encoding と大文字小文字の違いも含めて断る。S3 の GET には無い。
+map "$request_method?$args" $gw_query_api {
+  default 0;
+  "~*^(GET|HEAD)\?(.*[&;])?(a|%[46]1)(c|%[46]3)(t|%[57]4)(i|%[46]9)(o|%[46]f)(n|%[46]e)([=&;]|$)" 1;
+}
+
+server {
+  listen 4566;
+  server_tokens off;
+
+  # 署名つきの URL が log に残らないようにする
+  access_log off;
+  error_log /var/log/nginx/error.log crit;
+
+  # S3 の metadata の header 名などを落とすと、署名が合わなくなる
+  underscores_in_headers on;
+  ignore_invalid_headers off;
+  large_client_header_buffers 4 32k;
+
+  client_max_body_size 0;
+  client_body_timeout 3600s;
+  send_timeout 3600s;
+
+  # Floci を作り直しても、名前を引き直す
+  resolver 127.0.0.11 valid=10s ipv6=off;
+
+  if ($gw_host_ok = 0) { return 403; }
+  if ($gw_origin_ok = 0) { return 403; }
+  if ($gw_site_ok = 0) { return 403; }
+  if ($gw_query_api = 1) { return 403; }
+
+  location / {
+    set $floci "${GW_NAMESPACE}-floci:4566";
+    proxy_pass http://$floci;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Connection "";
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_redirect off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+}
