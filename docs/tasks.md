@@ -253,8 +253,8 @@ flowchart LR
 | T-04 | リポジトリの雛形と静的チェック・単体テスト | NFR-3, NFR-12 | T-03 | 不可 | 完了 | #7 | #8 |
 | T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 完了 | #9 | #10 |
 | T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 完了 | #12 | #16 |
-| T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 進行中 | - | - |
-| T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 進行中 | - | - |
+| T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 完了 | #17 | #21 |
+| T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 進行中 | #19 | #20 |
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 未着手 | - | - |
 | T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 未着手 | - | - |
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
@@ -288,7 +288,7 @@ flowchart LR
 | T-39 | 打刻と修正、履歴 | ATT-1, ATT-2, ATT-5, NFR-8 | T-17 | ATT 以外 | 未着手 | - | - |
 | T-40 | 勤怠の集計と CSV 出力 | ATT-3, ATT-4, ATT-6 | T-18, T-39 | ATT 以外 | 未着手 | - | - |
 | T-41 | ポータル | PTL-1, PTL-2 | T-24, T-30, T-32, T-38 | ATT、FIL、ADR、RSV、ADJ、P4 | 未着手 | - | - |
-| T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 未着手 | - | - |
+| T-42 | AWS 1: 詳細設計、state、ネットワーク | INF-1, INF-2, INF-3, INF-4, INF-6 | T-06 | P2、P3 | 進行中 | - | - |
 | T-43 | AWS 2: DB、ファイル、メール、秘密情報 | INF-2, INF-4, NFR-1, NFR-3, NTF-2 | T-42 | P2、P3 | 未着手 | - | - |
 | T-44 | AWS 3: アプリの実行環境と公開経路 | INF-2, INF-4, NFR-1, NFR-5 | T-07, T-43 | P3 | 未着手 | - | - |
 | T-45 | AWS 4: 監視、通知、予算アラート | NFR-10, NFR-11 | T-44 | T-46, T-47, P3 | 未着手 | - | - |
@@ -459,6 +459,7 @@ flowchart LR
   - 接続元 IP の取り方（CloudFront と ALB を経由する場合）を決める。
   - `platform/auth` の table がほかの機能に公開されていないことを確認する。
   - 画面側の引き継ぎ（`docs/design/detail/ui-common.md` 9 章）: 401 での移動と cache・通知の消去、戻り先の検査、テナント名の表示、`userMenu`。
+  - 本文の大きさと接続数の上限を決める（本文を読む最初の API のため。[container.md](design/detail/container.md) 8 章）。DB の CA（`DB_CA_FILE`）をコンテナに渡す方法は、T-08 で決まっていなければここで決める。
 - やらないこと: MFA、SSO、パスワードの再設定（T-13）、ロール（T-12）。
 - 成果物: 認証機能、`docs/design/detail/auth.md`（シーケンス図、状態遷移図）。
 - 完了条件: 未認証では、ログインなど明示した経路以外を利用できない。無効なユーザーと停止中のテナントはログインできない。
@@ -491,6 +492,7 @@ flowchart LR
 - 目的: メール送信などを画面の応答から切り離し、テナントの情報を保って処理する。
 - やること: pg-boss による job の登録（業務データと同じ transaction）、worker、再試行、失敗した処理の退避、重複実行への対策、定期実行の土台、メールの template と送信、local での送信内容の確認方法。
   - 直接の `fetch` を lint で制限する。
+  - worker の ECS service を追加する。
 - やらないこと: 通知の種類と設定（T-20、T-21）。
 - 成果物: 基盤のコード、`docs/design/detail/async-mail.md`。
 - 完了条件: worker がテナントを確認して正しい DB に接続する。失敗後の再試行で二重に処理しない。
@@ -502,6 +504,7 @@ flowchart LR
 - 目的: 掲示板、メッセージ、ファイル共有で共通して使う保存機能を作る。
 - やること: アップロード、ダウンロード、削除、大きいファイルの分割送信、サイズと種類の制限、テナントごとの保存先、metadata、途中で失敗したファイルの後始末、添付の共通 UI。
   - AWS SDK を最初に入れるタスクでは、local で endpoint が `127.0.0.1` でなければ起動しない検証を入れる。
+  - CSP の `connect-src` に S3 を追加する。
 - やらないこと: フォルダと検索（T-33）、ウイルス検査（D-9 の結論に従う）。
 - 成果物: 保存機能、`docs/design/detail/file-storage.md`。
 - 完了条件: 添付先のデータを見る権限がないユーザーは取得できない。削除の扱いが C-1 の回答に従っている。
@@ -807,6 +810,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: アプリを HTTPS で公開し、障害時に自動で復旧できるようにする。
 - やること: コンテナの実行環境、image の保存先、load balancer と CDN（T-02 の構成に従う）、証明書、DNS、IAM role、migration の実行方法、health check と自動再起動。
   - 接続元 IP の取り方を T-10 の実装と合わせる。
+  - ECR の権限、証明書、ECS の role の信頼 policy の条件（アカウントの限定）、deploy 済み image の定期検査を含める（[container.md](design/detail/container.md) 8 章）。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -839,6 +843,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 
 - 目的: dev と prod に同じ手順で安全に反映し、問題があれば戻せるようにする。
 - やること: image の作成と push、migration、サービスの更新、戻し方、メンテナンス表示、手順書。実行方法（GitHub Actions の手動実行か、ユーザーの手元か）は詳細設計で決める。
+  - arm64 の build を扱う。
 - やらないこと: AI による AWS への deploy の実行、terraform apply の自動化。
 - 成果物: deploy の workflow かスクリプト、`docs/design/detail/deploy.md`。
 - 完了条件: dev と prod の違いが設定値だけになっている。prod への反映にはユーザーの操作が必要になっている。
