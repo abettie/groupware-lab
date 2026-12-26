@@ -1,0 +1,3 @@
+CI の検出を確認するための偽の値。どのサービスの形式でもなく、どこでも使えない。
+api_key = "zq7Kx9mPv2Lw8Rt4Yb6Nc3Jd5Hf"
+arn:aws:iam::999999999999:role/fake
