@@ -235,9 +235,9 @@ flowchart LR
 
 - 入っていないツールは、project の依存関係、Docker image、`npx`、`uvx` で補う。sudo が必要な場合は司令塔を通じてユーザーに依頼する。
 - リポジトリは public なので、AWS アカウント ID、実在のドメイン、メールアドレス、秘密情報を commit、Issue、PR に書かない。
-- この PC には別の目的の AWS profile が設定されている。local の terraform と AWS CLI は、必ず Floci の endpoint とダミーの認証情報を明示して実行する（T-06 で仕組みにする）。
+- この PC には別の目的の AWS profile が設定されている。local のアプリ、terraform、AWS CLI は、必ず `npm run local -- exec -- <command>` などの `npm run local` 経由で実行する（[local 環境](design/detail/local-floci.md)）。`infra/envs/local` の外で `aws` や `terraform` を直接実行すると守られない。
 - 並行するタスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。同時に進めるタスクのうち、npm の依存を追加するのは 1 つだけにする。
-- メモリーが 8 GB なので、Floci を使うタスクの同時実行は 2 つまでを目安とする。port とコンテナ名が重ならないようにする方法は T-06 で用意し、それまでは並行して Floci を起動しない。
+- local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
 - PR は CI の `ci-ok` の成功を確認してからマージする（[CI の設計](design/detail/ci.md)）。`--admin` や API でのマージはしない。`master` への push のたびに進行中の PR が古くなるので、文書の push はまとめる。
 
@@ -252,9 +252,9 @@ flowchart LR
 | T-03 | 基本設計 2: データモデル、認証・認可、画面 | TNT-3, TNT-5, NFR-1, NFR-2, NFR-8, NFR-9, NFR-12 | T-02 | 不可 | 完了 | #5 | #6 |
 | T-04 | リポジトリの雛形と静的チェック・単体テスト | NFR-3, NFR-12 | T-03 | 不可 | 完了 | #7 | #8 |
 | T-05 | CI | NFR-3 | T-04 | T-06, T-11 | 完了 | #9 | #10 |
-| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 進行中 | #12 | #16 |
-| T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 未着手 | - | - |
-| T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 未着手 | - | - |
+| T-06 | local 環境（Floci）と terraform の土台 | INF-2, INF-5, INF-6, INF-7 | T-04 | T-05, T-11 | 完了 | #12 | #16 |
+| T-07 | アプリのコンテナ化と local での起動 | INF-5, INF-7 | T-06 | T-08, T-11 | 進行中 | - | - |
+| T-08 | テナント別 DB の接続、migration、分離テストの仕組み | TNT-0, TNT-1, TNT-2, TNT-3, TNT-4, NFR-14 | T-06 | T-07, T-11 | 進行中 | - | - |
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 未着手 | - | - |
 | T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 未着手 | - | - |
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
@@ -405,6 +405,7 @@ flowchart LR
 - やること: API（画面を含む）、worker、ops の Dockerfile（1 つの image）、health check、Floci 上での起動（T-01 の結果に応じて ECS か Compose）、起動確認の自動テスト。
   - image 内でも `packages/contract` への symlink を保つ。`HOST=0.0.0.0` の指定と、SIGTERM の処理を入れる。
   - API が画面を配信するときの CSP などの HTTP header を付ける（値は基本設計書と `docs/design/detail/ui-common.md` 9 章）。
+  - ECS task には必ず `taskRoleArn` を付ける（Floci では、ないと全権限になる）。DB の host は terraform の output `db_address` を使う。
 - やらないこと: AWS への push と deploy。
 - 成果物: Dockerfile、起動設定、手順。
 - 完了条件: コンテナで起動したアプリの health check に成功する。環境差分は環境変数だけで切り替わる。
@@ -419,6 +420,7 @@ flowchart LR
   - 型のテスト、`tx` の照合、table の権限の区分、接続の検査を含める（基本設計書 4.3、4.5、9 章）。
   - T-04 で未対応の lint 規則を入れる: `defineRoute` の強制、`platform` 内部と共通 DB の境界、`sql.raw`、SQL の `now()`、`entry` が参照できる file の限定。`ctx.now` を作る file と、必要なら DB テストでの `loadConfig` を例外に加える。
   - `test:db` を用意し、CI の `db-test` で動くようにする（ci.md 4 章の約束）。migration の順序と適用結果の比較も含める。
+  - CI と同じ `PG*` は `npm run local -- exec --ops -- npm run test:db` で渡せる。user は superuser ではない master。
 - やらないこと: ログイン（T-10）、テナント管理の画面（T-16）。
 - 成果物: DB 接続と migration のコード、分離テストの部品、`docs/design/detail/tenant-isolation.md`。
 - 完了条件: テナントが決まらない状態で接続すると失敗する。同時に別テナントの処理を動かしても取り違えないことをテストで確認している。
@@ -499,6 +501,7 @@ flowchart LR
 
 - 目的: 掲示板、メッセージ、ファイル共有で共通して使う保存機能を作る。
 - やること: アップロード、ダウンロード、削除、大きいファイルの分割送信、サイズと種類の制限、テナントごとの保存先、metadata、途中で失敗したファイルの後始末、添付の共通 UI。
+  - AWS SDK を最初に入れるタスクでは、local で endpoint が `127.0.0.1` でなければ起動しない検証を入れる。
 - やらないこと: フォルダと検索（T-33）、ウイルス検査（D-9 の結論に従う）。
 - 成果物: 保存機能、`docs/design/detail/file-storage.md`。
 - 完了条件: 添付先のデータを見る権限がないユーザーは取得できない。削除の扱いが C-1 の回答に従っている。
@@ -792,6 +795,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 
 - 目的: データを扱う資源を、暗号化と最小の権限で用意する。
 - やること: RDS、S3、SES、暗号鍵、秘密情報の管理、S3 の権限を prefix ごとに絞る案（STS）の採否の判断。dev は最低スペックにする。
+  - S3 の古い版の期限と、RDS の log 出力を決める。
 - やらないこと: バックアップの詳細（T-46）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: DB を外部に公開していない。保存と通信の暗号化が有効で、prod の DB と bucket に削除防止がある。
@@ -824,6 +828,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 目的: データを毎日バックアップし、確実に戻せるようにする。
 - やること: DB とファイルの日次バックアップ、保持世代（C-4 の回答）、低頻度アクセス向けの保存先への移行、監査ログの長期保存、復元の手順書、1 テナントだけを戻す手順、local での DB の復元の練習。
   - 利用者が削除したファイルなどを、30 日以内に運用者が戻す手順を作る。
+  - snapshot の tag を決める。
 - やらないこと: 別 region への複製（必要ならユーザーに確認する）。
 - 成果物: terraform の module、`docs/design/detail/backup-restore.md`。
 - 完了条件: 失うデータが約 1 日分以内に収まる。保存期限による自動削除の設定がない（バックアップの世代と、C-1 で決めた削除済みデータの扱いを除く）。バックアップは 2:00〜4:00 に行う。
@@ -916,6 +921,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 | C-5 | 予算アラートの金額（dev、prod）と、alarm・予算の通知先 | T-45 の後、T-52 の前（値は commit しない） | T-42 の月額の概算を見て決める。**推奨は概算の 1.2 倍程度** | 未回答 |
 | C-6 | 本人以外が見られる範囲: 勤怠の閲覧と CSV 出力、アンケートの結果 | T-38 と T-40 の前（できれば T-03 の前） | 勤怠: (a) 本人とテナント管理者 (b) 組織の上長も含む。アンケート: (a) 作成者だけ (b) 作成者が回答者への公開も選べる。**推奨はどちらも (a)**。要件に上長の役割がないため | 勤怠は (b) 組織の上長も含む（閲覧と CSV 出力の両方）、アンケートは (a) 作成者だけ。2026-12-26 回答 |
 | C-7 | AWS の dev / prod アカウントの有無と、実際に構築する時期 | T-52 の前 | (a) P5 で dev、prod の順に構築 (b) P4 の完了時に dev だけ先に構築。**推奨は (a)**。早く作るほど費用がかかる | 未回答 |
+| C-8 | local の Floci は、WSL の中のブラウザーで悪意のあるページを開くと、コンテナの IP を直接使って操作される可能性が残る（T-06 のレビューの Medium）。受け入れてよいか | 早めに（着手は妨げない） | (a)「WSL の中のブラウザーで外部のサイトを開かない」運用で受け入れる (b) network を作り替えて塞ぐ。**推奨は (a)**。local にはダミーのデータしかなく、Windows 側のブラウザーは対象外 | 未回答 |
 
 T-01 と T-02 の着手を妨げる事項はない。
 
