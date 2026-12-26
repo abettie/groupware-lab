@@ -204,7 +204,8 @@ flowchart TD
 - migration の lock 待ちは 3 秒で打ち切り、間隔を空けて 5 回まで試す。長く待つと、その間アプリの問い合わせも止まるためである。
 - 共通 DB の検査に通らなくても、アプリは共通 DB を使い続ける。`migrate` が失敗したら、deploy を必ず止める（T-47）。
 - migration の前後に、適用済みの履歴が code と一致することを確かめる。古い日時の file の追加、適用済みの file の書き換えは失敗する。
-- 検査: ほかの user がこの DB に接続できない、アプリ用の user がほかの DB に接続できない（`postgres`、`template1` を含む）、属性と所属、余分な権限がないこと。`SECURITY DEFINER` の function がないこと。
+- 検査: ほかの user がこの DB に接続できない、アプリ用の user がほかの DB に接続できない（`postgres`、`template1` を含む）、属性と所属、余分な権限がないこと。`SECURITY DEFINER` の function、large object、既定の権限の変更（`ALTER DEFAULT PRIVILEGES`）がないこと。
+- large object を作る関数の実行権限は、RDS の master では外せない。アプリ用の user が作ると（通常の code では作らない）、次の `migrate` の検査で、そのテナントが止まる。ops で `SET ROLE` してその user になり、消してから `migrate` をやり直す。
 - アプリ用の user は、自分の password と設定を変えられる（PostgreSQL の仕様）。SQL injection で変えられると、そのテナントだけが使えなくなる。`migrate` を実行すると元に戻る。
 - password は SCRAM の形に変換して DB に渡し、平文を DB の log に残さない。
 - error は code と制約名だけを表示する。
