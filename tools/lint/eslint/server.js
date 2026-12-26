@@ -11,6 +11,17 @@ export default defineConfig(
     rules: { 'local/no-unsafe-server-api': 'error' },
   },
   {
+    // 外部との通信は platform の共通部品(SDK を使う mail、secrets など)に限る
+    files: ['apps/server/src/**'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'local/no-direct-network': 'error' },
+  },
+  {
+    // API の受信の server を作る
+    files: ['apps/server/src/platform/http/server.ts'],
+    rules: { 'local/no-direct-network': ['error', { allow: ['node:http', 'node:https'] }] },
+  },
+  {
     // log は掃除をする logger から出す
     files: ['apps/server/src/**'],
     // ops は、command がないときの使い方を表示する

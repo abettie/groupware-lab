@@ -128,7 +128,7 @@ const anySchema = `(${schemaFile}|${platformSchema})`;
  */
 function platformRules() {
   // index.ts のほかに部品の外から参照する module は、それぞれの規則で参照元を限る
-  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
+  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal|raw)\\.ts$|${platform}log/describe-error\\.ts$|/control-schema(\\.ts$|/)`;
   const publicOnly = {
     name: 'platform-public-only',
     comment:
@@ -178,6 +178,12 @@ function platformRules() {
       [src('platform/')],
     ),
     only(
+      'raw-sql-jobs-only',
+      'SQL の文字列を送れるのは platform/jobs だけです。',
+      `${platform}db/raw\\.ts$`,
+      [src('platform/(jobs|db)/')],
+    ),
+    only(
       'control-db-restricted',
       '共通 DB は、control と一部の platform だけが使います。機能は型も含めて参照できません。',
       `${platform}db/control\\.ts$`,
@@ -223,7 +229,12 @@ function platformRules() {
         'logger を作れるのは entry だけです。ctx.log を使い、型は import type で参照してください。',
       severity: 'error',
       from: { path: '^apps/', pathNot: [src('(entry|platform/log)/'), dbTests, testFile] },
-      to: { path: `${platform}log/`, dependencyTypesNot: ['type-only'] },
+      // describe-error.ts は logger を作らない
+      to: {
+        path: `${platform}log/`,
+        pathNot: `${platform}log/describe-error\\.ts$`,
+        dependencyTypesNot: ['type-only'],
+      },
     },
     {
       name: 'entry-imports',

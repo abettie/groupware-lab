@@ -124,6 +124,7 @@ flowchart LR
 
 - `/gwlab/` は terraform が使う印、`/groupware-lab/` はアプリの値で、path を分けている。
 - SES の宛先を policy で絞らないのは、sandbox では確認済みの宛先に対する権限も必要になるためである。代わりに、送信元の address を条件で固定する。
+- local だけは、Floci が resource と条件を評価できないので、`restrict_mail_sender = false` で resource を `*` にして条件を外す。dev と prod でこの変数を使うと、テストが失敗する。
 - S3 への書き込みは、`If-None-Match` のない request を拒む。上書きされると、元の中身は旧版になり 7 日で消えるためである。分割送信では、最後の `CompleteMultipartUpload` に付ける。
 - password を変える処理を作るときは、ops の上書きの拒否を見直す。
 - **受け入れる危険:** API と worker は 1 つの process で全テナントを扱うため、乗っ取られると全テナントの DB の password とファイルに及ぶ。

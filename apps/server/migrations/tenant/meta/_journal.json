@@ -22,6 +22,13 @@
       "when": 1798299565102,
       "tag": "20261226153925_add_users",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798318108327,
+      "tag": "20261226204828_add_pgboss",
+      "breakpoints": true
     }
   ]
 }

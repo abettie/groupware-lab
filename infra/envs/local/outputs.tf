@@ -25,3 +25,14 @@ output "app" {
     target_group_arn = api.target_group_arn
   }])
 }
+
+output "mail_sender_address" {
+  value = aws_sesv2_email_identity.sender.email_identity
+}
+
+output "worker" {
+  value = one([for worker in module.worker : {
+    cluster_name = worker.cluster_name
+    service_name = worker.service_name
+  }])
+}

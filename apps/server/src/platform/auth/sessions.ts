@@ -123,18 +123,19 @@ export async function deleteExpiredSessions(
   tx: ControlTx,
   now: Date,
   { cleanupBatch }: AuthLimits,
-): Promise<void> {
+): Promise<number> {
   const expired = await tx
     .select({ tokenHash: sessions.tokenHash })
     .from(sessions)
     .where(lte(sessions.expiresAt, now))
     .limit(cleanupBatch)
     .for('update', { skipLocked: true });
-  if (expired.length === 0) return;
+  if (expired.length === 0) return 0;
   await tx.delete(sessions).where(
     inArray(
       sessions.tokenHash,
       expired.map((row) => row.tokenHash),
     ),
   );
+  return expired.length;
 }

@@ -14,3 +14,9 @@ variable "mail_sender_address" {
 variable "mail_configuration_set_arn" {
   type = string
 }
+
+variable "restrict_mail_sender" {
+  description = "メールの送信を identity と送信元の条件で絞る。Floci は resource と条件を評価できないので local だけ false"
+  type        = bool
+  default     = true
+}

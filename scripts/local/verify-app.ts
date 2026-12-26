@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { appUrl, waitForApp } from './app-http.ts';
 import { awsClient, type AwsClient } from './aws.ts';
@@ -6,10 +9,13 @@ import { createChecker, type Check } from './check.ts';
 import type { SlotConfig } from './config.ts';
 import type { Context } from './context.ts';
 import { docker } from './docker.ts';
+import type { Result } from './run.ts';
 import { terraformOutputs } from './terraform.ts';
 import { publishedOnLoopbackOnly } from './verify.ts';
 
-type App = NonNullable<Awaited<ReturnType<typeof terraformOutputs>>['app']>;
+type Outputs = Awaited<ReturnType<typeof terraformOutputs>>;
+type App = NonNullable<Outputs['app']>;
+type Service = Pick<App, 'cluster_name' | 'service_name'>;
 
 const get = (config: SlotConfig, path: string) =>
   fetch(`${appUrl(config)}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
@@ -90,7 +96,7 @@ async function verifyHttp(config: SlotConfig, check: Check): Promise<void> {
   });
 }
 
-async function runningTasks(aws: AwsClient, app: App): Promise<string[]> {
+async function runningTasks(aws: AwsClient, app: Service): Promise<string[]> {
   const stdout = await aws.must([
     ...['ecs', 'list-tasks', '--cluster', app.cluster_name, '--service-name', app.service_name],
     ...['--desired-status', 'RUNNING', '--output', 'json'],
@@ -106,6 +112,15 @@ async function containerOf(config: SlotConfig, taskArn: string): Promise<string>
     ...['--filter', `label=io.floci.resource-id=${id}`],
   ]);
   return stdout.trim();
+}
+
+/** service の動いている task と、そのコンテナ */
+async function taskOf(aws: AwsClient, config: SlotConfig, service: Service) {
+  const [task = ''] = await runningTasks(aws, service);
+  const container = task === '' ? '' : await containerOf(config, task);
+  if (container === '')
+    throw new Error(`${service.service_name} の task のコンテナが見つかりません`);
+  return { task, container };
 }
 
 const inContainer = (container: string, script: string) =>
@@ -124,38 +139,87 @@ fetch('http://169.254.170.2' + process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_UR
   .then((text) => process.stdout.write(text));
 `;
 
+/** task role の認証情報を、AWS CLI に渡す環境変数にする */
+async function taskRoleEnv(container: string) {
+  const credentials = JSON.parse(
+    await inContainer(container, CREDENTIALS_SCRIPT),
+  ) as TaskCredentials;
+  return {
+    AWS_ACCESS_KEY_ID: credentials.AccessKeyId,
+    AWS_SECRET_ACCESS_KEY: credentials.SecretAccessKey,
+    AWS_SESSION_TOKEN: credentials.Token,
+  };
+}
+
+async function usesTaskRole(container: string): Promise<boolean> {
+  const format = '{{range .Config.Env}}{{println .}}{{end}}';
+  const lines = (await docker(['inspect', '-f', format, container])).split('\n');
+  return (
+    lines.every((line) => !/^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=/.test(line)) &&
+    lines.some((line) => line.startsWith('AWS_CONTAINER_CREDENTIALS_'))
+  );
+}
+
+const denied = (result: Result) =>
+  result.code !== 0 && /AccessDenied|not authorized/.test(result.stderr);
+
 async function verifyCredentials(
   aws: AwsClient,
   container: string,
   bucket: string,
   check: Check,
 ): Promise<void> {
-  const env = async () =>
-    (await docker(['inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', container])).split(
-      '\n',
-    );
-  await check('task は test の認証情報を持たず、task role を使う', async () => {
-    const lines = await env();
-    return (
-      lines.every((line) => !/^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=/.test(line)) &&
-      lines.some((line) => line.startsWith('AWS_CONTAINER_CREDENTIALS_'))
-    );
-  });
+  await check('task は test の認証情報を持たず、task role を使う', () => usesTaskRole(container));
   await check('task role には S3 の一覧の権限がない', async () => {
-    const credentials = JSON.parse(
-      await inContainer(container, CREDENTIALS_SCRIPT),
-    ) as TaskCredentials;
-    const result = await aws.try(['s3api', 'list-objects-v2', '--bucket', bucket], {
-      AWS_ACCESS_KEY_ID: credentials.AccessKeyId,
-      AWS_SECRET_ACCESS_KEY: credentials.SecretAccessKey,
-      AWS_SESSION_TOKEN: credentials.Token,
-    });
-    return result.code !== 0 && result.stderr.includes('AccessDenied');
+    const env = await taskRoleEnv(container);
+    return denied(await aws.try(['s3api', 'list-objects-v2', '--bucket', bucket], env));
   });
 }
 
-async function verifyContainer(container: string, check: Check): Promise<void> {
-  await check('root でない user、read-only、capability なし', async () => {
+async function verifyWorkerPermissions(
+  aws: AwsClient,
+  container: string,
+  outputs: Outputs,
+  temporary: string,
+  check: Check,
+): Promise<void> {
+  const { files_bucket: bucket, mail_sender_address: from } = outputs;
+  await check('worker は test の認証情報を持たず、task role を使う', () => usesTaskRole(container));
+  await check('worker は起動して動き続けている', async () => {
+    return (await docker(['logs', container])).includes('worker_started');
+  });
+  await check('worker の task role でメールを送れる', async () => {
+    const content = { Simple: { Subject: { Data: 'verify' }, Body: { Text: { Data: 'verify' } } } };
+    await aws.must(
+      [
+        ...['sesv2', 'send-email', '--from-email-address', from],
+        ...['--destination', 'ToAddresses=verify@example.com'],
+        ...['--content', JSON.stringify(content)],
+      ],
+      await taskRoleEnv(container),
+    );
+    return true;
+  });
+  await check('worker の task role はファイルを読めない', async () => {
+    const object = ['--bucket', bucket, '--key', 'verify/worker/object'];
+    const body = join(temporary, 'body');
+    writeFileSync(body, 'verify');
+    await aws.must(['s3api', 'put-object', ...object, '--body', body]);
+    try {
+      const get = ['s3api', 'get-object', ...object, join(temporary, 'downloaded')];
+      return denied(await aws.try(get, await taskRoleEnv(container)));
+    } finally {
+      await aws.must(['s3api', 'delete-object', ...object]);
+    }
+  });
+  await check('worker の task role は ops の password を読めない', async () => {
+    const get = ['ssm', 'get-parameter', '--name', '/groupware-lab/ops/db-password'];
+    return denied(await aws.try(get, await taskRoleEnv(container)));
+  });
+}
+
+async function verifyContainer(name: string, container: string, check: Check): Promise<void> {
+  await check(`${name} は root でない user、read-only、capability なし`, async () => {
     const format = '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}';
     const settings = await docker(['inspect', '-f', format, container]);
     const uid = await inContainer(container, 'process.stdout.write(String(process.getuid()))');
@@ -204,17 +268,24 @@ async function replaced(
 }
 
 export async function verifyApp(context: Context, config: SlotConfig): Promise<number> {
-  const { app, files_bucket: bucket } = await terraformOutputs(context, config);
-  if (!app) throw new Error('先に npm run local -- app を実行してください');
+  const outputs = await terraformOutputs(context, config);
+  const { app, worker, files_bucket: bucket } = outputs;
+  if (!app || !worker) throw new Error('先に npm run local -- app を実行してください');
   const aws = awsClient(context, config);
   const { check, exitCode } = createChecker();
   await verifyHttp(config, check);
   await verifyTargets(aws, app, check);
-  const [task = ''] = await runningTasks(aws, app);
-  const container = task === '' ? '' : await containerOf(config, task);
-  if (container === '') throw new Error('task のコンテナが見つかりません');
+  const { task, container } = await taskOf(aws, config, app);
   await verifyCredentials(aws, container, bucket, check);
-  await verifyContainer(container, check);
+  await verifyContainer('API', container, check);
+  const workerTask = await taskOf(aws, config, worker);
+  const temporary = mkdtempSync(join(tmpdir(), 'gwlab-verify-'));
+  try {
+    await verifyWorkerPermissions(aws, workerTask.container, outputs, temporary, check);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+  await verifyContainer('worker', workerTask.container, check);
   await check('公開している port はすべて 127.0.0.1', () => publishedOnLoopbackOnly(config));
   await check('task を止めると作り直される', async () => {
     await aws.must(['ecs', 'stop-task', '--cluster', app.cluster_name, '--task', task]);

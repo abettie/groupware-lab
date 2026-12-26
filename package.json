@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev:api": "exec npm run dev -w @groupware-lab/server",
+    "dev:worker": "exec npm run dev:worker -w @groupware-lab/server",
     "dev:web": "npm run dev -w @groupware-lab/web",
     "local": "exec node scripts/local/cli.ts",
     "build": "npm run build -w @groupware-lab/web",

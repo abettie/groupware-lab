@@ -43,18 +43,23 @@ function masterMigrations(placement: string) {
   return loadMigrations(join(temporary, root));
 }
 
-const CATALOG = [
-  `SELECT c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS type,
+const CATALOG = ['public', 'pgboss']
+  .flatMap((schema) => [
+    `SELECT c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS type,
      a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS default
    FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
    LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
-   WHERE c.relnamespace = 'public'::regnamespace ORDER BY 1, 3`,
-  `SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-   WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2`,
-  `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
-  'SELECT extname, extversion FROM pg_extension ORDER BY 1',
-  'SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1',
-];
+   WHERE c.relnamespace = to_regnamespace('${schema}') ORDER BY 1, 3`,
+    `SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+   WHERE connamespace = to_regnamespace('${schema}') ORDER BY 1, 2`,
+    `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = '${schema}' ORDER BY 1`,
+    `SELECT oid::regprocedure::text AS name, md5(prosrc) AS body FROM pg_proc
+   WHERE pronamespace = to_regnamespace('${schema}') ORDER BY 1`,
+  ])
+  .concat([
+    'SELECT extname, extversion FROM pg_extension ORDER BY 1',
+    'SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1',
+  ]);
 
 /** 空の DB を作って順に適用し、catalog を返す */
 async function catalogAfter(...steps: ReturnType<typeof loadMigrations>[]) {

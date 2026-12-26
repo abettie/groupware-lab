@@ -27,7 +27,7 @@
 
 ```bash
 npm run local -- up        # 起動、terraform の apply、接続情報の作成（初回は約 2 分）
-npm run local -- verify    # 認可、DB、公開範囲、誤操作の防止を自動で確認（約 2〜3 分）
+npm run local -- verify    # 認可、DB、メール、公開範囲、誤操作の防止を自動で確認（約 2〜3 分）
 npm run local -- down      # 停止。データは残る
 npm run local -- destroy   # コンテナ、データ、state、接続情報を消す（初期化は destroy → up）
 ```
@@ -38,6 +38,7 @@ npm run local -- destroy   # コンテナ、データ、state、接続情報を�
 | `status` / `list` | 自分の環境 / すべての worktree の環境を表示 |
 | `exec -- <command>` | 接続情報を環境変数に入れて実行。例: `npm run local -- exec -- npm run dev:api` |
 | `exec --ops -- <command>` | さらに DB の master の認証情報を加える。migration などの運用の操作だけで使う |
+| `mails [件数]` | local で送ったメールの日時、宛先、件名、本文を新しい順に表示する（既定は 10 件） |
 | `psql [引数]` | master で DB に接続する。psql の install は不要 |
 | `aws <引数>`、`terraform <引数>` | 接続先が Floci であることを確認してから実行する |
 | `destroy --slot N` | worktree を先に消してしまった環境を片付ける。`git worktree list` に残っている場合は、先に `git worktree prune` を実行する |
@@ -90,10 +91,11 @@ flowchart LR
 
 | file | 変数 | 使う場所 |
 |---|---|---|
-| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`APP_ORIGIN`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
+| `.env.local` | `HOST`、`PORT`、`WEB_PORT`、`AWS_*`、`S3_PUBLIC_ENDPOINT_URL`、`FILES_BUCKET`、`MAIL_FROM`、`APP_ORIGIN`、`DB_HOST`、`DB_PORT`、`DB_CA_FILE` | API、worker |
 | `.env.local.ops` | `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、`PGSSLMODE`、`PGSSLROOTCERT`（master） | ops と、DB を使うテストの準備だけ |
 
-- `app` の ECS task には、terraform が `APP_ORIGIN`（ALB の URL）と `TRUSTED_PROXY_HOPS=1`（ALB の 1 段）を渡す。画面は `127.0.0.1` で開く（`localhost` は Origin が一致せず、ログインできない）。task role には、SSM の `/groupware-lab/app/*` を読む権限を付ける（`infra/envs/local/app-permissions.tf`）。
+- `app` の ECS task には、terraform が `APP_ORIGIN`（ALB の URL）と `TRUSTED_PROXY_HOPS=1`（ALB の 1 段）を渡す。画面は `127.0.0.1` で開く（`localhost` は Origin が一致せず、ログインできない）。API と worker の task role には、`infra/modules/permissions` の `api` と `worker` の policy を付ける。
+- `MAIL_FROM` は terraform が作る SES の送信元（`no-reply@groupware.example.com`）、`APP_ORIGIN` はメールに書く URL の origin（画面の開発 server）。
 - DB へは `sslmode=verify-full` に相当する設定で接続する。CA は `DB_CA_FILE`、host 名は `127.0.0.1`。TLS なしの接続は拒否される（`rds.force_ssl=1`）。
 - master の password は RDS が Secrets Manager に作る。terraform の code と state には入らない。
 - ECS task からは、DB が terraform の output `db_address`（Floci のコンテナ名）と `db_port`、AWS の API が自動で入る `AWS_ENDPOINT_URL` で届く。host 用の `.env.local` は使わない。
@@ -258,6 +260,9 @@ standard、FIFO（順序と重複排除）、可視性 timeout、DLQ への移�
 - 送った内容は `GET http://127.0.0.1:4566/_aws/ses` で JSON として読める。自動テストでの確認に使える。
 - `FLOCI_SERVICES_SES_SMTP_HOST` と `FLOCI_SERVICES_SES_SMTP_PORT` を設定すると、SMTP サーバーに転送される。Mailpit v1.35.1 で受信を確認した。
 - 検証していない送信元は拒否される。検証していない宛先は拒否されない。
+- domain の identity は PENDING のままで、その domain からは送れない。address の identity はすぐに使える状態になるので、local は address で作る（`infra/envs/local`）。
+- IAM の評価では `ses:SendEmail` の resource が `*` になり、identity の ARN では許可できない。`ses:FromAddress` の条件も評価できない。local の worker の権限だけ、resource を `*` にして条件を外す（`restrict_mail_sender = false`）。
+- `verify` は `platform/mail` で送って読み返し、日本語の件名と本文の一致を確かめる。`app verify` は、worker の task role で送れること、ファイルと ops の password を読めないことを確かめる。
 
 ### 6.5 Cognito
 

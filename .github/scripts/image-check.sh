@@ -186,11 +186,23 @@ code=$(wait_exit slow)
 [[ "$code" == 0 ]] || problem+=" 終了 code $code: $(logs slow)"
 report "進行中の request を待って終了する" "$problem"
 
-start worker "${hardened[@]}" "$image" node apps/server/src/entry/worker.ts
+# どこにも届かない偽の local の設定。DB に接続できなくても、動き続けることを確かめる
+unreachable=(
+  -e DB_HOST=127.0.0.1 -e DB_PORT=1 -e DB_CA=dummy
+  -e AWS_REGION=ap-northeast-1 -e AWS_ENDPOINT_URL=http://127.0.0.1:1
+  -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test
+  -e MAIL_FROM=no-reply@example.com -e APP_ORIGIN=http://127.0.0.1:1
+)
+start worker "${hardened[@]}" "${unreachable[@]}" "$image" node apps/server/src/entry/worker.ts
 for ((i = 0; i < 60; i++)); do
-  [[ -n "$(logs worker)" ]] && break
+  grep -q '"event":"job_refresh_failed"' <<<"$(logs worker)" && break
   sleep 0.5
 done
+problem=""
+grep -q '"event":"job_refresh_failed"' <<<"$(logs worker)" &&
+  [[ "$(timeout 30 docker inspect -f '{{.State.Running}}' "$prefix-worker")" == true ]] ||
+  problem="動き続けていません: $(logs worker)"
+report "worker は DB に届かなくても動き続ける" "$problem"
 check_stop worker "worker は SIGTERM で終了 code 0"
 
 start ops "${hardened[@]}" "$image" node apps/server/src/entry/ops.ts

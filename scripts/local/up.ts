@@ -74,11 +74,12 @@ async function writeConnectionFiles(
     HOST: '127.0.0.1',
     PORT: String(config.appPort),
     WEB_PORT: String(config.webPort),
-    // 開発では画面の server が API に中継するので、画面の origin になる
-    APP_ORIGIN: `http://127.0.0.1:${String(config.webPort)}`,
     ...awsSettings(endpoint),
     S3_PUBLIC_ENDPOINT_URL: endpoint,
     FILES_BUCKET: outputs.files_bucket,
+    MAIL_FROM: outputs.mail_sender_address,
+    // 開発では画面の server が API に中継するので、画面の origin になる。メールに書く URL にも使う
+    APP_ORIGIN: `http://127.0.0.1:${String(config.webPort)}`,
     DB_HOST: '127.0.0.1',
     DB_PORT: String(outputs.db_port),
     DB_CA_FILE: paths.ca,

@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { applyGrants } from './grants.ts';
 import { inspect } from './inspect.ts';
+import { applyPgbossGrants } from './pgboss-grants.ts';
 import type { TableClasses } from './tables.ts';
 
 /** 権限の付与と検査を 1 つの transaction で行う。違反があれば何も変えずに throw */
@@ -17,6 +18,7 @@ export async function secureDatabase(
   await client.query('BEGIN');
   try {
     await applyGrants(client, options.appUser, options.tables);
+    await applyPgbossGrants(client, options.appUser);
     const violations = await inspect(client, options);
     if (violations.length > 0) {
       throw new Error(`DB の検査に通りません: ${violations.join(' / ')}`);

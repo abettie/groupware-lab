@@ -303,7 +303,7 @@ RDS の上限は「メモリー（byte）÷ 9,531,392」で決まる［9］。OS
 | dev（1 GB） | API 1、worker 1 | 共通 2、ログイン 2、テナントごとに 4 | 22 | 44 | 約 80 |
 | prod（2 GB） | API 2、worker 1 | 共通 3、ログイン 2、テナントごとに 6 | 49 | 98 | 約 180 |
 
-ログインの pool は共通 DB に接続し、API だけが持つ（[認証](detail/auth.md) 5 章）。どれも 2 テナントの場合で、ops と調査用の接続（5 程度）が別に必要である。pg-boss の接続は pool の数に含める。pg-boss は独自の pool を作らず、テナントの pool を受け取る形にする（T-14 で実装）。使われない接続は閉じる。
+ログインの pool は共通 DB に接続し、API だけが持つ（[認証](detail/auth.md) 5 章）。どれも 2 テナントの場合で、ops と調査用の接続（5 程度）が別に必要である。pg-boss の接続は pool の数に含める。pg-boss は独自の pool を作らず、テナントの pool を使う（[非同期処理とメール送信](detail/async-mail.md) 7 章）。使われない接続は閉じる。
 
 ### 4.5 DB の user とテナントの作成
 
@@ -455,10 +455,12 @@ PostgreSQL 18.4（Floci）で、次のことを確認した。
 
 ### 6.2 規則
 
-- job は、各機能の `jobs.ts` で名前と payload の型を定義し、登録ではその定義を渡す。文字列の名前を直接書かない。
+書き方としくみは[非同期処理とメール送信](detail/async-mail.md)に書いた。
+
+- job は、各機能の `job-types.ts` で名前と data の型を定義し、処理を `jobs.ts` に書く。登録ではその定義を渡す。文字列の名前を直接書かない。
 - 通知は、各機能が `notify(ctx, tx, …)` を 1 回呼ぶ形にする。受信者と表示する内容は呼び出し側が渡し、受信者が見てよいものに限る。通知の機能はそれを table に保存し、job には通知の ID だけを入れる。画面内とメールの振り分けは、通知の機能の中に閉じ込める。
 - job には ID だけを入れ、本文、メールアドレス、token を入れない。例外は、パスワードの再設定の申請に入れるログイン ID だけである（[認証・認可](auth-and-permissions.md) 3.3）。再設定メールの token は、worker が送信の直前に作り、hash を保存してから送る。再試行では作り直す。
-- 同じ job が 2 回実行されることを前提に、処理を作る。
+- 同じ job が 2 回実行されることを前提に、処理を作る。DB だけを変える job は、変更と完了を同じ transaction で記録し、結果を 1 回分にする。メールは少なくとも 1 回送り、まれに 2 通届くことを許す。
 - 失敗用の queue の件数と、最も古い未処理の job の経過時間を metric にし、prod で通知する。
 - worker は共通 DB で「利用中」のテナントを定期的に確認し、停止したテナントの処理を止める。
 - テナントをまたぐ処理（期限切れの session の削除など）は、共通 DB の job にする。
@@ -637,9 +639,9 @@ flowchart LR
 | context | 持つもの | 使う場所 |
 |---|---|---|
 | `PublicContext` | `now`、`log`、`request`（request ID と接続元） | ログイン、パスワードの再設定の申請。`platform/auth` の関数だけが、入力されたテナントの情報から `TenantContext` を作れる |
-| `TenantContext` | テナント、`db`、`jobs`、`now`、`log` | worker の job |
+| `TenantContext` | テナント、`db`、`now`、`log`、`request` | worker の job |
 | `UserContext` | `TenantContext` とユーザー | 通常の API |
-| `ControlContext` | 共通 DB、`jobs`、`now`、`log` | 共通 DB の job |
+| `ControlContext` | 共通 DB、`now`、`log`、`request` | 共通 DB の job |
 | `SystemContext` | `ControlContext` とシステム管理者 | テナント管理（T-16） |
 
 `access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の `policy.ts` で定義し、service と repository が使う（[認証・認可](auth-and-permissions.md) 6.4）。
@@ -728,7 +730,6 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | 内容 | 決める時期 |
 |---|---|
 | EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
-| pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
 | 接続元の IP address は、`X-Forwarded-For` の右から 2 番目に決めた（[認証](detail/auth.md) 6 章）。実際の CloudFront と ALB での確認 | T-44、T-52 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |

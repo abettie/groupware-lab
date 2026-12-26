@@ -49,10 +49,15 @@ resource "aws_iam_role_policy" "execution" {
   })
 }
 
-# アプリの権限は、使う機能を作るタスクが足す。role がないと Floci では全権限になるので、必ず付ける
+# role がないと Floci では全権限になるので、必ず付ける
 resource "aws_iam_role" "task" {
   name               = "${var.name}-task"
   assume_role_policy = local.assume_role_policy
+}
+
+resource "aws_iam_role_policy_attachment" "task" {
+  role       = aws_iam_role.task.name
+  policy_arn = var.task_policy_arn
 }
 
 resource "aws_ecs_cluster" "this" {
@@ -174,5 +179,9 @@ resource "aws_ecs_service" "this" {
     container_port   = local.container_port
   }
 
-  depends_on = [aws_lb_listener.this, aws_iam_role_policy.execution]
+  depends_on = [
+    aws_lb_listener.this,
+    aws_iam_role_policy.execution,
+    aws_iam_role_policy_attachment.task,
+  ]
 }

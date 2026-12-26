@@ -15,6 +15,7 @@ async function start(context: Context, config: SlotConfig): Promise<void> {
     app_image: image,
     alb_http_port: String(config.albHttpPort),
     db_ca: readFileSync(context.paths.ca, 'utf8'),
+    app_origin: `http://127.0.0.1:${String(config.webPort)}`,
   });
   await waitForApp(config);
   console.log(`アプリを起動しました: ${appUrl(config)}(image: ${image})`);

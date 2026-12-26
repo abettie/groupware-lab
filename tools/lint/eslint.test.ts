@@ -137,6 +137,36 @@ const violations: Case[] = [
   ['local/no-std-streams', server, "export { stderr } from 'node:process';"],
 ];
 
+const httpServer = 'apps/server/src/platform/http/server.ts';
+for (const code of [
+  "export const a = () => fetch('https://example.com');",
+  'export const a = fetch;',
+  "export const a = globalThis.fetch('https://example.com');",
+  "export const a = global['fetch'];",
+  'const { fetch: f } = globalThis; export const a = f;',
+  "export const a = new WebSocket('wss://example.com');",
+  "export const a = new EventSource('https://example.com');",
+  'export const a = new XMLHttpRequest();',
+  "import http from 'node:http'; export const a = http;",
+  "import { request } from 'https'; export const a = request;",
+  "import * as net from 'node:net'; export const a = net;",
+  "import { isIP, connect } from 'node:net'; export const a = [isIP, connect];",
+  "import 'node:tls';",
+  "export { connect } from 'node:http2';",
+  "export * from 'node:dgram';",
+  "export const a = import('undici');",
+  'export const a = import(`node:http`);',
+  "import u = require('node:net'); export const a = u;",
+  "declare const require: (name: string) => unknown; export const a = require('http');",
+  "export const a = process.getBuiltinModule('node:https');",
+]) {
+  violations.push(['local/no-direct-network', server, code]);
+}
+violations.push(
+  ['local/no-direct-network', config, "export const a = fetch('https://example.com');"],
+  ['local/no-direct-network', httpServer, "import n from 'node:net'; export const a = n;"],
+);
+
 const columns = 'apps/server/src/platform/db/columns.ts';
 const dbFile = 'apps/server/src/platform/db/tables.ts';
 const tenantFile = 'apps/server/src/platform/tenant/connections.ts';
@@ -397,6 +427,28 @@ const allowed: [name: string, filePath: string, code: string][] = [
   ['datetime の file', datetime, 'export const a = (d: Date) => d.getHours();'],
   ['datetime の directory', datetimeDir, 'export const a = new Date(2026, 0);'],
   ['画面の現在時刻', web, 'export const a = Date.now();'],
+  [
+    '型だけの http の import',
+    server,
+    "import type { Server } from 'node:http'; export type A = Server;",
+  ],
+  ['型だけの再 export', server, "export type { Socket } from 'node:net';"],
+  ['fetch の型', server, 'export type A = typeof fetch;'],
+  ['net の isIP', server, "import { isIP } from 'node:net'; export const a = isIP;"],
+  ['ほかの object の fetch', server, 'export const a = (x: { fetch(): void }) => x.fetch();'],
+  ['引数の fetch', server, 'export const a = (fetch: () => void) => fetch();'],
+  [
+    '受信の server の https',
+    httpServer,
+    "import { createServer } from 'node:https'; export const a = createServer;",
+  ],
+  [
+    '受信の server の http',
+    httpServer,
+    "import { createServer } from 'node:http'; export const a = createServer;",
+  ],
+  ['テストの fetch', serverTest, "export const a = fetch('https://127.0.0.1');"],
+  ['画面の fetch', web, "export const a = fetch('/api');"],
   ['textContent', web, 'export const a = (e: Element) => { e.textContent = ""; };'],
   ['platform/http の hono', http, "import { Hono } from 'hono'; export const a = Hono;"],
   ['entry の node-server', entry, "export { serve } from '@hono/node-server';"],
