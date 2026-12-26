@@ -277,9 +277,11 @@ sequenceDiagram
 | lint | `pg`、接続管理の内部、S3 と SES の client の import を、共通部品の外では error にする | 共通部品の迂回 |
 | 接続 | テナントごとに pool と user を分ける。1 つの接続を別のテナントに使い回さない | 接続の使い回しによる混入 |
 | 照合 | 各テナント DB に自分の tenant ID を 1 行持たせ、新しい接続ごとに照合する | 接続先の設定の誤り、復元先の誤り |
-| DB の権限 | 自分の DB 以外（他のテナント、共通 DB、`postgres`）への `CONNECT` を外す。共通 DB 用の user も、テナントの DB に接続できなくする。`template1` で外せるかは T-08 で確認する | テナント DB を使う処理の不具合や SQL injection による越境 |
-| transaction | `tx` に tenant ID を結び付け、job の登録と監査ログで `ctx` と実行時に照合する。型で拒否できるのは、共通部品を通さない `tx` だけである | 別のテナントの `tx` を渡す |
+| DB の権限 | 自分の DB 以外（他のテナント、共通 DB、`postgres`）への `CONNECT` を外す。共通 DB 用の user も、テナントの DB に接続できなくする。`template1` でも外せることを Floci で確認した（T-08） | テナント DB を使う処理の不具合や SQL injection による越境 |
+| transaction | `tx` に tenant ID を結び付け、job の登録と監査ログで `ctx` と実行時に照合する。型で拒否できるのは、共通部品を通さない `tx` だけである。入れ子は禁止する | 別のテナントの `tx` を渡す |
 | テスト | 2 テナントを並行して動かし、別テナントの ID の指定、書き込み、catalog の参照を試す（T-08） | 上の対策の漏れ |
+
+実装と、機能を追加する手順は[テナントの分離](detail/tenant-isolation.md)にまとめた。
 
 API の URL、body、header に tenant ID を含めない。含まれていても使わない。ログイン時だけは、利用者が入力したテナントの情報で DB を選ぶ。その DB でパスワードが一致した場合に限り session を作るため、入力だけでテナントが決まることはない（[認証・認可](auth-and-permissions.md) 2 章）。
 
@@ -570,7 +572,7 @@ apps/
     src/
       entry/                api.ts、worker.ts、ops.ts（起動だけ）
       platform/             共通部品。外部の client はここだけが使う
-        config/ db/ tenant/ http/ auth/ authz/ audit/ jobs/ storage/ mail/ log/
+        config/ clock/ secrets/ db/ tenant/ ops/ http/ auth/ authz/ audit/ jobs/ storage/ mail/ log/
       features/{機能}/       routes.ts、service.ts、policy.ts、repository.ts、schema.ts、jobs.ts、index.ts
       control/              共通 DB を使う処理（テナント管理など）
     migrations/
@@ -604,6 +606,7 @@ flowchart LR
 ```
 
 - 上の図にない directory を `src/` の直下に作らない。境界の検査を迂回できてしまうためである。画面全体の組み立ては `apps/web/src/app.tsx` か `app/`、画面のテスト補助は `shared/test/` に置く。
+- `platform` の部品は、外からは `index.ts` だけを参照する。`platform/ops`（DB の作成と migration）は `entry/ops.ts` だけが使う。
 - 環境変数から読んだ設定は `entry` だけが受け取り、`platform` の部品に引数で渡す。
 - lint の規則は、file の中のコメント（`eslint-disable`）では外せない。例外は `tools/lint/` に path を指定して書く。
 - `platform` は `features` を参照しない。機能どうしは、画面も server も、公開用の `index.ts` だけを通して参照する。`control` と `features` は互いに参照しない。循環も含めて lint で守る。
@@ -640,7 +643,7 @@ flowchart LR
 
 `access` が判定するのは、機能を使えるかどうかまでである。予定の公開範囲やフォルダの権限のような行ごとの可否は、各機能の `policy.ts` で定義し、service と repository が使う（[認証・認可](auth-and-permissions.md) 6.4）。
 
-機能の処理の形（名前などの細部は T-08、T-10、T-12 で決める）:
+機能の処理の形（実際に動く書き方は[テナントの分離](detail/tenant-isolation.md) 2 章）:
 
 ```ts
 // routes.ts: 入口の定義だけ
@@ -682,7 +685,7 @@ export async function updateEvent(ctx: UserContext, id: string, input: UpdateEve
 }
 ```
 
-`defineRoute` の定義から、画面で使う Hono の client（`hc`）の型を組み立てる。TypeScript 6.0.3、Hono 4.13.28、Zod 4.6.7 で小さな見本を作り、応答と入力の型が画面側に届くこと、`access` の省略、権限名の誤り、公開 API での `ctx.user` の使用が型の error になることを確認した。`method`、`path`、`access` を literal の型のまま返すことが条件なので、T-08 で型のテストを置く。
+`defineRoute` の定義から、画面で使う Hono の client（`hc`）の型を組み立てる。TypeScript 6.0.3、Hono 4.13.28、Zod 4.6.7 で小さな見本を作り、応答と入力の型が画面側に届くこと、`access` の省略、権限名の誤り、公開 API での `ctx.user` の使用が型の error になることを確認した。`method`、`path`、`access` を literal の型のまま返すことが条件なので、型のテスト（`define-route.test.ts`）で守る。
 
 route が増えると型の計算が重くなるため、機能ごとに client を分ける［17］。画面から server を import できるのは型だけとし、lint で守る。
 
@@ -727,7 +730,6 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 | pg-boss の接続数が 4.4 に収まるか（外部の pool を渡す設定はある） | T-14 |
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
 | 接続元の IP address の取り方（`X-Forwarded-For` の左端は偽装できるので使わない） | T-10、T-44 |
-| `tx` の入れ子を禁止するか、印を引き継ぐか | T-08 |
 | storage の自動拡張の上限と Extended Support の無効化は T-42 で決定した（[AWS の構成](detail/aws-infrastructure.md) 6 章）。設定は T-43 で入れる | T-43 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |
 | 削除の取り消しを運用者が行う手順 | T-46 |

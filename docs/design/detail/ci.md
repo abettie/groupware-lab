@@ -51,14 +51,14 @@ flowchart LR
 
 `detect` が対象なしと判定した `terraform` と `db-test` は skipped になる。`ci-ok` はこの場合だけ skipped を許し、log と summary に「対象なし（未検査）」と出す。
 
-T-06 と T-08 は次の約束を守る。
+次の約束を守る。T-08 の約束は `apps/server/test/` と `apps/server/vitest.db.config.ts` で実装した。
 
 | タスク | 約束 |
 |---|---|
 | T-06 | `.tf` は `infra/` に置く。root module には `.terraform.lock.hcl` を commit し、`linux_amd64` の hash を含める（`terraform providers lock -platform=linux_amd64`） |
 | T-08 | DB を使うテストは `apps/server/test/` に置き、root の `package.json` の `test:db` で実行する |
-| T-08 | 接続先は環境変数 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE` から読む |
-| T-08 | DB の user は superuser でない（`CREATEDB`、`CREATEROLE` だけ）。RDS の master user と条件を合わせる |
+| T-08 | 接続先は環境変数 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGSSLROOTCERT`（ある場合は TLS）から読む |
+| T-08 | DB の user は superuser でない（`CREATEDB`、`CREATEROLE` だけ）。RDS の master user と条件を合わせる。`postgres` と `template1` の所有者もこの user にする |
 | T-08 | migration の日時の順序と、「空の DB への全適用」と「`master` の状態からの追加適用」の結果の一致の確認を `test:db` に入れる（`db-test` は全履歴を取得する） |
 | T-08 | 実行されたテストが 0 件のときと、skip があるときは失敗にする |
 | T-08 | `PGUSER` は準備だけに使う。分離と認可のテストは、本番と同じ手順で作ったテナントごとのアプリ用 user で接続する |

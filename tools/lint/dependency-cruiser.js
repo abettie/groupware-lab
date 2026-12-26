@@ -114,10 +114,106 @@ function boundaryRules(root, index) {
   ];
 }
 
+const platform = '^apps/server/src/platform/';
+const dbTests = '^apps/server/test/';
+
+/**
+ * platform の部品の公開の境界と、参照元を限る module。
+ *
+ * @returns {import('dependency-cruiser').IForbiddenRuleType[]}
+ */
+function platformRules() {
+  // index.ts のほかに部品の外から参照する module は、それぞれの規則で参照元を限る
+  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
+  const publicOnly = {
+    name: 'platform-public-only',
+    comment:
+      'platform の部品の外からは、その部品の index.ts だけを参照できます(db/internal.ts は platform/tenant と platform/ops だけ)。',
+    severity: /** @type {const} */ ('error'),
+  };
+  /** @type {(name: string, comment: string, to: string, from: string[]) => import('dependency-cruiser').IForbiddenRuleType} */
+  const only = (name, comment, to, from) => ({
+    name,
+    comment,
+    severity: 'error',
+    from: { path: '^apps/', pathNot: [...from, dbTests, testFile] },
+    to: { path: to },
+  });
+  const src = (/** @type {string} */ path) => `^apps/server/src/${path}`;
+
+  return [
+    {
+      ...publicOnly,
+      from: { path: `${platform}([^/]+)/` },
+      to: { path: `${platform}[^/]+/`, pathNot: [`${platform}$1/`, published] },
+    },
+    {
+      ...publicOnly,
+      from: { path: '^apps/', pathNot: [`${platform}[^/]+/`, dbTests] },
+      to: { path: `${platform}[^/]+/`, pathNot: published },
+    },
+    {
+      ...publicOnly,
+      from: { path: '^apps/', pathNot: [src('platform/(db|tenant|ops)/'), dbTests] },
+      to: { path: `${platform}db/internal\\.ts$` },
+    },
+    only(
+      'control-db-restricted',
+      '共通 DB は、control と一部の platform だけが使います。機能は型も含めて参照できません。',
+      `${platform}db/control\\.ts$`,
+      [src('(control|entry)/'), src('platform/(auth|tenant|audit|jobs|ops|db)/')],
+    ),
+    only(
+      'control-db-restricted',
+      '共通 DB の table は、control と一部の platform だけが使います。',
+      '/control-schema(\\.ts$|/)',
+      [src('control/'), src('platform/(auth|tenant|audit|jobs|ops|db)/')],
+    ),
+    {
+      name: 'tenant-connection-restricted',
+      comment:
+        'テナントの接続と context を作れる module は限られます。機能と control は import type だけを使ってください。',
+      severity: 'error',
+      from: {
+        path: '^apps/',
+        pathNot: [src('platform/(tenant|auth|jobs|ops|http)/'), src('entry/'), dbTests, testFile],
+      },
+      to: {
+        path: `${platform}tenant/`,
+        pathNot: '/control-schema(\\.ts$|/)',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    only(
+      'ops-only-from-entry',
+      'platform/ops は強い権限を使うため、entry/ops.ts だけが参照できます。',
+      `${platform}ops/`,
+      [src('entry/ops\\.ts$'), src('platform/ops/')],
+    ),
+    only(
+      'secrets-restricted',
+      '秘密情報を読めるのは platform/tenant、platform/ops、entry だけです。',
+      `${platform}secrets/`,
+      [src('platform/(tenant|ops|secrets)/'), src('entry/')],
+    ),
+    {
+      name: 'entry-imports',
+      comment: 'entry が機能と control から参照できるのは、routes.ts、jobs.ts、index.ts だけです。',
+      severity: 'error',
+      from: { path: src('entry/'), pathNot: testFile },
+      to: {
+        path: src('(features/[^/]+|control)/'),
+        pathNot: src('(features/[^/]+|control|control/[^/]+)/(routes|jobs|index)\\.ts$'),
+      },
+    },
+  ];
+}
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
     ...layoutRules(),
+    ...platformRules(),
     {
       name: 'src-imports-only-src',
       comment:
@@ -181,7 +277,8 @@ export default {
       comment:
         'entry は起動だけを行います。ほかから参照する処理は platform か features に置いてください。',
       severity: 'error',
-      from: { pathNot: '^apps/server/src/entry/' },
+      // 分離テストは、すべての API の一覧(entry/routes.ts)を読む
+      from: { pathNot: '^apps/server/(src/entry|test)/' },
       to: { path: '^apps/server/src/entry/' },
     },
     {
@@ -241,7 +338,8 @@ export default {
         pathNot: '^apps/server/(src/platform|test)/',
       },
       to: {
-        path: '(^|node_modules/)(@types/)?(pg|drizzle-orm/node-postgres|pg-boss|@aws-sdk/[^/]+|@node-rs/argon2|pino)($|/)',
+        // drizzle は、DB に接続する driver だけを対象にする(pg-core は schema の定義に使う)
+        path: '(^|node_modules/)(@types/)?(pg|drizzle-orm/(node-postgres|postgres-js|pg-proxy|pglite|neon[^/]*|vercel-postgres|xata-http|aws-data-api|bun-sql|netlify-db|prisma)|pg-boss|@aws-sdk/[^/]+|@node-rs/argon2|pino)($|/)',
       },
     },
     {

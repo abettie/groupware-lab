@@ -36,3 +36,10 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 export function loadConfigFromProcess(): Config {
   return loadConfig(process.env);
 }
+
+export {
+  loadOpsConfig,
+  loadOpsConfigFromProcess,
+  type DbServer,
+  type OpsConfig,
+} from './ops-config.ts';

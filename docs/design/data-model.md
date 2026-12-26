@@ -26,7 +26,7 @@ flowchart LR
         C5["control_audit_logs、job（pg-boss）"]
     end
     subgraph T["テナント DB（テナントごと）"]
-        T1["tenant_info（tenant ID の照合用、1 行）"]
+        T1["tenant_info（tenant ID と schema の版の照合用、1 行）"]
         T2["users、user_credentials<br/>user_roles、user_tokens"]
         T3["組織、グループ"]
         T4["業務データ"]
@@ -262,7 +262,7 @@ erDiagram
 | 日時、日付、真偽 | `_at`、`_date`、`is_` / `has_` | `closes_at`、`work_date` |
 | 期間 | 開始を含み、終了を含まない。`starts_at` と `ends_at` に `CHECK (starts_at < ends_at)` | |
 | 種類、状態 | `text` と `CHECK`。値は英小文字の snake_case。PostgreSQL の enum は使わない。**機能の追加で増える値**（`files.purpose`、通知の種類、監査ログの操作名）には `CHECK` を付けず、`packages/contract` の型で守る。複数のタスクが同じ制約を作り直して、互いの値を消すのを防ぐ | `status` |
-| 制約、index | `{table}_{内容}_{種類}`。種類は `pk`、`uq`、`fk`、`ck`、`ex`、`ix` | `reservations_period_ex` |
+| 制約、index | `{table}_{内容}_{種類}`。種類は `pk`、`uq`、`fk`、`ck`、`ex`、`ix`。1 列の主キーだけは、自動の `{table}_pkey` のままにする | `reservations_period_ex` |
 
 - 外部キーは必ず付け、`ON DELETE` は指定しない（既定の拒否）。DB をまたぐ ID だけは、外部キーなしで持つ。
 - 制約名は API のエラーへの変換に使う（[API の規則](api-conventions.md) 4 章）ため、自動生成の名前に任せない。

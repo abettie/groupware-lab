@@ -1,13 +1,87 @@
-/** 運用の操作。1 回実行して終わる */
-const commands = new Map<string, (args: string[]) => Promise<void>>([]);
+import { fileURLToPath } from 'node:url';
+import { loadOpsConfigFromProcess } from '../platform/config/index.ts';
+import {
+  bootstrap,
+  createOpsEnvironment,
+  describeError,
+  migrateAll,
+  provisionPendingTenants,
+  provisionTenant,
+  registerTenant,
+  type Failure,
+  type OpsEnvironment,
+} from '../platform/ops/index.ts';
+import { createSsmSecretStore } from '../platform/secrets/index.ts';
 
-const [name = '', ...args] = process.argv.slice(2);
-const command = commands.get(name);
-if (command === undefined) {
-  // 入力した値は、改行などが log に混ざらないように出さない
-  const names = [...commands.keys()].join(' | ') || 'まだありません';
-  console.error(`使い方: node apps/server/src/entry/ops.ts <command>(command: ${names})`);
+const SEED_TENANTS = [
+  { code: 'alpha', name: 'Alpha' },
+  { code: 'beta', name: 'Beta' },
+];
+
+function report(failed: Failure[]) {
+  for (const { tenantId, error } of failed) {
+    console.error(`失敗: ${tenantId} ${describeError(error)}`);
+  }
+  if (failed.length > 0) process.exitCode = 1;
+}
+
+const config = loadOpsConfigFromProcess();
+const commands = new Map<string, (env: OpsEnvironment) => Promise<void>>([
+  [
+    'bootstrap',
+    async (env) => {
+      if (!config.master) throw new Error('bootstrap には PGUSER と PGPASSWORD が必要です');
+      await bootstrap(env, config.master);
+      console.log('bootstrap が完了しました');
+    },
+  ],
+  [
+    'migrate',
+    async (env) => {
+      const { migrated, failed, pending } = await migrateAll(env);
+      console.log(
+        `migrate: テナント ${String(migrated.length)} 件が完了、未実行 ${String(pending.length)} 件`,
+      );
+      report(failed ? [failed] : []);
+    },
+  ],
+  [
+    'provision',
+    async (env) => {
+      const { provisioned, failed } = await provisionPendingTenants(env);
+      for (const tenantId of provisioned) console.log(`作成: ${tenantId}`);
+      console.log(`provision: ${String(provisioned.length)} 件を作成しました`);
+      report(failed);
+    },
+  ],
+  [
+    'seed',
+    async (env) => {
+      if (config.aws.target !== 'local') throw new Error('seed は local だけで使えます');
+      for (const tenant of SEED_TENANTS) {
+        const tenantId = await registerTenant(env, tenant);
+        const result = await provisionTenant(env, tenantId);
+        console.log(`${result === 'provisioned' ? '作成' : '作成済み'}: ${tenantId}`);
+      }
+    },
+  ],
+]);
+
+const command = commands.get(process.argv[2] ?? '');
+if (!command) {
+  console.error(`使い方: npm run ops -- <${[...commands.keys()].join(' | ')}>`);
   process.exitCode = 1;
 } else {
-  await command(args);
+  try {
+    await command(
+      await createOpsEnvironment({
+        server: config.db,
+        secrets: createSsmSecretStore(config.aws),
+        appDirectory: fileURLToPath(new URL('../..', import.meta.url)),
+      }),
+    );
+  } catch (error) {
+    console.error(`失敗: ${describeError(error)}`);
+    process.exitCode = 1;
+  }
 }

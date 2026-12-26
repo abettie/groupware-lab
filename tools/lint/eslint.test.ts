@@ -114,6 +114,109 @@ const violations: Case[] = [
   ],
 ];
 
+const columns = 'apps/server/src/platform/db/columns.ts';
+const dbFile = 'apps/server/src/platform/db/tables.ts';
+const tenantFile = 'apps/server/src/platform/tenant/connections.ts';
+const clockFile = 'apps/server/src/platform/clock/index.ts';
+const routes = 'apps/server/src/features/schedule/routes.ts';
+const serveRoutes = 'apps/server/src/platform/http/serve-routes.ts';
+const importSql = "import { sql } from 'drizzle-orm'; ";
+
+for (const code of [
+  'export const a = sql.raw("x");',
+  'export const a = sql["raw"]("x");',
+  'const { raw } = sql; export const a = raw;',
+  'const q = sql; export const a = q.raw("x");',
+  'export const a = sql`select now()`;',
+  'export const a = sql<Date>`CURRENT_TIMESTAMP`;',
+  'export const a = sql`select clock_timestamp ()`;',
+  'export const a = sql`select statement_timestamp(), transaction_timestamp()`;',
+  'export const a = sql`localtimestamp`;',
+  'export const a = sql`localtime`;',
+  'export const a = sql`current_date`;',
+  'export const a = sql`current_time`;',
+  'export const a = sql`timeofday()`;',
+  "export const a = sql`'now'::timestamptz`;",
+  'export const a = sql`begin`;',
+  'export const a = sql`COMMIT`;',
+  'export const a = sql` rollback`;',
+  'export const a = sql`set role x`;',
+  'export const a = sql`select 1; set role x`;',
+]) {
+  violations.push(['local/no-unsafe-sql', server, importSql + code]);
+}
+violations.push(
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import { sql as q } from 'drizzle-orm'; export const a = q.raw('x');",
+  ],
+  [
+    'local/no-unsafe-sql',
+    server,
+    "import * as d from 'drizzle-orm'; export const a = d.sql.raw('x');",
+  ],
+  [
+    'local/no-unsafe-sql',
+    server,
+    'export const a = (c: { defaultNow(): void }) => c.defaultNow();',
+  ],
+  ['local/no-unsafe-sql', columns, 'export const a = (c: { $onUpdate(): void }) => c.$onUpdate();'],
+  ['local/no-unsafe-sql', columns, `${importSql}export const a = sql.raw('x');`],
+  ['local/no-ambient-now', server, 'export const a = () => new Date();'],
+  ['local/no-direct-route', http, 'declare const app: any; app.get("/api/a", () => 1);'],
+  ['local/no-direct-route', http, 'declare const app: any; app.on("GET", ["/api/a"], 1);'],
+  ['local/no-direct-route', http, 'declare const app: any; app.route(`/api`, app);'],
+  [
+    'local/define-route-in-routes',
+    server,
+    "import { defineRoute } from '../../platform/http/index.ts'; export const a = defineRoute;",
+  ],
+  [
+    'local/define-route-in-routes',
+    entry,
+    "import * as http from '../platform/http/index.ts'; export const a = http.defineRoute;",
+  ],
+);
+
+for (const code of [
+  "export { pgTable } from 'drizzle-orm/pg-core';",
+  "import { pgSchema as s } from 'drizzle-orm/pg-core'; export const a = s;",
+  "export { pgEnum, pgTableCreator } from 'drizzle-orm/pg-core';",
+  "export { timestamp } from 'drizzle-orm/pg-core';",
+  "export { serial, bigserial, smallserial } from 'drizzle-orm/pg-core';",
+  "import * as core from 'drizzle-orm/pg-core'; export const a = core;",
+  "export * from 'drizzle-orm/pg-core';",
+  "export const a = import('drizzle-orm/pg-core');",
+]) {
+  violations.push(['local/no-raw-table', server, code]);
+}
+
+for (const type of [
+  'TenantContext',
+  'UserContext',
+  'ControlContext',
+  'SystemContext',
+  'TenantDb',
+  'TenantTx',
+  'ControlDb',
+  'ControlTx',
+]) {
+  violations.push([
+    'local/no-forged-context',
+    serverTest,
+    `declare const x: unknown; export const a = x as ${type};`,
+  ]);
+}
+violations.push(
+  ['local/no-forged-context', server, 'declare const x: unknown; export const a = <UserContext>x;'],
+  [
+    'local/no-forged-context',
+    http,
+    "import type { UserContext as U } from '../tenant/index.ts'; declare const x: unknown; export const a = x as Readonly<U>;",
+  ],
+);
+
 const page = 'apps/web/src/app/home.tsx';
 for (const filePath of [web, page, 'apps/web/src/app.tsx', 'apps/web/src/main.tsx']) {
   for (const code of [
@@ -177,6 +280,37 @@ const allowed: [name: string, filePath: string, code: string][] = [
   ['画面の Math.random', web, 'export const a = Math.random();'],
   ['DB を使うテストの環境変数', dbTest, 'export const a = process.env;'],
   ['道具の設定の環境変数', toolConfig, 'export const a = process.env;'],
+  ['clock の現在時刻', clockFile, 'export const a = () => new Date();'],
+  ['列の部品の now()', columns, `${importSql}export const a = sql\`now()\`;`],
+  ['sql の埋め込み', server, `${importSql}export const a = (x: number) => sql\`offset \${x}\`;`],
+  ['String.raw', server, 'export const a = String.raw`x`;'],
+  ['platform/db の pgTable', dbFile, "export { pgTable } from 'drizzle-orm/pg-core';"],
+  ['pg-core のほかの部品', server, "export { text, index } from 'drizzle-orm/pg-core';"],
+  [
+    'platform/tenant の context の型の指定',
+    tenantFile,
+    'declare const x: unknown; export const a = x as TenantContext;',
+  ],
+  [
+    'DB を使うテストの型の指定',
+    dbTest,
+    'declare const x: unknown; export const a = x as TenantContext;',
+  ],
+  [
+    'routes.ts の defineRoute',
+    routes,
+    "export { defineRoute } from '../../platform/http/index.ts';",
+  ],
+  [
+    'serve-routes の /api の route',
+    serveRoutes,
+    'export const a = (app: { all(p: string): void }) => app.all("/api/*");',
+  ],
+  [
+    'platform/http の use',
+    http,
+    'export const a = (app: { use(p: string): void }) => app.use("/api/*");',
+  ],
   ['script の環境変数と console', script, 'console.log(process.env);'],
 ];
 

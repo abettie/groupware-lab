@@ -186,7 +186,9 @@ jobs:
           PGPASSWORD: ci-only
         run: |
           psql -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE groupware_admin LOGIN CREATEDB CREATEROLE PASSWORD 'ci-only'"
+            -c "CREATE ROLE groupware_admin LOGIN CREATEDB CREATEROLE PASSWORD 'ci-only'" \
+            -c "ALTER DATABASE postgres OWNER TO groupware_admin" \
+            -c "ALTER DATABASE template1 OWNER TO groupware_admin"
       - run: npm run test:db
         env:
           PGUSER: groupware_admin
