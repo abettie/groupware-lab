@@ -355,3 +355,21 @@ master-ci のチェックを追加しました
 - 司令塔エージェントからサブエージェントにタスクを振るのは1つずつにしてください。並列で複数タスクを振るのは禁止にします。
   （現在のセッションにも適用してください）
 ````
+
+## 2026-12-27 01:12
+
+````text
+司令塔のエージェントから並列で2つタスクが振られてますか？
+````
+
+## 2026-12-27 01:13
+
+````text
+ルールを変える前ならOKです。
+````
+
+## 2026-12-27 04:30
+
+````text
+Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.
+````
