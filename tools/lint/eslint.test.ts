@@ -124,6 +124,17 @@ const violations: Case[] = [
   ['local/no-console-access', entry, "import c from 'console'; export const a = c;"],
   ['local/no-console-access', server, "export const a = import('node:console');"],
   ['local/no-console-access', server, "export { log } from 'node:console';"],
+  ['local/no-std-streams', server, "process.stdout.write('a');"],
+  ['local/no-std-streams', entry, "process['stderr'].write('a');"],
+  ['local/no-std-streams', http, 'export const a = globalThis.process.stdout;'],
+  ['local/no-std-streams', server, 'const { stderr } = process; export const a = stderr;'],
+  [
+    'local/no-std-streams',
+    server,
+    "import { stdout } from 'node:process'; export const a = stdout;",
+  ],
+  ['local/no-std-streams', server, "import p from 'node:process'; p.stdout.write('a');"],
+  ['local/no-std-streams', server, "export { stderr } from 'node:process';"],
 ];
 
 const columns = 'apps/server/src/platform/db/columns.ts';
@@ -476,6 +487,12 @@ const allowed: [name: string, filePath: string, code: string][] = [
     'as const と、表の型',
     server,
     "export const codes = ['a'] as const; export const a = (x: string) => x as (typeof codes)[number];",
+  ],
+  ['ops の使い方の表示', 'apps/server/src/entry/ops.ts', "process.stderr.write('a');"],
+  [
+    'process の stream でない stdout',
+    server,
+    'export const a = (c: { stdout: string }) => c.stdout;',
   ],
   ['console という文字列', server, "export const a = { log: 'console' };"],
   [

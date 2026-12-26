@@ -29,6 +29,15 @@ interface Scope {
 /** この file で作った object だけを持つ。複製や偽造した object は通らない */
 const scopes = new WeakMap<object, Scope>();
 
+/** tx ごとの、commit した後に呼ぶ処理 */
+const commitHooks = new WeakMap<object, (() => void)[]>();
+
+/** commit が成功した後に fn を呼ぶ。rollback では呼ばない */
+export function afterCommit(tx: TenantTx | ControlTx, fn: () => void): void {
+  if (!scopes.get(tx)?.kind.endsWith('-tx')) throw new Error('transaction ではありません');
+  commitHooks.set(tx, [...(commitHooks.get(tx) ?? []), fn]);
+}
+
 /** drizzle には query だけを持つ object を渡し、pool には触れさせない */
 function queries(send: Send) {
   // drizzle が使うのは query だけ
@@ -121,6 +130,7 @@ function createScopedDb(pool: AppPool, prefix: 'tenant' | 'control', tenantId?: 
       if (ended.command === 'ROLLBACK') {
         throw new Error('transaction の中の query が失敗したため、commit できませんでした');
       }
+      for (const hook of commitHooks.get(tx) ?? []) hook();
       return result;
     } catch (error) {
       open = false;

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./audit": "./src/audit/index.ts",
     "./common/*": "./src/common/*.ts",
     "./*": "./src/*.ts"
   },

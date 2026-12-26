@@ -23,6 +23,14 @@ interface Credentials {
   readonly context: PublicContext;
 }
 
+/** 認証の結果が、この request の context から作ったものであることを確かめる */
+function assertSameRequest(ctx: PublicContext, context: PublicContext): void {
+  // 前の request の context を使い回すと、ID と時刻が混ざる
+  if (ctx.request !== context.request || ctx.now !== context.now) {
+    throw new Error('認証の結果が、この request の context ではありません');
+  }
+}
+
 /** 認証できなければ undefined を返す */
 export interface Authenticator {
   authenticateUser(credentials: Credentials): Promise<UserContext | undefined>;
@@ -62,12 +70,14 @@ async function authorize(
   if (access === 'system_admin') {
     const system = await authenticator.authenticateSystem({ headers, context });
     if (!system) throw new AppError('unauthenticated');
+    assertSameRequest(system, context);
     return system;
   }
   const ctx = await authenticator.authenticateUser({ headers, context });
   if (!ctx) throw new AppError('unauthenticated');
   // 認証の実装が値を差し替えた context は使わない
   assertContext(ctx);
+  assertSameRequest(ctx, context);
   if (access !== 'signed_in' && !ctx.user.permissions.has(access.permission)) {
     throw new AppError('forbidden');
   }

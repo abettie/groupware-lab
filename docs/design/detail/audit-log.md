@@ -1,6 +1,6 @@
 # 監査ログ、アプリケーションログ、エラー処理
 
-- 対象: T-09（Issue #25）。`platform/audit`、`platform/log`、`platform/http`、`packages/contract/src/common/audit.ts`
+- 対象: T-09（Issue #25）。`platform/audit`、`platform/log`、`platform/http`、`packages/contract/src/audit/`
 - 機能を作るタスクは、**2 章だけ**を読めばよい
 
 ## 1. 結論
@@ -33,10 +33,11 @@ flowchart LR
 
 ### 2.1 操作と項目を一覧に足す
 
-`packages/contract/src/common/audit.ts` に 1 操作ずつ足す。共通 DB に残す操作は `controlAuditActions` に足す。
+`packages/contract/src/audit/{機能}.ts` に書き、`audit/index.ts` の一覧に 1 行足す。共通 DB に残す操作は `controlAuditActions`、ほかは `tenantAuditActions` に入れる。部品は `common/audit.ts` にある。
 
 ```ts
-export const tenantAuditActions = defineAuditActions({
+// packages/contract/src/audit/user.ts
+export const userActions = defineAuditActions({
   'user.role_changed': {
     label: 'ロールの変更', // 閲覧の画面に出す名前
     target: 'user', // 対象の種類。targetId に ID を渡す
@@ -47,14 +48,15 @@ export const tenantAuditActions = defineAuditActions({
 
 | 部品 | 使う値 |
 |---|---|
-| `id`、`ids`、`flag`、`count`、`instant` | ID、真偽、件数、日時 |
+| `id`、`ids`、`flag`、`count` | ID、真偽、件数 |
+| `instant`、`date`、`month` | 日時、日付、年月 |
 | `oneOf`、`listOf` | 決まった値。状態、理由、ロールなど |
 | `name` | 人、組織、設備の名前、ログイン ID、メールアドレス |
 | `change(…)` | 変更の前後（`{ before, after }`。値がなければ `null`） |
 | `optional(…)` | 変えなかった項目を省く場合 |
 
 - `z.string()` などを直接書くと型の error になる。自由な文章を入れる部品はない。
-- `password`、`token`、`body` のような名前の項目は、起動時に error になる。
+- `password`、`token`、`title` のような名前の `name` は、起動時に error になる。ID や件数には使える（`revokedSessions: auditField.count()`）。
 - `name` に本文、件名、パスワードを渡すことは、型では防げない。レビューで確かめる。非公開の予定は、件名を入れずに ID だけを残す。
 
 ### 2.2 API に宣言し、transaction の中で記録する
@@ -88,9 +90,9 @@ await ctx.db.transaction(async (tx) => {
 
 - GET では省ける（`'none'` と同じ）。勤怠の CSV 出力のような持ち出しには書く。
 - 記録したかの確認は commit の後なので、500 になっても業務の変更は残る。開発中に見つけるための仕組みである。
-- 記録した transaction の失敗を握りつぶして成功を返さない。取り消した記録も「記録した」と数えるため、見つけられない。
+- 取り消された transaction の記録は数えない。値が同じで何も変えないことがある API は、`when` の形にする。
 - `await` を忘れない（lint が error にする）。
-- 操作した人は `ctx` から決まる。`user` を持たない context（worker の job、ログインの前）では `actor: 'system'`、`'ops'`、`'anonymous'` のどれかを書く。
+- 操作した人は `ctx` から決まる。`user` を持たない context（worker の job、ログインの前）では `actor: 'system'`、`'ops'`、`'anonymous'` のどれかを書く。両方から呼ばれる処理は、`if ('user' in ctx)` で分けて、それぞれで `recordAudit` を呼ぶ。
 - 共通 DB では `recordControlAudit(ctx, tx, …)` を使う。
 
 ### 2.3 業務の処理が失敗しても残す記録
@@ -110,6 +112,7 @@ throw new AppError('invalid_credentials');
 ```
 
 - 業務の transaction の中で記録して error を投げると、記録も消える。
+- 宣言との照合は成功した場合だけなので、失敗時の記録は機能ごとのテストで確かめる。
 - 記録に失敗したら、その error をそのまま投げる。記録のないまま処理を続けない。
 - 存在しないテナントのコードでの失敗は、残す DB がないので、アプリケーションログだけに残す（入力された値は出さない）。
 
@@ -128,7 +131,7 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 );
 ```
 
-- `console` は使えない（lint）。
+- `console` と `process.stdout`、`process.stderr` は使えない（lint）。
 - パスワード、token、本文、メールアドレスをログに渡さない。名前や形から分かるものは自動で伏せるが、すべては防げない。
 - user ID を、無記名のアンケートの処理でログに出さない。自動では付けていない。request ID でもほかの記録と結び付くため、回答の処理では、本人を示す値をどのログにも書かない。
 
@@ -180,15 +183,17 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 ## 6. 残る危険
 
 - アプリ用の DB user は記録を追加できるので、API の process が乗っ取られると、偽の記録は作られる。既存の記録は変えられない。
+- 共通 DB の操作した人（`systemAdmin`）は、テナントの `user` と違い、差し替えを実行時に見つけられない。T-10 で同じ照合を足す。
 - ops 用の user は table の所有者なので、変更も削除もできる。運用者を信頼する前提で、バックアップと照合して気づく。
 
 ## 7. 後のタスクへの引き継ぎ
 
 | タスク | 内容 |
 |---|---|
-| T-10 | 認証の処理（`authenticateUser`）の中で監査ログを記録しない。呼ばれた API の `audit` の宣言と合わず 500 になる。`auth` の残りの操作（ログアウト、制限の開始など）を一覧に足す。`readIpAddress` で接続元を決める。存在しないテナントのコードでの失敗をログに出す |
-| T-14 | job の context を `createPublicContext` から作り、`entry/worker.ts` で log を渡す |
-| T-12 | ロールの名前は `common/audit.ts` に仮で置いた。ロールの定義に合わせて 1 か所にする |
-| T-16 | テナントの操作と、ops の操作（`provision`、`migrate` など）を共通 DB に記録する。ops は `pg` の接続を直接使うので、記録の経路を決める |
-| T-17 | 一覧の API と画面。操作の名前は `label` を使う。絞り込みに必要な index を足す |
+| T-10 | 認証の処理（`authenticateUser`）の中で監査ログを記録しない（呼ばれた API の `audit` の宣言と合わず 500 になる）。context を request をまたいで使い回さない（500 になる）。`withUser` と同じ、システム管理者の差し替えの照合を足す。接続元は、信頼する proxy の段数だけ右から選ぶ。`auth` の残りの操作（ログアウト、制限の開始など）を一覧に足す。`readIpAddress` で接続元を決める。存在しないテナントのコードでの失敗をログに出す |
+| T-14 | job ごとに `createPublicContext` から context を作る（log に付いた tenant ID は後から変わらない）。元の request の ID は job の data に入れ、`originRequestId` としてログに出す。`entry/worker.ts` で log を渡す |
+| T-12 | ロールの名前は `contract/src/audit/user.ts` に仮で置いた。ロールの定義に合わせて 1 か所にする |
+| T-16 | テナントの操作と、ops の操作（`provision`、`migrate` など）を共通 DB に記録する。ops は `pg` の接続を直接使うので、`openControlDb` で別に記録するか、経路を足すかを決める。`bootstrap` は table を作る前なので対象にできない |
+| T-17 | 一覧の API と画面。操作の名前は `label` を使う。項目の表示名の対応表を足す。絞り込みに必要な index を足す |
+| CSV を返すタスク | 応答を stream で返すと、途中の error を Hono の server が `console` に出し、値が漏れうる。stream の error は自分で捕まえて `ctx.log` に出す |
 | T-45 | `level` が `error` の行と、`request_failed` を通知の条件に使える |

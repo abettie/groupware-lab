@@ -3,7 +3,7 @@ import {
   controlAuditActions,
   tenantAuditActions,
   type AuditActionName,
-} from '@groupware-lab/contract/common/audit';
+} from '@groupware-lab/contract/audit';
 import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { Hono } from 'hono';
 import type { BlankEnv, BlankSchema, Schema } from 'hono/types';

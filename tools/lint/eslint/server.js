@@ -11,6 +11,13 @@ export default defineConfig(
     rules: { 'local/no-unsafe-server-api': 'error' },
   },
   {
+    // log は掃除をする logger から出す
+    files: ['apps/server/src/**'],
+    // ops は、command がないときの使い方を表示する
+    ignores: ['apps/server/src/entry/ops.ts'],
+    rules: { 'local/no-std-streams': 'error' },
+  },
+  {
     // 環境変数を読んでよいのは設定の file だけ
     files: ['apps/server/src/platform/config/**'],
     rules: { 'local/no-env-access': 'off' },

@@ -3,7 +3,7 @@ import { loadOpsConfigFromProcess, type OpsConfig } from '../platform/config/ind
 import {
   bootstrap,
   createOpsEnvironment,
-  describeError,
+  describeOpsError,
   migrateAll,
   provisionPendingTenants,
   provisionTenant,
@@ -25,7 +25,7 @@ const SEED_TENANTS = [
 
 function report(failed: Failure[]) {
   for (const { tenantId, error } of failed) {
-    log.child({ tenantId }).error('ops_tenant_failed', error, { detail: describeError(error) });
+    log.child({ tenantId }).error('ops_tenant_failed', error, { detail: describeOpsError(error) });
   }
   if (failed.length > 0) process.exitCode = 1;
 }
@@ -90,7 +90,7 @@ if (!command) {
   } catch (error) {
     log.error('ops_failed', error, {
       command: process.argv[2] ?? '',
-      detail: describeError(error),
+      detail: describeOpsError(error),
     });
     process.exitCode = 1;
   }

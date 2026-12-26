@@ -2,7 +2,7 @@
  * 表示してよい形にする。drizzle と PostgreSQL の error の message には SQL や値が入りうるので、
  * code と、制約などの名前だけを出す
  */
-export function describeError(error: unknown): string {
+export function describeOpsError(error: unknown): string {
   let current: unknown = error;
   while (current instanceof Error) {
     const { code, constraint, table } = current as Error & Record<string, unknown>;

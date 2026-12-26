@@ -66,6 +66,23 @@ describe('createLogger', () => {
     expect(lines.join()).not.toMatch(/p4ss|example|abc/);
   });
 
+  it('password を含む接続先と、JWT を消す', () => {
+    const { log, lines, last } = setup();
+
+    log.info('a', {
+      db: 'to postgres://user:p4ss@host:5432/db failed',
+      header: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln',
+      site: 'https://example.com/path',
+    });
+
+    expect(last()).toMatchObject({
+      db: 'to [redacted] failed',
+      header: 'Bearer [redacted]',
+      site: 'https://example.com/path',
+    });
+    expect(lines.join()).not.toMatch(/p4ss|eyJ/);
+  });
+
   it('object などの値は [object] にする', () => {
     const { log, last } = setup();
     const fields: Record<string, unknown> = { a: { b: 'x' }, c: ['y'], d: () => 'z' };

@@ -327,6 +327,29 @@ describe('route の実行', () => {
     ]);
   });
 
+  it.each([
+    ['user', 'signed_in', '/api/reused'],
+    ['system', 'system_admin', '/api/system/reused'],
+  ] as const)('%s の認証が、別の request の context を返すと 500', async (_name, access, path) => {
+    const handler = vi.fn(() => undefined);
+    const route = defineRoute({ method: 'get', path, access, response: null, handler });
+    const identity = access === 'signed_in' ? user : system;
+    const request = { id: 'previous', ipAddress: null };
+
+    for (const stale of [{ request }, { now: new Date(now) }]) {
+      const reuse = ({ context }: { context: object }) =>
+        Promise.resolve({ ...context, ...identity, ...stale });
+      const authenticator = {
+        authenticateUser: vi.fn().mockImplementation(reuse),
+        authenticateSystem: vi.fn().mockImplementation(reuse),
+      };
+      const res = await setup([route], true, { authenticator }).app.request(path);
+
+      expect(res.status).toBe(500);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('存在しない API は共通の形の 404', async () => {
     const res = await setup([]).app.request('/api/none');
 

@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { recordAudit, recordControlAudit } from '../../src/platform/audit/index.ts';
+import {
+  recordAudit,
+  recordControlAudit,
+  recordedActions,
+} from '../../src/platform/audit/index.ts';
 import { systemClock } from '../../src/platform/clock/index.ts';
 import { openControlDb, type ControlTx } from '../../src/platform/db/control.ts';
 import {
@@ -174,6 +178,28 @@ describe('業務の変更と同じ transaction', () => {
         occurred_at: ctx.now,
       },
     ]);
+  });
+
+  it('commit した記録だけを、記録した操作に数える', async () => {
+    const committed = systemCtx();
+    const thrown = systemCtx();
+    const failed = systemCtx();
+    const record = (ctx: SystemContext, after: (tx: ControlTx) => Promise<unknown>) =>
+      ctx.control.transaction(async (tx) => {
+        await recordControlAudit(ctx, tx, resumed());
+        await after(tx);
+      });
+
+    await record(committed, () => Promise.resolve());
+    await expect(record(thrown, () => Promise.reject(new Error('x')))).rejects.toThrow('x');
+    // query の失敗を握りつぶすと、commit は rollback になる
+    await expect(
+      record(failed, (tx) => tx.execute(sql`SELECT no_such_column`).catch(() => undefined)),
+    ).rejects.toThrow('commit できません');
+
+    expect([...recordedActions(committed.request)]).toEqual(['tenant.resumed']);
+    expect([...recordedActions(thrown.request)]).toEqual([]);
+    expect([...recordedActions(failed.request)]).toEqual([]);
   });
 
   it('一覧にない操作と余分な項目は拒否し、message に値を入れない', async () => {
@@ -524,6 +550,14 @@ describe('API', () => {
   const nothing = () => Promise.resolve();
   const when = { when: '条件', actions: ['auth.login_succeeded'] } as const;
 
+  const rolledBack = (ctx: UserContext) =>
+    ctx.db
+      .transaction(async (tx) => {
+        await recordAudit(ctx, tx, { action: 'auth.login_succeeded', targetId: userId });
+        throw new Error('x');
+      })
+      .catch(() => undefined);
+
   it.each([
     ['記録して、宣言のとおり', ['auth.login_succeeded'] as const, record, 204],
     ['必須なのに記録がない', ['auth.login_succeeded'] as const, nothing, 500],
@@ -531,6 +565,8 @@ describe('API', () => {
     ['宣言にない操作を記録した', ['user.role_changed'] as const, record, 500],
     ['条件付きで記録しない', when, nothing, 204],
     ['条件付きで記録した', when, record, 204],
+    ['失敗を握りつぶした transaction の記録', ['auth.login_succeeded'] as const, rolledBack, 500],
+    ['条件付きで、rollback した', when, rolledBack, 204],
   ])('%s', async (_name, audit, run, expected) => {
     expect((await call(declared(audit, run))).status).toBe(expected);
   });

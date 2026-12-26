@@ -1,13 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
+import { controlAuditActions, tenantAuditActions } from '../audit/index.ts';
 import {
   auditEntrySchema,
   auditField,
-  controlAuditActions,
   defineAuditActions,
-  tenantAuditActions,
+  mergeAuditActions,
   type AuditEntry,
 } from './audit.ts';
+import { sensitiveName } from './sensitive.ts';
 
 const id = '0193f2c4-7d1e-7a55-9c1b-3f0f8f6f2a10';
 
@@ -25,29 +26,34 @@ describe('defineAuditActions', () => {
     expect(() => defineAuditActions({ 'a.b': { ...base, target: 'User' } })).toThrow('対象');
   });
 
-  it.each([
-    'password',
-    'passwd',
-    'clientSecret',
-    'resetToken',
-    'passwordHash',
-    'cookie',
-    'sessionId',
-    'credential',
-    'authorization',
-    'apiKey',
-    'api_key',
-    'body',
-    'content',
-    'answer',
-    'comment',
-    'subject',
-    'signature',
-    'downloadURL',
-  ])('項目名 %s は throw する', (key) => {
-    const fields = { [key]: auditField.flag() };
+  const texts = [
+    ['name', auditField.name()],
+    ['change', auditField.change(auditField.name())],
+    ['optional と change', auditField.optional(auditField.change(auditField.name()))],
+  ] as const;
 
-    expect(() => defineAuditActions({ 'a.b': { ...base, fields } })).toThrow('残せない名前');
+  it.each(texts)('文字の入る %s は、秘密の名前なら throw する', (_kind, schema) => {
+    for (const key of ['password', 'token', 'body']) {
+      const fields = { [key]: schema };
+
+      expect(() => defineAuditActions({ 'a.b': { ...base, fields } })).toThrow('残せない名前');
+    }
+  });
+
+  it('値に秘密が入らない部品は、名前を問わない', () => {
+    const fields = {
+      revokedSessions: auditField.count(),
+      passwordChanged: auditField.flag(),
+      subjectId: auditField.id(),
+      tokenIds: auditField.ids(),
+      passwordSetAt: auditField.instant(),
+      answerDate: auditField.optional(auditField.date()),
+      contentMonth: auditField.change(auditField.month()),
+      sessionKind: auditField.oneOf(['a']),
+      commentTypes: auditField.change(auditField.listOf(['a'])),
+    };
+
+    expect(() => defineAuditActions({ 'a.b': { ...base, fields } })).not.toThrow();
   });
 
   it('auditField を通らない schema は型の error', () => {
@@ -67,8 +73,22 @@ describe('auditField', () => {
     },
   );
 
+  it.each(['\uD800', 'a\uDC00', 'a\u200E', '\u200F', 'a\u202Eb', '\u202A', '\u2066', '\u2069'])(
+    'name は %j も拒否する',
+    (value) => {
+      expect(auditField.name().safeParse(value).success).toBe(false);
+    },
+  );
+
+  it('date と month は形式を確かめる', () => {
+    expect(auditField.date().safeParse('2026-02-28').success).toBe(true);
+    expect(auditField.date().safeParse('2026-02-30').success).toBe(false);
+    expect(auditField.month().safeParse('2026-12').success).toBe(true);
+    expect(auditField.month().safeParse('2026-13').success).toBe(false);
+  });
+
   it('name はメールアドレスと日本語を通す', () => {
-    for (const value of ['a@example.com', '会議室 A', 'a'.repeat(254)]) {
+    for (const value of ['a@example.com', '会議室 A', '😀', 'a'.repeat(254)]) {
       expect(auditField.name().safeParse(value).success).toBe(true);
     }
   });
@@ -84,6 +104,81 @@ describe('auditField', () => {
 
   it('ids は 1000 件まで', () => {
     expect(auditField.ids().safeParse(Array(1001).fill(id)).success).toBe(false);
+  });
+});
+
+describe('mergeAuditActions', () => {
+  const part = defineAuditActions({ 'a.b': { label: 'x', target: null, fields: {} } });
+
+  it('同じ操作名は throw する', () => {
+    expect(() => mergeAuditActions(part, part)).toThrow('重複');
+  });
+
+  it('操作ごとの型を保つ', () => {
+    const merged = mergeAuditActions(
+      part,
+      defineAuditActions({ 'c.d': { label: 'y', target: 'user', fields: {} } }),
+    );
+
+    expectTypeOf(merged['a.b'].label).toEqualTypeOf<'x'>();
+    expectTypeOf(merged['c.d'].target).toEqualTypeOf<'user'>();
+    expect(Object.keys(merged)).toEqual(['a.b', 'c.d']);
+  });
+});
+
+describe('sensitiveName', () => {
+  it.each([
+    'password',
+    'PASSWORD',
+    'passwd',
+    'clientSecret',
+    'accessToken',
+    'token_value',
+    'setCookie',
+    'passwordHash',
+    'sessionId',
+    'credentials',
+    'authorization',
+    'apiKey',
+    'api_key',
+    'signature',
+    'hash',
+    'body',
+    'requestBody',
+    'content',
+    'answers',
+    'comment',
+    'subject',
+    'url',
+    'downloadURL',
+    'downloadURLs',
+    'URLPath',
+    'pwd',
+    'userPwd',
+    'jwt',
+    'idJWT',
+    'otp',
+    'otpCode',
+    'dsn',
+    'db_dsn',
+    'title',
+    'postTitle',
+  ])('%s は合う', (name) => {
+    expect(sensitiveName.test(name)).toBe(true);
+  });
+
+  it.each([
+    'optIn',
+    'hourly',
+    'curl',
+    'entitled',
+    'subtitled',
+    'hotpot',
+    'adsName',
+    'name',
+    'path',
+  ])('%s は合わない', (name) => {
+    expect(sensitiveName.test(name)).toBe(false);
   });
 });
 

@@ -82,7 +82,9 @@ describe('context の値の差し替え', () => {
         }),
       ],
       authenticator: {
-        authenticateUser: () => Promise.resolve(create() as UserContext),
+        // request と now はそろえて、差し替えだけを確かめる
+        authenticateUser: ({ context: { request, now } }) =>
+          Promise.resolve({ ...create(), request, now } as UserContext),
         authenticateSystem: () => Promise.resolve(undefined),
       },
       clock: systemClock,

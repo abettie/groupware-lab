@@ -10,6 +10,7 @@ import noModuleState from './no-module-state.js';
 import noRawHtml from './no-raw-html.js';
 import noRawTable from './no-raw-table.js';
 import noSchemaReexport from './no-schema-reexport.js';
+import noStdStreams from './no-std-streams.js';
 import noUnsafeServerApi from './no-unsafe-server-api.js';
 import noUnsafeSql from './no-unsafe-sql.js';
 import restrictHonoImports from './restrict-hono-imports.js';
@@ -30,6 +31,7 @@ export default {
     'no-raw-html': noRawHtml,
     'no-raw-table': noRawTable,
     'no-schema-reexport': noSchemaReexport,
+    'no-std-streams': noStdStreams,
     'no-unsafe-server-api': noUnsafeServerApi,
     'no-unsafe-sql': noUnsafeSql,
     'restrict-hono-imports': restrictHonoImports,

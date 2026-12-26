@@ -1,11 +1,11 @@
 // 監査ログの記録(docs/design/auth-and-permissions.md 7 章)。業務の変更と同じ tx で呼ぶ
+import { controlAuditActions, tenantAuditActions } from '@groupware-lab/contract/audit';
 import {
   auditEntrySchema,
-  controlAuditActions,
-  tenantAuditActions,
   type AuditActions,
   type AuditEntry,
 } from '@groupware-lab/contract/common/audit';
+import { afterCommit } from '../db/commit.ts';
 import { assertControlTx, type ControlTx } from '../db/control.ts';
 import { assertSameTenant, type TenantTx } from '../db/index.ts';
 import type {
@@ -25,7 +25,7 @@ const actors: ReadonlySet<unknown> = new Set<Actor>(['system', 'ops', 'anonymous
 type TenantEntry = AuditEntry<typeof tenantAuditActions>;
 type ControlEntry = AuditEntry<typeof controlAuditActions>;
 
-/** request ごとの、記録した操作名 */
+/** request ごとの、commit した操作名 */
 const recorded = new WeakMap<PublicContext['request'], Set<string>>();
 
 export function recordedActions(request: PublicContext['request']): ReadonlySet<string> {
@@ -88,7 +88,10 @@ export async function recordAudit(
   const actor = actorOf('user' in ctx ? ctx.user : undefined, 'user', entry);
   const values = parseEntry(tenantAuditActions, entry);
   await tx.insert(auditLogs).values({ ...values, ...actor, ...requestColumns(ctx) });
-  remember(ctx.request, values.action);
+  // rollback した記録は数えない
+  afterCommit(tx, () => {
+    remember(ctx.request, values.action);
+  });
 }
 
 export function recordControlAudit(
@@ -111,5 +114,8 @@ export async function recordControlAudit(
   const actor = actorOf(person, 'system_admin', entry);
   const values = parseEntry(controlAuditActions, entry);
   await tx.insert(controlAuditLogs).values({ ...values, ...actor, ...requestColumns(ctx) });
-  remember(ctx.request, values.action);
+  // rollback した記録は数えない
+  afterCommit(tx, () => {
+    remember(ctx.request, values.action);
+  });
 }

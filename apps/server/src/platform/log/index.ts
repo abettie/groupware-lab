@@ -24,13 +24,20 @@ const fixed = new Set(['time', 'level', 'service', 'event', 'error']);
 const bound = new Set(['requestId', 'tenantId']);
 
 function cleanText(text: string): string {
-  return text
-    .slice(0, maxScanned)
-    .replace(/\S+/g, (word) =>
-      /x-amz-/i.test(word) || (word.includes('?') && word.includes('/')) ? '[redacted]' : word,
-    )
-    .replace(/[^\s@"'<>()=,;:]+@[^\s@"'<>()=,;:]+\.[^\s@"'<>()=,;:]+/g, '[redacted]')
-    .slice(0, maxText);
+  return (
+    text
+      .slice(0, maxScanned)
+      .replace(/\S+/g, (word) =>
+        // 署名付きの URL と、user と password を含む接続先
+        /x-amz-|:\/\/\S*@/i.test(word) || (word.includes('?') && word.includes('/'))
+          ? '[redacted]'
+          : word,
+      )
+      // JWT
+      .replace(/eyJ[\w-]*(?:\.[\w-]*){2,4}/g, '[redacted]')
+      .replace(/[^\s@"'<>()=,;:]+@[^\s@"'<>()=,;:]+\.[^\s@"'<>()=,;:]+/g, '[redacted]')
+      .slice(0, maxText)
+  );
 }
 
 function cleanValue(name: string, value: unknown): unknown {

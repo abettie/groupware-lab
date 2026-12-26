@@ -128,7 +128,7 @@ const anySchema = `(${schemaFile}|${platformSchema})`;
  */
 function platformRules() {
   // index.ts のほかに部品の外から参照する module は、それぞれの規則で参照元を限る
-  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
+  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal)\\.ts$|/control-schema(\\.ts$|/)`;
   const publicOnly = {
     name: 'platform-public-only',
     comment:
@@ -171,6 +171,12 @@ function platformRules() {
       from: { path: '^apps/', pathNot: [src('platform/(db|tenant|ops)/'), dbTests] },
       to: { path: `${platform}db/internal\\.ts$` },
     },
+    only(
+      'after-commit-platform-only',
+      'commit の後の処理を登録できるのは platform だけです。',
+      `${platform}db/commit\\.ts$`,
+      [src('platform/')],
+    ),
     only(
       'control-db-restricted',
       '共通 DB は、control と一部の platform だけが使います。機能は型も含めて参照できません。',

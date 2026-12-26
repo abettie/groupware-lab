@@ -91,6 +91,7 @@ const cases: Record<string, string[]> = {
   'web-gallery-from-app': ['gallery-is-isolated'],
   'platform-allowed': [],
   'logger-from-context': ['logger-from-context'],
+  'after-commit-from-feature': ['after-commit-platform-only'],
   'platform-part-internal': ['platform-public-only'],
   'platform-part-internal-from-platform': ['platform-public-only'],
   'platform-root-to-internal': ['platform-public-only'],

@@ -1,6 +1,6 @@
-// 監査ログの操作の一覧(docs/design/auth-and-permissions.md 7 章)。記録できる項目を許可制にする
+// 監査ログの操作を定義する部品。記録できる項目を許可制にする。操作の一覧は ../audit/
 import { z } from 'zod';
-import { InstantString } from './datetime.ts';
+import { DateString, InstantString, MonthString } from './datetime.ts';
 import { sensitiveName } from './sensitive.ts';
 
 declare const auditBrand: unique symbol;
@@ -10,28 +10,43 @@ export type AuditField = z.ZodType & { readonly [auditBrand]: true };
 
 const field = <S extends z.ZodType>(schema: S) => schema as S & AuditField;
 
+/** 利用者が入力した文字が入る schema。項目の名前を調べる */
+const freeText = new WeakSet<z.ZodType>();
+
+/** 中の部品が文字を持つなら、包んだ後も同じに扱う */
+function wrapping<S extends z.ZodType>(inner: AuditField, schema: S) {
+  if (freeText.has(inner)) freeText.add(schema);
+  return field(schema);
+}
+
+function nameField() {
+  const schema = z
+    .string()
+    .min(1)
+    .max(254)
+    // 制御文字、改行、単独の surrogate、表示の向きを変える文字は入れない
+    .regex(/^[^\p{Cc}\p{Cs}\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u);
+  freeText.add(schema);
+  return field(schema);
+}
+
 export const auditField = {
   id: () => field(z.uuid()),
   ids: () => field(z.array(z.uuid()).max(1000)),
   flag: () => field(z.boolean()),
   count: () => field(z.int().min(0)),
   instant: () => field(InstantString),
+  date: () => field(DateString),
+  month: () => field(MonthString),
   oneOf: <const V extends readonly [string, ...string[]]>(values: V) => field(z.enum(values)),
   listOf: <const V extends readonly [string, ...string[]]>(values: V) =>
     field(z.array(z.enum(values)).max(values.length)),
   /** 人、組織、設備などの名前、ログイン ID、メールアドレス用。自由な文章には使わない */
-  name: () =>
-    field(
-      z
-        .string()
-        .min(1)
-        .max(254)
-        .regex(/^[^\p{Cc}\u2028\u2029]*$/u),
-    ),
+  name: nameField,
   change: <F extends AuditField>(value: F) =>
-    field(z.strictObject({ before: value.nullable(), after: value.nullable() })),
+    wrapping(value, z.strictObject({ before: value.nullable(), after: value.nullable() })),
   /** 変更しなかった項目を省けるようにする */
-  optional: <F extends AuditField>(value: F) => field(value.optional()),
+  optional: <F extends AuditField>(value: F) => wrapping(value, value.optional()),
 };
 
 export interface AuditAction {
@@ -53,13 +68,31 @@ export function defineAuditActions<const T extends AuditActions>(actions: T): T 
     if (target !== null && !/^[a-z][a-z_]*$/.test(target)) {
       throw new Error(`監査ログの対象の形式が違います: ${name}`);
     }
-    for (const key of Object.keys(fields)) {
-      if (sensitiveName.test(key)) {
+    for (const [key, schema] of Object.entries(fields)) {
+      // ID、数、選択肢などは、名前が何でも秘密の値が入らない
+      if (freeText.has(schema) && sensitiveName.test(key)) {
         throw new Error(`監査ログに残せない名前の項目です: ${name} ${key}`);
       }
     }
   }
   return actions;
+}
+
+type Merged<T extends readonly AuditActions[]> = T extends readonly [
+  infer Head extends AuditActions,
+  ...infer Rest extends readonly AuditActions[],
+]
+  ? Head & Merged<Rest>
+  : unknown;
+
+/** 機能ごとの一覧を 1 つにする。同じ操作名は、上書きせずに throw する */
+export function mergeAuditActions<const T extends readonly AuditActions[]>(...parts: T): Merged<T> {
+  const merged = new Map<string, AuditAction>();
+  for (const [name, action] of parts.flatMap((part) => Object.entries(part))) {
+    if (merged.has(name)) throw new Error(`監査ログの操作名が重複しています: ${name}`);
+    merged.set(name, action);
+  }
+  return Object.fromEntries(merged) as Merged<T>;
 }
 
 /** 1 件の対象の ID と詳細を検証する schema */
@@ -85,43 +118,3 @@ type DetailPart<F extends AuditAction['fields']> = keyof F extends never
 export type AuditEntry<T extends AuditActions> = {
   [K in keyof T & string]: { readonly action: K } & TargetPart<T[K]> & DetailPart<T[K]['fields']>;
 }[keyof T & string];
-
-/** DB の user_roles に保存するロール。member は全員なので保存しない */
-const roles = ['announcer', 'tenant_admin'] as const;
-
-const loginFailureReasons = ['invalid_credentials', 'user_disabled', 'rate_limited'] as const;
-
-/** テナント DB の監査ログ */
-export const tenantAuditActions = defineAuditActions({
-  'auth.login_succeeded': { label: 'ログイン', target: 'user', fields: {} },
-  'auth.login_failed': {
-    label: 'ログインの失敗',
-    target: 'user',
-    targetOptional: true,
-    fields: { reason: auditField.oneOf(loginFailureReasons) },
-  },
-  'user.role_changed': {
-    label: 'ロールの変更',
-    target: 'user',
-    fields: { roles: auditField.change(auditField.listOf(roles)) },
-  },
-});
-
-/** 共通 DB の監査ログ */
-export const controlAuditActions = defineAuditActions({
-  'system_auth.login_succeeded': {
-    label: 'システム管理者のログイン',
-    target: 'system_admin',
-    fields: {},
-  },
-  'system_auth.login_failed': {
-    label: 'システム管理者のログインの失敗',
-    target: 'system_admin',
-    targetOptional: true,
-    fields: { reason: auditField.oneOf(loginFailureReasons) },
-  },
-  'tenant.suspended': { label: 'テナントの停止', target: 'tenant', fields: {} },
-  'tenant.resumed': { label: 'テナントの再開', target: 'tenant', fields: {} },
-});
-
-export type AuditActionName = keyof typeof tenantAuditActions | keyof typeof controlAuditActions;
