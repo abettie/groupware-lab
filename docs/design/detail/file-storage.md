@@ -259,6 +259,7 @@ npm run local -- exec --ops -- npm run test:s3   # Floci の S3 で、送信か�
 | タスク | 内容 |
 |---|---|
 | T-29、T-31、T-33 など | 2 章の手順で使う。用途を足すときは `filePurposes` に 1 行足す |
+| T-33（ファイル共有） | 1 人の未添付は合計 20 GB まで。「送信、完了、添付」を 1 件ずつ進め、同時に始める数を絞る。失敗したときは、同じ file ID で part だけを送り直す |
 | T-44 | API に `FILES_BUCKET` を、worker に `FILES_BUCKET` を渡す。`S3_PUBLIC_ENDPOINT_URL` は渡さない（起動しない） |
 | T-45 | `storage.purge` が `dead_letter` に移ったら、ファイルが消えずに残っている。S3 の転送料に気づける通知も入れる |
 | T-46 | 削除の取り消しは `status = 'available'` の行だけ。バックアップから戻した object は版の ID が変わるので、`files.version_id` も直す。添付しなかったファイルも複製すると、archive の最低保存期間（180 日）の分がかかる |

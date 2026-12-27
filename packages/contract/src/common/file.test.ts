@@ -22,6 +22,9 @@ describe('isBlockedFileName', () => {
     '.exe',
     'a.Lnk',
     'a.ps1',
+    // surrogate pair の書式の文字
+    'a.exe\u{E0001}',
+    'a.exe.\u{E0001}\u{E0020}',
     // 表示されない書式の文字(Cf)
     'a.exe\u180E',
     'a.exe\u200B',
@@ -68,6 +71,22 @@ describe('FileName', () => {
   it('拒否する拡張子は、理由を日本語で返す', () => {
     const result = FileName.safeParse('a.exe');
     expect(result.error?.issues[0]?.message).toBe('この種類のファイルは送信できません');
+  });
+});
+
+describe('長い名前', () => {
+  const dots = '.'.repeat(1_000_000);
+
+  it.each([
+    ['点の後に文字', `${dots}a`, false],
+    ['拡張子の後に点', `a.exe${dots}`, true],
+    ['結合文字の並び', `a${'\u0301\u0316'.repeat(500_000)}`, false],
+  ])('%s でも、すぐに終わる', (_, name, blocked) => {
+    const started = Date.now();
+
+    expect(isBlockedFileName(name)).toBe(blocked);
+    expect(FileName.safeParse(name).success).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
 

@@ -44,22 +44,42 @@ export const blockedExtensions = [
   'lnk',
 ] as const;
 
+/** Windows やブラウザーが、保存のときに末尾から落とす文字 */
+const DROPPED = /^[\s\p{Cf}.<>:"|?*]$/u;
+
+/** 末尾の正規表現は長さの 2 乗の時間がかかるので、後ろから 1 文字ずつ見る */
+function savedName(name: string): string {
+  let end = name.length;
+  while (end > 0) {
+    // surrogate pair は 2 つで 1 文字
+    const width = (name.codePointAt(end - 2) ?? 0) > 0xffff ? 2 : 1;
+    if (!DROPPED.test(name.slice(end - width, end))) break;
+    end -= width;
+  }
+  return name.slice(0, end);
+}
+
 export function isBlockedFileName(name: string): boolean {
-  // Windows やブラウザーが保存のときに落とす末尾の文字で、拡張子の確認を避けられないようにする
-  const saved = name.replace(/[\s\p{Cf}.<>:"|?*]+$/u, '');
+  // 末尾に文字を足して、拡張子の確認を避けられないようにする
+  const saved = savedName(name);
   const dot = saved.lastIndexOf('.');
   if (dot < 0) return false;
   const extension = saved.slice(dot + 1).toLowerCase();
   return (blockedExtensions as readonly string[]).includes(extension);
 }
 
+/** 正規化する前の上限。NFD や前後の空白で長くなる分の余裕を持たせる */
+const MAX_RAW_NAME_LENGTH = 1000;
+
 export const FileName = z
   .string()
+  // 正規化は、結合文字が並ぶと長さの 2 乗の時間がかかるので、先に長さを確かめる
+  .max(MAX_RAW_NAME_LENGTH, { abort: true })
   .trim()
   // macOS は、濁点などを分けた形(NFD)で名前を渡す
   .normalize('NFC')
   .min(1)
-  .max(200)
+  .max(200, { abort: true })
   .regex(plainLine)
   // path の区切りと、directory を指す名前
   .regex(/^[^/\\]*$/)
