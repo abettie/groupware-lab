@@ -13,6 +13,7 @@ const menu: MenuItem[] = [
   { section: 'communication', label: '詳細', to: '/detail', permission: null },
   { section: 'sharing', label: '入力', to: '/form', permission: null },
   { section: 'sharing', label: 'dialog', to: '/dialog', permission: null },
+  { section: 'sharing', label: '添付', to: '/attachments', permission: null },
   { section: 'system', label: 'システム管理の枠', to: '/system', permission: null },
   { section: 'me', label: 'ログインの前の枠', to: '/public', permission: null },
 ];
@@ -62,6 +63,12 @@ export const routes: RouteObject[] = [
         {
           path: 'dialog',
           lazy: async () => ({ Component: (await import('./dialog-page.tsx')).DialogPage }),
+        },
+        {
+          path: 'attachments',
+          lazy: async () => ({
+            Component: (await import('./attachments-page.tsx')).AttachmentsPage,
+          }),
         },
         { path: '*', element: <NotFoundPage /> },
       ],

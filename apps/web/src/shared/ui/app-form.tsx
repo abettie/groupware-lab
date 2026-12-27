@@ -2,7 +2,9 @@ import { Button, Group, Stack } from '@mantine/core';
 import { fieldErrorMessage, fieldErrorMessages } from '@groupware-lab/contract/common/field-error';
 import {
   startTransition,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -13,6 +15,7 @@ import { ApiError, describeError } from '../api/error.ts';
 import { MessageNotice } from './message-notice.tsx';
 import { notifySuccess } from './notify.ts';
 import { report } from './report-error.ts';
+import { SubmitBlockContext, type SubmitBlock } from './submit-block.ts';
 import { useUnsavedEntry } from './unsaved-context.ts';
 import type { AppFormHandle } from './use-app-form.ts';
 
@@ -93,8 +96,23 @@ export function AppForm<Input, Output, Result>({
     };
   }, []);
 
+  // 中の欄が登録した「今は送れない」理由
+  const [blocks] = useState(() => new Set<() => SubmitBlock | null>());
+  const activeBlocks = () => [...blocks].map((read) => read()).filter((block) => block !== null);
+  const register = useCallback(
+    (read: () => SubmitBlock | null) => {
+      blocks.add(read);
+      return () => {
+        blocks.delete(read);
+      };
+    },
+    [blocks],
+  );
+  const blockScope = useMemo(() => ({ pending, register }), [pending, register]);
+
   const scope = useUnsavedEntry({
-    isDirty: () => confirmLeave && form.internal.isDirty(),
+    isDirty: () =>
+      confirmLeave && (form.internal.isDirty() || activeBlocks().some((block) => block.unsaved)),
     isSubmitting: () => sending.current,
   });
 
@@ -135,6 +153,12 @@ export function AppForm<Input, Output, Result>({
     if (locked.current || navigating || scope.isClosing?.()) return;
     setFailure(null);
     form.internal.clearErrors();
+
+    const reasons = [...new Set(activeBlocks().map((block) => block.message))];
+    if (reasons.length > 0) {
+      setFailure({ message: reasons.join('。'), requestId: null });
+      return;
+    }
 
     const parsed = form.internal.parse();
     if (!parsed.success) {
@@ -199,7 +223,7 @@ export function AppForm<Input, Output, Result>({
     <form ref={formRef} noValidate onSubmit={handleSubmit}>
       <Stack>
         {failure && <MessageNotice message={failure.message} requestId={failure.requestId} />}
-        {children}
+        <SubmitBlockContext value={blockScope}>{children}</SubmitBlockContext>
         <Group justify="flex-end">
           {cancel && (
             <Button variant="default" disabled={pending} onClick={cancel}>
