@@ -379,3 +379,17 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 ````text
 sudo systemctl disable --now systemd-timesyncdを実行しました。
 ````
+
+## 2026-12-27 09:27
+
+````text
+tmpディレクトリを作ってgit管理外にして。
+Claude CodeからSlackを送るときの仕組み（自前で作ったところ）をtmp配下にmdファイルで分かりやすくまとめて。
+github appsでコミットオーナーを変えたところの仕組みも同じくまとめて。
+````
+
+## 2026-12-27 09:34
+
+````text
+(司令塔が自分で設定した再開の確認)5 時間枠のリセット後です。CLAUDE.md の「利用枠による割り当ての制限」に従って消費率を確認し、進行中のタスクがなく、基準の範囲内なら、docs/tasks.md から次のタスク(T-12 ロールによる認可)を 1 つだけ割り当ててください。すでに割り当て済みなら何もしなくてよいです。
+````
