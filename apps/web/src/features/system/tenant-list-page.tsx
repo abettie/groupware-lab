@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Stack } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DataList, Dialog, Page, QueryContent } from '../../shared/ui/index.ts';
-import { tenantsQuery } from './api.ts';
+import { awaitsProvisioning, tenantsQuery } from './api.ts';
 import { CreateTenantForm } from './create-tenant-form.tsx';
 import { TenantStatusDialog, type StatusChange } from './tenant-status-dialog.tsx';
 
@@ -67,7 +67,9 @@ export function TenantListPage() {
           <Stack>
             {items.some((tenant) => tenant.status === 'provisioning') && (
               <Alert color="yellow" role="status">
-                作成待ちのテナントがあります。準備が終わると利用中になり、最初の管理者に招待メールが届きます。この一覧は自動で更新されます。
+                {awaitsProvisioning(items, Math.max(query.dataUpdatedAt, query.errorUpdatedAt))
+                  ? '作成待ちのテナントがあります。準備が終わると利用中になり、最初の管理者に招待メールが届きます。この一覧は自動で更新されます。'
+                  : '作成待ちのテナントの準備に、時間がかかっています。画面を再読み込みすると、最新の状態になります。'}
               </Alert>
             )}
             <DataList

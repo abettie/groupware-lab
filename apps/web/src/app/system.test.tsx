@@ -1,10 +1,19 @@
+import type { MeOutput } from '@groupware-lab/contract/auth';
 import type { SystemAuditLog } from '@groupware-lab/contract/system-audit';
 import type { TenantOutput } from '@groupware-lab/contract/tenant';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app.tsx';
-import { PROVISIONING_POLL_MS } from '../features/system/api.ts';
+import { meQuery } from '../features/auth/api.ts';
+import {
+  PROVISIONING_POLL_LIMIT_MS,
+  PROVISIONING_POLL_MS,
+  systemMeQuery,
+} from '../features/system/api.ts';
+import type { Side } from '../shared/api/query-client.ts';
+import { leaveToLogin } from '../shared/auth/leave-to-login.ts';
 import { setViewport } from '../shared/test/viewport.ts';
 
 const token = 'a'.repeat(43);
@@ -149,6 +158,14 @@ describe('401 の移り先', () => {
     expect(currentUrl()).toBe('/system/audit-logs');
   });
 
+  it('符号化した path でも、システムのログインに移る', async () => {
+    stubApi({ 'GET /api/system/me': () => apiError(401, 'unauthenticated') });
+    show('/%73ystem/tenants');
+
+    await heading('システム管理者のログイン');
+    expect(currentUrl()).toBe('/system/login');
+  });
+
   it('テナントの画面は、テナントのログインに移る', async () => {
     stubApi({ 'GET /api/me': () => apiError(401, 'unauthenticated') });
     show('/me');
@@ -236,6 +253,7 @@ describe('システム管理の枠', () => {
 
 describe('テナントの一覧', () => {
   it('状態と日本時間の作成日を出し、作成待ちの行には操作を出さない', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse(tenant().createdAt) });
     stubApi({
       'GET /api/system/tenants': () =>
         tenants(
@@ -255,7 +273,7 @@ describe('テナントの一覧', () => {
   });
 
   it('作成待ちがある間だけ、読み直す', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse(tenant().createdAt) });
     let status: TenantOutput['status'] = 'provisioning';
     const { calls } = stubApi({
       'GET /api/system/tenants': () => tenants(tenant({ status })),
@@ -270,6 +288,44 @@ describe('テナントの一覧', () => {
     await vi.advanceTimersByTimeAsync(PROVISIONING_POLL_MS * 3);
 
     expect(calls('GET /api/system/tenants')).toHaveLength(count);
+  });
+
+  it('作成から時間がたった作成待ちは、読み直しを止めて文を変える', async () => {
+    const createdAt = Date.parse(tenant().createdAt);
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      now: createdAt + PROVISIONING_POLL_LIMIT_MS - PROVISIONING_POLL_MS * 1.5,
+    });
+    const { calls } = stubApi({
+      'GET /api/system/tenants': () => tenants(tenant({ status: 'provisioning' })),
+    });
+    show('/system/tenants');
+    await screen.findByText(/自動で更新されます/);
+
+    await vi.advanceTimersByTimeAsync(PROVISIONING_POLL_MS * 2);
+    await screen.findByText(/時間がかかっています/);
+    expect(screen.queryByText(/自動で更新されます/)).toBeNull();
+    const count = calls('GET /api/system/tenants').length;
+    expect(count).toBeGreaterThan(1);
+    await vi.advanceTimersByTimeAsync(PROVISIONING_POLL_MS * 3);
+
+    expect(calls('GET /api/system/tenants')).toHaveLength(count);
+  });
+
+  it('最初から古い作成待ちだけなら、読み直さない', async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      now: Date.parse(tenant().createdAt) + PROVISIONING_POLL_LIMIT_MS,
+    });
+    const { calls } = stubApi({
+      'GET /api/system/tenants': () => tenants(tenant({ status: 'provisioning' })),
+    });
+    show('/system/tenants');
+
+    expect(await screen.findByText(/画面を再読み込みすると/)).toBeDefined();
+    expect(screen.queryByText(/自動で更新されます/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(PROVISIONING_POLL_MS * 3);
+    expect(calls('GET /api/system/tenants')).toHaveLength(1);
   });
 });
 
@@ -312,6 +368,7 @@ describe('テナントの作成', () => {
     await fillForm(user);
     const confirm = await screen.findByRole('dialog', { name: 'この内容で作成しますか' });
     expect(confirm.textContent).toContain('beta');
+    expect(confirm.textContent).toContain('ログイン ID: admin');
     expect(confirm.textContent).toContain('admin@example.com');
     expect(calls(create)).toHaveLength(0);
 
@@ -457,5 +514,59 @@ describe('監査ログ', () => {
     expect(screen.getByText('失敗の有無: なし')).toBeDefined();
     expect(calls('GET /api/system/audit-logs?cursor=abc')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'さらに表示' })).toBeNull();
+  });
+});
+
+describe('テナントとシステムの cache', () => {
+  const tenantData = ['bbs', 'posts'];
+  const systemData = ['system', 'tenants'];
+
+  function filled() {
+    const client = new QueryClient();
+    client.setQueryData(tenantData, 'tenant');
+    client.setQueryData(systemData, 'system');
+    return client;
+  }
+  const kept = (client: QueryClient) =>
+    [tenantData, systemData].map((key) => client.getQueryData(key));
+
+  it('システム管理者が替わると、システム側だけを消す', async () => {
+    const client = filled();
+    client.setQueryData(systemMeQuery.queryKey, { loginId: 'previous' });
+    stubApi();
+
+    await client.query(systemMeQuery);
+
+    expect(kept(client)).toEqual(['tenant', undefined]);
+    expect(client.getQueryData(systemMeQuery.queryKey)).toEqual({ loginId: 'operator' });
+  });
+
+  it('テナントの利用者が替わると、テナント側だけを消す', async () => {
+    const user = (loginId: string, id: string): MeOutput => ({
+      user: { id, loginId, displayName: loginId },
+      tenant: { code: 'alpha', name: 'テナント甲' },
+      permissions: [],
+    });
+    const next = user('jiro', '00000000-0000-4000-8000-000000000002');
+    const client = filled();
+    client.setQueryData(meQuery.queryKey, user('taro', '00000000-0000-4000-8000-000000000001'));
+    stubApi({ 'GET /api/me': () => Response.json(next) });
+
+    await client.query(meQuery);
+
+    expect(kept(client)).toEqual([undefined, 'system']);
+    expect(client.getQueryData(meQuery.queryKey)).toEqual(next);
+  });
+
+  // ログアウトと 401 は、どちらもこの移動を通る
+  it.each<[Side, unknown[]]>([
+    ['system', ['tenant', undefined]],
+    ['tenant', [undefined, 'system']],
+  ])('%s のログインに移るときは、その側だけを消す', async (side, expected) => {
+    const client = filled();
+
+    await leaveToLogin(() => undefined, client, side);
+
+    expect(kept(client)).toEqual(expected);
   });
 });

@@ -17,6 +17,17 @@ import { clearNotifications } from '../../shared/ui/index.ts';
 
 /** 作成待ちがある間に、一覧を読み直す間隔 */
 export const PROVISIONING_POLL_MS = 10_000;
+/** 読み直すのは、作成からこの時間まで。続けると、session の操作なしの期限が切れない */
+export const PROVISIONING_POLL_LIMIT_MS = 10 * 60_000;
+
+/** 読み直して待つ作成待ちがあるか。now は、最後に一覧を取得した時刻 */
+export function awaitsProvisioning(items: readonly TenantOutput[], now: number): boolean {
+  return items.some(
+    (tenant) =>
+      tenant.status === 'provisioning' &&
+      now - Date.parse(tenant.createdAt) < PROVISIONING_POLL_LIMIT_MS,
+  );
+}
 
 export const systemLogin = async (input: SystemLoginInput) => {
   await postJson('/api/system/auth/login', input);
@@ -59,8 +70,9 @@ export const tenantsQuery = queryOptions({
   queryKey: tenantsKey,
   queryFn: async () => TenantListOutput.parse(await getJson('/api/system/tenants')),
   // 画面が裏にある間は、読み直さない(既定)
-  refetchInterval: (query) =>
-    query.state.data?.items.some((tenant) => tenant.status === 'provisioning')
+  refetchInterval: ({ state }) =>
+    // 失敗が続く場合も打ち切れるように、失敗した時刻も見る
+    awaitsProvisioning(state.data?.items ?? [], Math.max(state.dataUpdatedAt, state.errorUpdatedAt))
       ? PROVISIONING_POLL_MS
       : false,
 });

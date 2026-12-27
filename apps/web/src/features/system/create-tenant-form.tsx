@@ -106,6 +106,9 @@ export function CreateTenantForm({ onDone }: { onDone: () => void }) {
               テナントコード: <b>{asked.values.code}</b>
             </Text>
             <Text style={{ overflowWrap: 'anywhere' }}>
+              ログイン ID: <b>{asked.values.initialAdmin.loginId}</b>
+            </Text>
+            <Text style={{ overflowWrap: 'anywhere' }}>
               メールアドレス: <b>{asked.values.initialAdmin.email}</b>
             </Text>
           </>

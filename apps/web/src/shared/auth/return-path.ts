@@ -5,6 +5,15 @@ export function isSystemPath(pathname: string): boolean {
   return /^\/system(\/|$)/i.test(pathname);
 }
 
+/** router は % の符号を戻してから route を探すため、path は戻した形で調べる。戻せなければそのまま */
+export function decodePathname(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
 /** ログインした後の移り先。このアプリの中で、allows が通す画面でなければ fallback にする */
 export function resolveReturnPath(
   value: unknown,
