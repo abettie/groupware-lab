@@ -1,10 +1,12 @@
 // static に定義した route に、この request の認証の部品を渡す。index.ts からは公開しない
 import type { HostCookies } from '../http/index.ts';
 import type { PublicContext } from '../tenant/index.ts';
+import type { PasswordService } from './passwords.ts';
 import type { AuthService } from './service.ts';
 
 interface Binding {
   readonly service: AuthService;
+  readonly passwords: PasswordService;
   readonly cookies: HostCookies;
 }
 

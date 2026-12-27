@@ -2,22 +2,17 @@
 import { randomBytes } from 'node:crypto';
 import type { LoginInput, MeOutput } from '@groupware-lab/contract/auth';
 import { permissionsOf } from '@groupware-lab/contract/common/permission';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/index.ts';
-import type { ControlDb } from '../db/control.ts';
 import { AppError, type HostCookies } from '../http/index.ts';
-import { tenants } from '../tenant/control-schema.ts';
 import {
-  TenantUnavailableError,
   withUser,
   type PublicContext,
-  type TenantConnections,
   type TenantContext,
   type UserContext,
 } from '../tenant/index.ts';
-import { createHashLimiter, type HashTicket } from './hash-limiter.ts';
-import type { AuthLimits } from './limits.ts';
-import type { PasswordHasher } from './password-hasher.ts';
+import type { HashTicket } from './hash-limiter.ts';
+import type { AuthRuntime } from './runtime.ts';
 import { userCredentials } from './schema/credentials.ts';
 import { userRoles } from './schema/roles.ts';
 import { users } from './schema.ts';
@@ -31,22 +26,12 @@ import {
   setSessionCookie,
   touchSession,
 } from './sessions.ts';
-import { createSourceGate } from './source-gate.ts';
 import {
-  countAttempt,
   deleteStaleThrottles,
   settleSuccess,
   throttleKeys,
   type ThrottleKeys,
 } from './throttle.ts';
-
-export interface AuthServiceOptions {
-  readonly control: ControlDb;
-  readonly loginControl: ControlDb;
-  readonly connections: TenantConnections;
-  readonly limits: AuthLimits;
-  readonly hasher: PasswordHasher;
-}
 
 export interface AuthService {
   login(ctx: PublicContext, cookies: HostCookies, input: LoginInput): Promise<void>;
@@ -58,39 +43,12 @@ export interface AuthService {
 /** 理由、テナントやユーザーの有無によらず、同じ応答にする */
 const invalidCredentials = () => new AppError('invalid_credentials');
 
-/** 停止や作成中は、テナントがないのと同じに扱う */
-const isInactive = (error: unknown) =>
-  error instanceof TenantUnavailableError &&
-  ['suspended', 'provisioning', 'not_found'].includes(error.reason);
-
-export function createAuthService(options: AuthServiceOptions): AuthService {
-  const { control, loginControl, connections, limits, hasher } = options;
-  const limiter = createHashLimiter(limits.hash);
-  const sources = createSourceGate(limits.source);
+export function createAuthService(runtime: AuthRuntime): AuthService {
+  const { control, loginControl, connections, limits, hasher, openTenant } = runtime;
   // 該当者がいない場合にも同じ計算をするための hash
   const dummy = hasher.hash(randomBytes(32).toString('base64url'));
   // 失敗は、使うときに分かる
   dummy.catch(() => undefined);
-
-  async function findTenantId(code: string): Promise<string | undefined> {
-    const [tenant] = await loginControl
-      .select({ id: tenants.id })
-      .from(tenants)
-      .where(and(eq(tenants.code, code), eq(tenants.status, 'active')));
-    return tenant?.id;
-  }
-
-  async function openTenant(ctx: PublicContext, code: string): Promise<TenantContext | undefined> {
-    const tenantId = await findTenantId(code);
-    if (tenantId === undefined) return undefined;
-    try {
-      return await connections.open(tenantId, ctx);
-    } catch (error) {
-      // 検索の直後に停止した場合
-      if (isInactive(error)) return undefined;
-      throw error;
-    }
-  }
 
   async function verifyInTenant(
     ticket: HashTicket,
@@ -182,20 +140,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     keys: ThrottleKeys,
   ): Promise<void> {
     // 混んでいる場合は、回数を数える前に断る
-    const ticket = limiter.reserve();
-    if (!ticket) throw new AppError('unavailable', { retryAfterSeconds: 5 });
+    const ticket = runtime.reserveHash();
     try {
-      const attempt = await countAttempt(loginControl, keys, ctx.now, limits);
-      if (attempt.rejected !== null) {
-        // ログイン ID の制限は覚えない(接続元の回数で止まる)
-        if (attempt.rejected === 'ip') {
-          sources.remember(keys.ip, new Date(ctx.now.getTime() + attempt.retryAfterSeconds * 1000));
-        }
-        if (attempt.ipBlockStarted) ctx.log.warn('login_ip_blocked');
-        ctx.log.info('login_rejected', { limit: attempt.rejected });
-        throw new AppError('rate_limited', { retryAfterSeconds: attempt.retryAfterSeconds });
-      }
-
+      const attempt = await runtime.countAttempt(ctx, keys);
       const tenantCtx = await openTenant(ctx, input.tenantCode);
       if (!tenantCtx) {
         const passwordHash = await dummy;
@@ -219,16 +166,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   return {
     async login(ctx, cookies, input) {
       const keys = throttleKeys(input, ctx.request.ipAddress);
-      const source = sources.enter(keys.ip, ctx.now);
-      if (source.retryAfterSeconds !== null) {
-        // 覚えた制限は、始まりを記録済みなので出さない
-        if (source.busy) ctx.log.info('login_rejected', { limit: 'source' });
-        throw new AppError('rate_limited', { retryAfterSeconds: source.retryAfterSeconds });
-      }
+      const leave = runtime.enterSource(ctx, keys.ip);
       try {
         await attemptLogin(ctx, cookies, input, keys);
       } finally {
-        source.leave();
+        leave();
       }
     },
 

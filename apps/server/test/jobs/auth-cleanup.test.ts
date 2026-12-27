@@ -1,6 +1,6 @@
 // 期限切れの session と回数の行の、定期の掃除
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authJobs } from '../../src/platform/auth/index.ts';
+import { authControlJobs } from '../../src/platform/auth/index.ts';
 import { runControlJob } from '../../src/platform/jobs/run.ts';
 import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
@@ -10,7 +10,7 @@ let cluster: TestCluster;
 let tenants: TestTenant[];
 
 beforeAll(async () => {
-  const created = await createTestTenants(2, { control: authJobs });
+  const created = await createTestTenants(2, { control: authControlJobs });
   cluster = created;
   tenants = created.tenants;
 });
@@ -25,7 +25,7 @@ async function run() {
     ...createPublicContext({ now, log: testContext().log }),
     control: cluster.control,
   });
-  const [handler] = authJobs;
+  const [handler] = authControlJobs;
   if (!handler) throw new Error('job がありません');
   await runControlJob(handler, ctx, {});
 }

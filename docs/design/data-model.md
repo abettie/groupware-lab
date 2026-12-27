@@ -117,6 +117,12 @@ erDiagram
         text password_hash
         uuid session_stamp
     }
+    user_tokens {
+        uuid user_id PK
+        text purpose PK "initial / reset"
+        bytea token_hash UK "SHA-256"
+        timestamptz expires_at
+    }
     organizations {
         uuid id PK
         uuid parent_id FK

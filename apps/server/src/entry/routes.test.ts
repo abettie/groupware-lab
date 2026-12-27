@@ -12,6 +12,9 @@ const withoutPermission: Record<string, { access: string; reason: string }> = {
   'POST /api/auth/login': { access: 'public', reason: 'ログインする前に呼ぶ' },
   'POST /api/auth/logout': { access: 'signed_in', reason: '自分の session を消すだけ' },
   'GET /api/me': { access: 'signed_in', reason: '自分の情報と権限を返すだけ' },
+  'POST /api/auth/password/forgot': { access: 'public', reason: 'ログインできない人が呼ぶ' },
+  'POST /api/auth/password/set': { access: 'public', reason: 'メールの token で本人を確かめる' },
+  'POST /api/me/password': { access: 'signed_in', reason: '自分のパスワードを変えるだけ' },
 };
 
 describe('apiRoutes', () => {

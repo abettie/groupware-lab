@@ -1,4 +1,10 @@
 import { LoginInput, MeOutput } from '@groupware-lab/contract/auth';
+import {
+  ChangePasswordInput,
+  RequestPasswordResetInput,
+  RequestPasswordResetOutput,
+  SetPasswordInput,
+} from '@groupware-lab/contract/password';
 import { ReplaceRolesInput, RolesOutput } from '@groupware-lab/contract/user-role';
 import { z } from 'zod';
 import { defineRoute, type AnyRoute } from '../http/index.ts';
@@ -50,4 +56,53 @@ const replaceRoles = defineRoute({
   handler: (ctx, { params, json }) => replaceUserRoles(ctx, params.userId, json),
 });
 
-export const authRoutes = [login, logout, me, replaceRoles] as const satisfies readonly AnyRoute[];
+const forgotPassword = defineRoute({
+  method: 'post',
+  path: '/api/auth/password/forgot',
+  access: 'public',
+  request: { json: RequestPasswordResetInput },
+  response: RequestPasswordResetOutput,
+  status: 202,
+  audit: { when: 'テナントが利用中の場合', actions: ['auth.password_reset_requested'] },
+  handler: async (ctx, { json }) => {
+    await boundTo(ctx).passwords.requestReset(ctx, json);
+    return {};
+  },
+});
+
+const setPassword = defineRoute({
+  method: 'post',
+  path: '/api/auth/password/set',
+  access: 'public',
+  request: { json: SetPasswordInput },
+  response: null,
+  audit: ['auth.password_set'],
+  handler: async (ctx, { json }) => {
+    await boundTo(ctx).passwords.set(ctx, json);
+    return undefined;
+  },
+});
+
+const changePassword = defineRoute({
+  method: 'post',
+  path: '/api/me/password',
+  access: 'signed_in',
+  request: { json: ChangePasswordInput },
+  response: null,
+  audit: ['auth.password_changed'],
+  handler: async (ctx, { json }) => {
+    const { passwords, cookies } = boundTo(ctx);
+    await passwords.change(ctx, cookies, json);
+    return undefined;
+  },
+});
+
+export const authRoutes = [
+  login,
+  logout,
+  me,
+  replaceRoles,
+  forgotPassword,
+  setPassword,
+  changePassword,
+] as const satisfies readonly AnyRoute[];

@@ -3,6 +3,11 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+export interface FixedWindow {
+  readonly maxAttempts: number;
+  readonly windowMs: number;
+}
+
 export interface AuthLimits {
   readonly session: {
     /** 最長の期限 */
@@ -41,6 +46,13 @@ export interface AuthLimits {
     readonly concurrency: number;
     readonly maxWaiting: number;
   };
+  /** パスワードの再設定の申請。期間は、最初の申請から数える固定の長さ */
+  readonly passwordReset: {
+    readonly ip: FixedWindow;
+    readonly loginId: FixedWindow;
+    /** 該当者の有無などで変わる処理の時間を隠すために、応答を待たせる最低の時間 */
+    readonly minResponseMs: number;
+  };
   /** 1 回のログインで消す、期限切れの行の数 */
   readonly cleanupBatch: number;
 }
@@ -51,5 +63,10 @@ export const defaultAuthLimits: AuthLimits = {
   ip: { maxAttempts: 100, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE },
   source: { maxConcurrent: 8, maxRemembered: 10_000 },
   hash: { concurrency: 2, maxWaiting: 20 },
+  passwordReset: {
+    ip: { maxAttempts: 20, windowMs: HOUR },
+    loginId: { maxAttempts: 3, windowMs: HOUR },
+    minResponseMs: 500,
+  },
   cleanupBatch: 100,
 };

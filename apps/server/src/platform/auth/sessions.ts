@@ -1,21 +1,17 @@
 // session。cookie の token は乱数で、DB には SHA-256 だけを保存する
-import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, gt, inArray, lte, ne } from 'drizzle-orm';
 import type { ControlDb, ControlTx } from '../db/control.ts';
 import type { HostCookies } from '../http/index.ts';
 import { sessions } from './control-schema.ts';
 import type { AuthLimits } from './limits.ts';
+import { createSecretToken, hashSecretToken, secretTokenPattern } from './secret-token.ts';
 
 /** cookie の名前(`__Host-` を付ける前) */
 const COOKIE = 'session';
-const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
-
-const hashToken = (token: string) => createHash('sha256').update(token).digest();
-
 /** cookie の token の hash。形式が違えば、DB を見ないで undefined */
 export function readSessionHash(cookies: HostCookies): Buffer | undefined {
   const token = cookies.get(COOKIE);
-  return token !== undefined && tokenPattern.test(token) ? hashToken(token) : undefined;
+  return token !== undefined && secretTokenPattern.test(token) ? hashSecretToken(token) : undefined;
 }
 
 export function setSessionCookie(cookies: HostCookies, token: string, limits: AuthLimits): void {
@@ -33,8 +29,7 @@ export async function createSession(
   now: Date,
   limits: AuthLimits,
 ): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
-  const tokenHash = hashToken(token);
+  const { token, tokenHash } = createSecretToken();
   await tx.insert(sessions).values({
     ...user,
     tokenHash,
@@ -117,6 +112,17 @@ export async function touchSession(
 
 export async function deleteSession(db: ControlDb | ControlTx, tokenHash: Buffer): Promise<void> {
   await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
+}
+
+/** パスワードを設定、変更したときに、その人の session をすべて消す */
+export async function deleteUserSessions(
+  tx: ControlTx,
+  tenantId: string,
+  userId: string,
+): Promise<void> {
+  await tx
+    .delete(sessions)
+    .where(and(eq(sessions.tenantId, tenantId), eq(sessions.userId, userId)));
 }
 
 export async function deleteExpiredSessions(

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { defaultAuthLimits as limits } from './limits.ts';
-import { countIp, countLoginId, ipBucket, type ThrottleState } from './throttle.ts';
+import {
+  countFixedWindow,
+  countIp,
+  countLoginId,
+  ipBucket,
+  type ThrottleState,
+} from './throttle.ts';
 
 const start = new Date('2026-01-01T00:00:00.000Z');
 const at = (ms: number) => new Date(start.getTime() + ms);
@@ -84,5 +90,22 @@ describe('ipBucket', () => {
   it('IPv4 はそのまま、分からなければ 1 つにまとめる', () => {
     expect(ipBucket('192.0.2.1')).toBe('192.0.2.1');
     expect(ipBucket(null)).toBe('unknown');
+  });
+});
+
+describe('countFixedWindow', () => {
+  const window = { maxAttempts: 2, windowMs: 60 * MINUTE };
+
+  it('最初の試行からの期間で数え、超えた試行は状態を変えない', () => {
+    const first = countFixedWindow(empty, start, window).state;
+    const second = countFixedWindow(first, at(10 * MINUTE), window).state;
+
+    const over = countFixedWindow(second, at(20 * MINUTE), window);
+
+    expect(over.rejectedForMs).toBe(40 * MINUTE);
+    expect(over.state).toBe(second);
+    const next = countFixedWindow(second, at(60 * MINUTE), window);
+    expect(next.rejectedForMs).toBeNull();
+    expect(next.state).toMatchObject({ attemptCount: 1, windowStartedAt: at(60 * MINUTE) });
   });
 });
