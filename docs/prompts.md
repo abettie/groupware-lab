@@ -544,3 +544,27 @@ $HOME/.local/bin/claude-slackがpermission_promptを受け取ったあと、待�
 ````text
 PreToolUseとPermissionRequestでやってることの違いはありますか？
 ````
+
+## 2026-12-27 12:34
+
+````text
+PermissionRequestで作られた状態ファイルは、コマンドを許可したら消えますか？PostToolUseで消える？
+````
+
+## 2026-12-27 12:38
+
+````text
+PermissionRequestの後もNotificationは起こりますか？
+````
+
+## 2026-12-27 12:41
+
+````text
+SlackのBot Tokenは固定ですか？
+````
+
+## 2026-12-27 13:53
+
+````text
+wsl再起動しました。
+````
