@@ -14,6 +14,7 @@
 | 一覧（PC は表、スマートフォンはカード） | `DataList` |
 | 入力と送信 | `useAppForm` + `AppForm` |
 | 日付、日時、年月の入力 | `DateField`、`DateTimeField`、`MonthField` |
+| ファイルの添付と、添付の一覧、取得 | `AttachmentsField`、`AttachmentList`（[ファイルの保存](file-storage.md) 2.7） |
 | 入力や内容を重ねて表示 | `Dialog` |
 | 削除など、取り消せない操作の確認 | `ConfirmDialog` |
 | 利用者が書いた複数行の本文 | `PlainText` |
@@ -170,6 +171,8 @@ export function PostNewPage() {
 
 `AppForm` が行うこと: 項目の下へのエラーの表示と最初の誤りへの focus、API の `fields` の対応付け、二重送信の防止、失敗の表示、変更を残して離れるときの確認（画面の移動、戻る操作、tab を閉じる操作、`Dialog` を閉じる操作）。確認が要らない form（ログインなど）は `confirmLeave={false}` を渡す。
 
+form の中の欄が「今は送れない」ことを伝えるには `useSubmitBlock(message)` を使う（例: ファイルの送信中）。message がある間は、送信せずにその文を表示する。
+
 ほかの欄に応じて値を変えるときは `form.values` と `form.setValue()` を使う。コメントのように送信の後も画面に残る form では、`onSuccess` で `form.reset()` を呼んで空にする。
 
 編集の画面では、`QueryContent` の children の中に form の部品を分けて置き、取得した値を `initialValues` に渡す。`initialValues` は最初の 1 回だけ使われる。別の対象に切り替わる場合は、部品に `key={post.id}` を付ける。
@@ -262,7 +265,6 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 
 | 内容 | タスク |
 |---|---|
-| 添付の部品 | T-15 |
 | 対象者を選ぶ部品 | T-18、T-19 |
 | `AppLayout` の `notifications` | T-20 |
 | 仮のホーム（`app/home.tsx`）の置き換え | T-41 |

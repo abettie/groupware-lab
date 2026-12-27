@@ -1,6 +1,6 @@
 # ファイルの保存
 
-- 対象: T-15（Issue #38）。`packages/contract/src/common/file.ts`、`platform/object-store`、`platform/storage`、`infra/modules/storage`
+- 対象: T-15（Issue #38、画面の部品は #39）。`packages/contract/src/common/file.ts`、`platform/object-store`、`platform/storage`、`infra/modules/storage`
 - 方式の理由は[基本設計書](../basic-design.md) 5.2、データの扱いは[データモデル](../data-model.md) 4 章による
 - 機能を作るタスクは、**2 章だけ**を読めばよい
 
@@ -146,6 +146,38 @@ DB を使うテストでは、`test/support/object-store.ts` の偽の保存先�
 | 投稿の削除、添付の取り外しの後の取得 | 404 |
 | 他人が送信したファイルの添付 | 404 |
 | 別の投稿の添付を指定した取り外し | 404 |
+
+### 2.7 画面
+
+```tsx
+import { createUploader } from '../../shared/upload/index.ts';
+import { AttachmentList, AttachmentsField } from '../../shared/ui/index.ts';
+
+// 部品の外で 1 回だけ作る。startPostUpload は 2.2 の API を呼ぶ関数
+const upload = createUploader({ start: startPostUpload });
+
+// 入力。initialValues は fileIds: []（編集では、すでにある添付の ID）
+<AttachmentsField
+  label="添付ファイル"
+  purpose="bbs"
+  upload={upload}
+  initialFiles={post.files} // 編集のときだけ。名前と大きさの表示に使う
+  {...form.field('fileIds')}
+/>;
+
+// 一覧と取得。fetchPostDownload は 2.4 の API を呼ぶ関数
+<AttachmentList
+  label="添付ファイル"
+  files={post.files}
+  download={(fileId) => fetchPostDownload(post.id, fileId)}
+/>;
+```
+
+- 選ぶとすぐに送信を始める（同時に 2 件、1 件につき 3 part）。通信の失敗は、part ごとに 3 回まで自動でやり直す。
+- 送信中と失敗したファイルがある間は、`AppForm` は保存しない。送信中に画面を離れようとすると確認が出て、離れると中止する。
+- 新しく送ったファイルを外すと、すぐに取り消す。すでにある添付は、保存するまで消えない。
+- 取得は新しい tab で開き、ダウンロードが始まると tab は閉じる。同じ tab で開くと、書きかけの入力があるときに「離れますか」と出て、S3 がエラーを返すと入力が失われるためである。
+- 取得の API の応答に数秒かかると、ブラウザーが新しい tab を止める。その場合は「もう一度押してください」と表示する。
 
 ## 3. 共通の API
 
