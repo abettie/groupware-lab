@@ -1,10 +1,9 @@
 // queue の反映と、失敗した job の確認と戻し。ops の接続を使う
 import type pg from 'pg';
-import { recordControlAudit } from '../audit/index.ts';
 import { isTenantId, tenantDatabaseName } from '../db/internal.ts';
 import { listDeadJobs, redriveDeadJobs, type DeadJob, type ExecuteSql } from '../jobs/index.ts';
 import { withOps } from './connect.ts';
-import { withOpsControl } from './context.ts';
+import { recordFinished, type Recorded } from './context.ts';
 import type { OpsEnvironment } from './environment.ts';
 
 export const sqlOf =
@@ -42,7 +41,7 @@ export async function redriveJobs(
   env: OpsEnvironment,
   target: string,
   jobName?: string,
-): Promise<number> {
+): Promise<{ count: number } & Recorded> {
   if (target !== CONTROL_TARGET && !isTenantId(target)) {
     throw new Error('対象には control かテナント ID を指定してください');
   }
@@ -51,15 +50,10 @@ export async function redriveJobs(
   const count = await withOps(env, found.database, (client) =>
     redriveDeadJobs(sqlOf(client), jobName),
   );
-  await withOpsControl(env, (ctx) =>
-    ctx.control.transaction((tx) =>
-      recordControlAudit(ctx, tx, {
-        action: 'ops.jobs_redriven',
-        targetId: target === CONTROL_TARGET ? null : target,
-        detail: { count },
-        actor: 'ops',
-      }),
-    ),
-  );
-  return count;
+  const recorded = await recordFinished(env, {
+    action: 'ops.jobs_redriven',
+    targetId: target === CONTROL_TARGET ? null : target,
+    detail: { count },
+  });
+  return { count, ...recorded };
 }

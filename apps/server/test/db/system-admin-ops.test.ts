@@ -14,6 +14,7 @@ import {
   type TestCluster,
   type TestTenant,
 } from '../support/cluster.ts';
+import { captureLog } from '../support/context.ts';
 import { messageOf } from '../support/errors.ts';
 import { jobRows } from '../support/jobs.ts';
 import { controlOps, newLoginId } from '../support/system-auth.ts';
@@ -181,6 +182,39 @@ describe('ops の操作の記録', () => {
     expect((await auditOf('ops.migrated')).at(-2)).toMatchObject({
       detail: { migrated: 0, pending: 0, failed: true },
     });
+  });
+
+  it('記録に失敗しても、結果を返して log に出す', async () => {
+    const client = await controlOps(cluster);
+    await client.query(
+      `ALTER TABLE control_audit_logs ADD CONSTRAINT control_audit_logs_test_ck
+       CHECK (action NOT LIKE 'ops.%') NOT VALID`,
+    );
+    const log = captureLog();
+    const env = { ...cluster.env, log: log.log };
+    try {
+      expect(await migrateAll(env)).toEqual({
+        migrated: [tenant.id],
+        pending: [],
+        unrecorded: true,
+      });
+      await tenant.ops.query('CREATE TABLE public.unclassified (id int)');
+      try {
+        expect(await migrateAll(env)).toMatchObject({
+          failed: { tenantId: tenant.id },
+          unrecorded: true,
+        });
+      } finally {
+        await tenant.ops.query('DROP TABLE public.unclassified');
+      }
+      expect(await redriveJobs(env, 'control')).toEqual({ count: 0, unrecorded: true });
+    } finally {
+      await client.query(
+        'ALTER TABLE control_audit_logs DROP CONSTRAINT control_audit_logs_test_ck',
+      );
+      await migrateAll(cluster.env);
+    }
+    expect(log.entries().filter((entry) => entry['event'] === 'ops_audit_failed')).toHaveLength(3);
   });
 
   it.each(['control', 'tenant'])('redrive した件数を記録する: %s', async (kind) => {

@@ -31,21 +31,31 @@ export async function issueSystemPasswordLink(
       loginId: systemAdmins.loginId,
       email: systemAdmins.email,
       disabledAt: systemAdmins.disabledAt,
-      credential: systemAdminCredentials.systemAdminId,
     })
     .from(systemAdmins)
-    .leftJoin(systemAdminCredentials, eq(systemAdminCredentials.systemAdminId, systemAdmins.id))
     .where(eq(systemAdmins.id, systemAdminId));
   if (!admin || admin.disabledAt !== null) return null;
-  const purpose = admin.credential === null ? 'initial' : 'reset';
   const { token, tokenHash } = createSecretToken();
-  const expiresAt = new Date(ctx.now.getTime() + linkLifetimeMs[purpose]);
-  const values = { purpose, tokenHash, expiresAt, createdAt: ctx.now } as const;
-  // 古いリンクは、使えなくなる
+  // 先に token の行を lock する(古いリンクは使えなくなる)。設定の途中なら commit を待つので、
+  // 次の文で設定後の credentials が読める。期限は、用途が決まるまで使えない値にする
+  const placeholder = { purpose: 'initial', tokenHash, expiresAt: ctx.now } as const;
   await tx
     .insert(systemAdminTokens)
-    .values({ systemAdminId, ...values })
-    .onConflictDoUpdate({ target: systemAdminTokens.systemAdminId, set: values });
+    .values({ systemAdminId, ...placeholder, createdAt: ctx.now })
+    .onConflictDoUpdate({
+      target: systemAdminTokens.systemAdminId,
+      set: { ...placeholder, createdAt: ctx.now },
+    });
+  const [credential] = await tx
+    .select({ systemAdminId: systemAdminCredentials.systemAdminId })
+    .from(systemAdminCredentials)
+    .where(eq(systemAdminCredentials.systemAdminId, systemAdminId));
+  const purpose = credential ? 'reset' : 'initial';
+  const expiresAt = new Date(ctx.now.getTime() + linkLifetimeMs[purpose]);
+  await tx
+    .update(systemAdminTokens)
+    .set({ purpose, expiresAt })
+    .where(eq(systemAdminTokens.systemAdminId, systemAdminId));
   await recordControlAudit(ctx, tx, {
     action: 'system_auth.password_link_issued',
     targetId: systemAdminId,

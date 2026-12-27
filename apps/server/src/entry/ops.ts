@@ -44,8 +44,9 @@ const commands = new Map<string, Command>([
   [
     'migrate',
     async (env) => {
-      const { migrated, failed, pending } = await migrateAll(env);
+      const { migrated, failed, pending, unrecorded } = await migrateAll(env);
       log.info('migrate_finished', { migrated: migrated.length, pending: pending.length });
+      if (unrecorded) process.exitCode = 1;
       report(failed ? [failed] : []);
     },
   ],
@@ -74,8 +75,9 @@ const commands = new Map<string, Command>([
       if (target === undefined) {
         throw new Error('使い方: redrive-jobs <テナント ID | control> [job 名]');
       }
-      const count = await redriveJobs(env, target, jobName);
+      const { count, unrecorded } = await redriveJobs(env, target, jobName);
       log.info('jobs_redriven', { target, count });
+      if (unrecorded) process.exitCode = 1;
     },
   ],
   [

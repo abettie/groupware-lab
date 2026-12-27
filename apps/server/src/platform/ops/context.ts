@@ -1,4 +1,7 @@
 // アプリと同じ共通 DB の context。監査ログの記録と job の登録に使う
+import type { controlAuditActions } from '@groupware-lab/contract/audit';
+import type { AuditEntry } from '@groupware-lab/contract/common/audit';
+import { recordControlAudit } from '../audit/index.ts';
 import { systemClock } from '../clock/index.ts';
 import { createAppPool, createControlDb } from '../db/internal.ts';
 import { createPublicContext, type ControlContext } from '../tenant/index.ts';
@@ -23,5 +26,26 @@ export async function withOpsControl<T>(
     return await run(Object.freeze({ ...base, control: createControlDb(pool) }));
   } finally {
     await pool.end();
+  }
+}
+
+/** 処理の後の記録に失敗した場合に true。呼び出し元は、結果を出した上で失敗にする */
+export interface Recorded {
+  unrecorded?: true;
+}
+
+/** 終わった処理を記録する。失敗しても呼び出し元の結果を失わないように、throw しない */
+export async function recordFinished(
+  env: OpsEnvironment,
+  entry: AuditEntry<typeof controlAuditActions>,
+): Promise<Recorded> {
+  try {
+    await withOpsControl(env, (ctx) =>
+      ctx.control.transaction((tx) => recordControlAudit(ctx, tx, { ...entry, actor: 'ops' })),
+    );
+    return {};
+  } catch (error) {
+    env.log.error('ops_audit_failed', error, { action: entry.action });
+    return { unrecorded: true };
   }
 }

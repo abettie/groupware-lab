@@ -1,8 +1,7 @@
 import type pg from 'pg';
-import { recordControlAudit } from '../audit/index.ts';
 import { systemClock } from '../clock/index.ts';
 import { withLock, withOps } from './connect.ts';
-import { withOpsControl } from './context.ts';
+import { recordFinished, type Recorded } from './context.ts';
 import { createTenantDatabase, setUpControlDatabase, setUpTenantDatabase } from './databases.ts';
 import type { OpsEnvironment } from './environment.ts';
 
@@ -87,23 +86,18 @@ export async function provisionPendingTenants(
  */
 export async function migrateAll(env: OpsEnvironment): Promise<Migrated> {
   const result = await migrateDatabases(env);
-  await withOpsControl(env, (ctx) =>
-    ctx.control.transaction((tx) =>
-      recordControlAudit(ctx, tx, {
-        action: 'ops.migrated',
-        detail: {
-          migrated: result.migrated.length,
-          pending: result.pending.length,
-          failed: result.failed !== undefined,
-        },
-        actor: 'ops',
-      }),
-    ),
-  );
-  return result;
+  const recorded = await recordFinished(env, {
+    action: 'ops.migrated',
+    detail: {
+      migrated: result.migrated.length,
+      pending: result.pending.length,
+      failed: result.failed !== undefined,
+    },
+  });
+  return { ...result, ...recorded };
 }
 
-interface Migrated {
+interface Migrated extends Recorded {
   migrated: string[];
   failed?: Failure;
   pending: string[];

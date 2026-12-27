@@ -9,7 +9,7 @@ import {
   disableSystemAdmin,
   resetSystemAdmin,
 } from '../../src/platform/ops/index.ts';
-import { controlPasswordName } from '../../src/platform/secrets/index.ts';
+import { controlPasswordName, opsPasswordName } from '../../src/platform/secrets/index.ts';
 import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import {
   addUser,
@@ -371,6 +371,195 @@ describe('session', () => {
 
     expect(await statusOf(cookie)).toBe(401);
     expect((await systemLogin(fixture, admin)).status).toBe(401);
+  });
+});
+
+describe('設定と同時の処理', () => {
+  /**
+   * system_sessions の書き込みを止めて run を実行する。設定も無効化も、この table の DELETE で待つ。
+   * run が release を呼ぶか終わると、放す
+   */
+  async function holdingSessions(run: (release: () => Promise<unknown>) => Promise<void>) {
+    const holder = await cluster.connect({
+      user: cluster.env.names.opsUser,
+      password: (await cluster.env.secrets.get(opsPasswordName)) ?? '',
+      database: cluster.env.names.controlDatabase,
+    });
+    await holder.query('BEGIN');
+    await holder.query('LOCK TABLE system_sessions IN EXCLUSIVE MODE');
+    const release = () => holder.query('COMMIT');
+    try {
+      await run(release);
+    } finally {
+      await release();
+    }
+  }
+
+  /** count 件の接続が lock を待つまで待つ。pg_stat_activity は transaction の外から読む */
+  const waitForWaiters = (count: number) =>
+    expect
+      .poll(
+        async () => {
+          const [result] = await query<{ count: number }>(
+            `SELECT count(DISTINCT l.pid)::int AS count FROM pg_locks l
+             JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE NOT l.granted AND a.datname = current_database()`,
+          );
+          return result?.count;
+        },
+        { timeout: 4_000 },
+      )
+      .toBe(count);
+
+  it.each([
+    ['設定', 204],
+    ['無効化', 409],
+  ])('無効化と同時で%sが先でも、session もログインも使えない', async (first, status) => {
+    const admin = await addSystemAdmin(cluster, hasher);
+    const cookie = await systemSignIn(fixture, admin);
+    const token = systemTokenIn((await resend(admin))[0]?.text ?? '');
+    const set = () => setPassword(token);
+    const disable = () => disableSystemAdmin(cluster.env, admin.loginId);
+
+    await holdingSessions(async (release) => {
+      let setting: ReturnType<typeof set>;
+      let disabling: ReturnType<typeof disable>;
+      if (first === '設定') {
+        setting = set();
+        await waitForWaiters(1);
+        disabling = disable();
+      } else {
+        disabling = disable();
+        await waitForWaiters(1);
+        setting = set();
+      }
+      await waitForWaiters(2);
+      await release();
+
+      expect((await setting).status).toBe(status);
+      await expect(disabling).resolves.toMatchObject({ changed: true });
+    });
+
+    expect(await statusOf(cookie)).toBe(401);
+    for (const password of [PASSWORD, NEW_PASSWORD]) {
+      expect((await systemLogin(fixture, { ...admin, password })).status).toBe(401);
+    }
+    for (const table of ['system_sessions', 'system_admin_tokens']) {
+      expect(await query(`SELECT FROM ${table} WHERE system_admin_id = $1`, [admin.id])).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('設定の途中で始まった発行は、再設定のリンクになる', async () => {
+    const admin = await invite();
+    await holdingSessions(async (release) => {
+      const setting = setPassword(admin.token);
+      await waitForWaiters(1);
+      const issuing = resend(admin);
+      await waitForWaiters(2);
+      await release();
+
+      expect((await setting).status).toBe(204);
+      expect((await issuing)[0]?.subject).toBe('システム管理者のパスワードの再設定のご案内');
+    });
+
+    expect(
+      await query(
+        'SELECT purpose, expires_at FROM system_admin_tokens WHERE system_admin_id = $1',
+        [admin.id],
+      ),
+    ).toEqual([{ purpose: 'reset', expires_at: new Date(fixture.clock.now.getTime() + HOUR) }]);
+  });
+
+  it('最初の発行が同時に 2 つでも、後のリンクが 1 つ残る', async () => {
+    const loginId = newLoginId();
+    const id = await createSystemAdmin(cluster.env, { loginId, email: `${loginId}@test.example` });
+    const issue = () => runSystemJob(cluster, 'system_auth.password_link', id, fixture.clock.now);
+
+    const sent = await Promise.all([issue(), issue()]);
+
+    const statuses: number[] = [];
+    for (const mails of sent) {
+      statuses.push((await setPassword(systemTokenIn(mails[0]?.text ?? ''))).status);
+    }
+    expect(statuses.sort()).toEqual([204, 409]);
+  });
+});
+
+describe('回数の制限', () => {
+  const ip = { maxAttempts: 3, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE };
+  const wrong = 'wrong password of someone';
+
+  it('接続元の回数は、テナントのログインと共有する', async () => {
+    const limited = createAuthFixture(cluster, { hasher, limits: { ip } });
+    const user = await addUser(tenant, { hasher });
+    const admin = await addSystemAdmin(cluster, hasher);
+    const from = { ip: '192.0.2.20' };
+
+    for (let i = 0; i < 2; i++) await limited.login({ ...user, password: wrong }, from);
+    expect((await systemLogin(limited, admin, from)).status).toBe(204);
+    // 成功した分は戻るので、もう 1 回数えられる
+    expect((await systemLogin(limited, { ...admin, password: wrong }, from)).status).toBe(401);
+
+    expect((await systemLogin(limited, admin, from)).status).toBe(429);
+    expect((await limited.login(user, from)).status).toBe(429);
+  });
+
+  it('同じ文字列のログイン ID でも、テナントの利用者とは別に数える', async () => {
+    const admin = await addSystemAdmin(cluster, hasher);
+    const user = await addUser(tenant, { hasher, loginId: admin.loginId });
+    const other = await addSystemAdmin(cluster, hasher);
+    const namesake = await addUser(tenant, { hasher, loginId: other.loginId });
+
+    for (let i = 0; i < 5; i++) {
+      await fixture.login({ ...user, password: wrong });
+      await systemLogin(fixture, { ...other, password: wrong });
+    }
+
+    expect((await fixture.login(user)).status).toBe(429);
+    expect((await systemLogin(fixture, admin)).status).toBe(204);
+    expect((await systemLogin(fixture, other)).status).toBe(429);
+    expect((await fixture.login(namesake)).status).toBe(204);
+  });
+
+  it('設定は接続元の回数に数え、使えない token では hash を計算しない', async () => {
+    let hashed = 0;
+    const counting = {
+      ...hasher,
+      hash: (password: string) => {
+        hashed += 1;
+        return hasher.hash(password);
+      },
+    };
+    const limited = createAuthFixture(cluster, { hasher: counting, limits: { ip } });
+    const admin = await addSystemAdmin(cluster, hasher);
+    const from = { ip: '192.0.2.21' };
+    const attempt = () =>
+      limited.send('POST', '/api/system/auth/password/set', {
+        body: { token: 'A'.repeat(43), newPassword: NEW_PASSWORD },
+        ...from,
+      });
+    // 起動時の、見せかけの hash の分を除く
+    hashed = 0;
+
+    for (let i = 0; i < 3; i++) expect((await attempt()).status).toBe(409);
+    expect((await attempt()).status).toBe(429);
+
+    expect(hashed).toBe(0);
+    expect((await systemLogin(limited, admin, from)).status).toBe(429);
+  });
+
+  it('設定に成功すると、ログイン ID の制限が消える', async () => {
+    const admin = await addSystemAdmin(cluster, hasher);
+    const token = systemTokenIn((await resend(admin))[0]?.text ?? '');
+    for (let i = 0; i < 5; i++) await systemLogin(fixture, { ...admin, password: wrong });
+    expect((await systemLogin(fixture, admin)).status).toBe(429);
+
+    expect((await setPassword(token)).status).toBe(204);
+
+    const response = await systemLogin(fixture, { ...admin, password: NEW_PASSWORD });
+    expect(response.status).toBe(204);
   });
 });
 
