@@ -305,6 +305,7 @@ flowchart LR
 | T-52 | dev 環境の構築と結合確認 | INF-1, INF-3, INF-4, NFR-1, NFR-10, NFR-11 | T-45, T-46, T-47, T-49 | 不可 | 未着手 | - | - |
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
 | T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 完了 | #32 | #33 |
+| T-55 | 推測されやすいパスワードの拒否 | AUT-3, NFR-2 | T-13 | 不可 | 未着手 | - | - |
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
@@ -555,7 +556,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - やること: 登録、変更、無効化、再有効化、一覧と検索、ロールの割り当て画面、招待メールによる初回パスワード設定、本人による連絡先の変更、テナント管理者が自テナントの監査ログを閲覧する API と画面。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 項目の表示名の対応表と、絞り込みの index。
   - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（無効化と再有効化は `lockUserChange` を通し、同時実行のテストを書く）。
-  - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5。メールアドレスの変更と無効化で `revokePasswordLinks` を呼ぶ。呼び忘れと、`requestPasswordLink` を呼ぶ側の回数制限をレビューで確認する。`/me` には T-17 と T-21 が見出しを足す。招待メールの内容は C-11 の回答に従う。
+  - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5。メールアドレスの変更と無効化で `revokePasswordLinks` を呼ぶ。呼び忘れと、`requestPasswordLink` を呼ぶ側の回数制限をレビューで確認する。`/me` には T-17 と T-21 が見出しを足す。招待メールにはログイン ID を書く（C-11）。
 - やらないこと: ユーザーの物理削除、CSV での一括登録（要件にない）。
 - 成果物: 管理画面と API、`docs/design/detail/user-admin.md`。
 - 完了条件: 無効化したユーザーの session がすぐに使えなくなり、過去の投稿や勤怠は残る。
@@ -846,7 +847,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - ECR の権限、証明書、ECS の role の信頼 policy の条件（アカウントの限定）、deploy 済み image の定期検査を含める（[container.md](design/detail/container.md) 8 章）。
   - prod の削除防止を `infra/envs/prod/tests/` のテストで確認する。引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - RDS の CA は `DB_CA`（PEM の内容）で渡し、`AWS_TARGET=aws` にする。
-  - T-43 からの引き継ぎ: IAM policy を role に付ける。master の secret を読む role は `ops bootstrap` 専用に分ける。DNS は C-9 の回答に従う。
+  - T-43 からの引き継ぎ: IAM policy を role に付ける。master の secret を読む role は `ops bootstrap` 専用に分ける。DNS は C-9 の回答のとおり、subdomain の hosted zone を Route 53 に作り、terraform で管理する。ユーザーが行う委任（NS record の登録）の手順も書く。
   - T-10 からの引き継ぎ: `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、DB pool の 3 変数、API の task role の policy を渡す。ALB への経路を CloudFront に限る。大量の接続による妨害（auth.md 10 章）を踏まえて WAF の要否を決める。
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
@@ -977,6 +978,17 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 - 主な変更先: `apps/server` の logger と起動 file
 - セキュリティ: ログの伏せ字と許可制の項目を変えない。
 
+#### T-55 推測されやすいパスワードの拒否
+
+- 目的: 本人の情報や単純な繰り返しから推測できるパスワードを使えないようにする（C-10、T-13 のレビューの Low）。
+- やること: ログイン ID などを含むだけの値（ID + 数字など）と、短い語の繰り返しを拒否する。再設定、初回設定、ログイン中の変更のすべてに、共通の規則（`apps/server/src/platform/auth/password-policy.ts`）で適用する。利用者に理由が伝わるエラーにする。
+- やらないこと: 文字の種類の強制、定期的な変更の強制、漏えい済みパスワードの外部サービスへの照会、設定済みのパスワードの検査。
+- 成果物: 規則とテスト、`docs/design/detail/auth.md` の更新（12.6 の未対応の記載を直す）。
+- 期限: T-50 の前。
+- 完了条件: OWASP ASVS の 6.1.2 と 6.2.11 を満たし、十分に長く推測されにくい値を誤って拒否しないことをテストで確認している。
+- 主な変更先: `apps/` の認証関連
+- セキュリティ: 拒否の理由やログに、入力されたパスワードを残さない。
+
 ## 6. 未決事項
 
 ### 6.1 ユーザーに確認すること
@@ -991,10 +1003,10 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 | C-6 | 本人以外が見られる範囲: 勤怠の閲覧と CSV 出力、アンケートの結果 | T-38 と T-40 の前（できれば T-03 の前） | 勤怠: (a) 本人とテナント管理者 (b) 組織の上長も含む。アンケート: (a) 作成者だけ (b) 作成者が回答者への公開も選べる。**推奨はどちらも (a)**。要件に上長の役割がないため | 勤怠は (b) 組織の上長も含む（閲覧と CSV 出力の両方）、アンケートは (a) 作成者だけ。2026-12-26 回答 |
 | C-7 | AWS の dev / prod アカウントの有無と、実際に構築する時期 | T-52 の前 | (a) P5 で dev、prod の順に構築 (b) P4 の完了時に dev だけ先に構築。**推奨は (a)**。早く作るほど費用がかかる | 未回答 |
 | C-8 | local の Floci は、WSL の中のブラウザーで悪意のあるページを開くと、コンテナの IP を直接使って操作される可能性が残る（T-06 のレビューの Medium）。受け入れてよいか | 早めに（着手は妨げない） | (a)「WSL の中のブラウザーで外部のサイトを開かない」運用で受け入れる (b) network を作り替えて塞ぐ。**推奨は (a)**。local にはダミーのデータしかなく、Windows 側のブラウザーは対象外 | (a) 運用で受け入れる。2026-12-26 回答 |
-| C-9 | subdomain の DNS をどこで管理するか | T-44 の前 | (a) 今の DNS に record を手で登録（0 USD） (b) subdomain を Route 53 に委任して terraform で管理（2 環境で月 1 USD）。**推奨は (b)**。最初の委任だけ手で行えば、証明書とメールの record の登録と更新を自動にできる | 未回答 |
-| C-10 | ログイン ID などを含むだけのパスワード（ID + 数字など）と、短い語の繰り返しも拒否するか。今は完全一致だけを拒否し、OWASP ASVS の L2（6.1.2、6.2.11）を満たさない（T-13 のレビューの Low） | T-50 の前 | (a) 拒否する (b) 今のまま。**推奨は (a)**。推測されやすい値を防げて、変更も小さい | 未回答 |
-| C-11 | 招待のメールにログイン ID を書くか | T-17 の前 | (a) 書く (b) 書かず、管理者が別に伝える。**推奨は (a)**。初回の設定の後に、自分の ID が分からずログインできないことを防げる。ID だけではログインできない | 未回答 |
-| C-12 | 自分のログイン中の端末（session）の一覧と、個別に終了する機能を作るか。要件にはなく、ASVS の L2（7.5.2）で求められる | T-50 の前 | (a) 作る（タスクを追加） (b) 作らない。**推奨は (b)**。パスワードの変更で既存の session を無効にできる | 未回答 |
+| C-9 | subdomain の DNS をどこで管理するか | T-44 の前 | (a) 今の DNS に record を手で登録（0 USD） (b) subdomain を Route 53 に委任して terraform で管理（2 環境で月 1 USD）。**推奨は (b)**。最初の委任だけ手で行えば、証明書とメールの record の登録と更新を自動にできる | (b) Route 53 に委任して terraform で管理。2026-12-27 回答 |
+| C-10 | ログイン ID などを含むだけのパスワード（ID + 数字など）と、短い語の繰り返しも拒否するか。今は完全一致だけを拒否し、OWASP ASVS の L2（6.1.2、6.2.11）を満たさない（T-13 のレビューの Low） | T-50 の前 | (a) 拒否する (b) 今のまま。**推奨は (a)**。推測されやすい値を防げて、変更も小さい | (a) 拒否する（T-55）。2026-12-27 回答 |
+| C-11 | 招待のメールにログイン ID を書くか | T-17 の前 | (a) 書く (b) 書かず、管理者が別に伝える。**推奨は (a)**。初回の設定の後に、自分の ID が分からずログインできないことを防げる。ID だけではログインできない | (a) 書く。2026-12-27 回答 |
+| C-12 | 自分のログイン中の端末（session）の一覧と、個別に終了する機能を作るか。要件にはなく、ASVS の L2（7.5.2）で求められる | T-50 の前 | (a) 作る（タスクを追加） (b) 作らない。**推奨は (b)**。パスワードの変更で既存の session を無効にできる | (b) 作らない。2026-12-27 回答 |
 
 T-01 と T-02 の着手を妨げる事項はない。
 
@@ -1025,7 +1037,7 @@ T-01 と T-02 の着手を妨げる事項はない。
 | U-2 | GitHub の設定: squash merge だけを許可、merge 後の branch の自動削除、secret scanning と push protection、CI の必須化（「merge 前に branch を最新にする」を含む）。司令塔が `master` に直接 commit するため、App を対象外にする。**CI の必須化以外は 2026-12-26 にユーザーが対応済み**（secret scanning と push protection の状態は App の権限では確認できない）。手順は [ci.md](design/detail/ci.md) 6 章。設定後に、AI が直接 push と、失敗する PR のマージが止まることを確かめる。**2026-12-26 に設定済み**（失敗する PR が BLOCKED になることと、AI の直接 push が通ることを確認）。「merge 前に branch を最新にする」も有効 | 完了 |
 | U-3 | 6.1 の確認事項への回答 | 各期限 |
 | U-4 | dev 用と prod 用の AWS アカウントの用意、MFA などの保護、操作用の認証情報の設定 | T-52 の前（prod は T-53 の前） |
-| U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合）。`infra/envs/*/terraform.tfvars` に `domain` を書く（dev と prod は別の名前。commit しない） | T-52 の前 |
+| U-5 | ドメインの用意と DNS の設定（C-3 で使うと決めた場合）。`infra/envs/*/terraform.tfvars` に `domain` を書く（dev と prod は別の名前。commit しない）。今の DNS に、subdomain を Route 53 に委任する NS record を登録する（C-9。手順は T-44 で用意） | T-52 の前 |
 | U-6 | SES の本番利用の申請（sandbox では確認済みの宛先にしか送れない） | dev は確認済みの宛先で足りる。prod は T-53 の前。審査の時間を見込む |
 | U-7 | state 用の資源の作成と、dev / prod への terraform plan / apply、deploy の実行 | T-52、T-53 |
 | U-8 | 秘密情報、予算額、通知先の値の設定と、届いた確認メールの承認 | T-52、T-53 |
