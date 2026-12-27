@@ -12,7 +12,12 @@ import { assertOwnContainers } from './owner.ts';
 import { inherit } from './run.ts';
 import { secretStrings } from './secret.ts';
 import { claimSlot } from './slot.ts';
-import { applyTerraform, terraformOutputs, type TerraformOutputs } from './terraform.ts';
+import {
+  applyTerraform,
+  terraformOutputs,
+  terraformVars,
+  type TerraformOutputs,
+} from './terraform.ts';
 
 export function composeEnv(config: SlotConfig) {
   return dockerEnv(process.env, {
@@ -105,7 +110,7 @@ export async function up(context: Context): Promise<void> {
   await composeUp(context, config);
   await waitForFloci(context, config);
   await guard(context, config);
-  await applyTerraform(context, config);
+  await applyTerraform(context, config, terraformVars(config));
   await writeConnectionFiles(context, config, await terraformOutputs(context, config));
   await waitForDatabase(context, config);
   console.log(

@@ -2,6 +2,7 @@ import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
 import type { Logger } from '../log/index.ts';
+import type { TenantObjectsHandle } from '../object-store/index.ts';
 import { assertContext, bindSystemAdmin, bindUser } from '../db/internal.ts';
 
 declare const contextBrand: unique symbol;
@@ -56,6 +57,8 @@ export interface TenantContext extends PublicContext {
   readonly [contextBrand]: 'tenant';
   readonly tenant: Tenant;
   readonly db: TenantDb;
+  /** S3 の操作。objectsOf(ctx) で取り出す */
+  readonly objects: TenantObjectsHandle;
 }
 
 export interface UserContext extends TenantContext {

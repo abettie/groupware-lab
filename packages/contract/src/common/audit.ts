@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { DateString, InstantString, MonthString } from './datetime.ts';
 import { sensitiveName } from './sensitive.ts';
+import { plainLine } from './text.ts';
 
 declare const auditBrand: unique symbol;
 
@@ -20,12 +21,7 @@ function wrapping<S extends z.ZodType>(inner: AuditField, schema: S) {
 }
 
 function nameField() {
-  const schema = z
-    .string()
-    .min(1)
-    .max(254)
-    // 制御文字、改行、単独の surrogate、表示の向きを変える文字は入れない
-    .regex(/^[^\p{Cc}\p{Cs}\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u);
+  const schema = z.string().min(1).max(254).regex(plainLine);
   freeText.add(schema);
   return field(schema);
 }

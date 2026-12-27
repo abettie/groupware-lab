@@ -6,6 +6,7 @@ import { openControlDb } from '../platform/db/control.ts';
 import { startJobWorker } from '../platform/jobs/index.ts';
 import { createLogger } from '../platform/log/index.ts';
 import { createSesMailer } from '../platform/mail/index.ts';
+import { createS3ObjectStore } from '../platform/object-store/index.ts';
 import { controlPasswordName, createSsmSecretStore } from '../platform/secrets/index.ts';
 import { createTenantConnections, loadTenantSchemaVersion } from '../platform/tenant/index.ts';
 import { controlJobs, tenantJobs } from './jobs.ts';
@@ -31,6 +32,11 @@ const connections = createTenantConnections({
   control: control.db,
   server: config.db,
   secrets,
+  objectStore: createS3ObjectStore({
+    region: config.aws.region,
+    endpoint: config.aws.endpoint,
+    bucket: config.files.bucket,
+  }),
   poolMax: config.dbTenantPoolMax,
   requiredSchemaVersion: loadTenantSchemaVersion(fileURLToPath(new URL('../..', import.meta.url))),
 });

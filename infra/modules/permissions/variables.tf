@@ -20,3 +20,9 @@ variable "restrict_mail_sender" {
   type        = bool
   default     = true
 }
+
+variable "restrict_multipart_upload" {
+  description = "分割送信の開始と part の許可を条件で絞る。Floci は条件を評価できず開始を拒否するので local だけ false"
+  type        = bool
+  default     = true
+}

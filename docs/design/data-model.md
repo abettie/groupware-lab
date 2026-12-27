@@ -141,8 +141,8 @@ erDiagram
     files {
         uuid id PK
         text purpose "どの機能のファイルか"
-        text status "uploading / available / purged"
-        text storage_key
+        text name
+        text status "uploading / available / purging / purged"
         text version_id
         bigint size_bytes
         timestamptz attached_at
@@ -339,16 +339,19 @@ DB の行を物理的に消してよいのは、`relation` と `ephemeral` だ�
 stateDiagram-v2
     [*] --> uploading: 送信の開始
     uploading --> available: サイズなどを照合
-    uploading --> purged: 24 時間たっても完了しない
+    uploading --> purging: 取り消し、または 24 時間たっても完了しない
     available --> 削除待ち: 添付先の削除（deleted_at）
-    available --> purged: 24 時間たっても添付されない
+    available --> purging: 取り消し、または 24 時間たっても添付されない
     削除待ち --> available: 運用者が戻す（30 日以内）
-    削除待ち --> purged: 30 日後に実体を削除
+    削除待ち --> purging: 30 日後
+    purging --> purged: worker が実体を削除
     purged --> [*]
 ```
 
 - 添付するときは `attachFiles(ctx, tx, { purpose, fileIds })` を呼ぶ。自分がアップロードし、`available` で、同じ `purpose` で、まだどこにも添付していないファイルだけを受け付ける。他人のファイルの ID を指定して内容を得ることを防ぐ。
-- 送信と取得の route の分担は、[API の規則](api-conventions.md) 9 章による。
+- 実体を消す前に `purging` にし、その後の添付、完了、取得を拒否する。24 時間は送信の開始から数える。
+- key の列は持たない。テナントと file ID から毎回作る。
+- 送信と取得の route の分担は、[API の規則](api-conventions.md) 9 章による。部品の使い方は[ファイルの保存](detail/file-storage.md) 2 章による。
 
 ### 4.3 ファイルの制限（D-9）
 
@@ -358,6 +361,7 @@ stateDiagram-v2
 | 掲示板、お知らせ、メッセージ、回覧の添付 | 1 ファイル 100 MB まで、1 件につき 10 個まで |
 | テナントの合計 | 2.5 TB まで（設定値）。想定の 2 TB を超えて増え続け、費用が膨らむのを止める。送信中の申告サイズと、削除待ちの分も含めて数える |
 | 種類 | 誤って開くと実行されるもの（`exe`、`msi`、`scr`、`com`、`bat`、`cmd`、`ps1`、`vbs`、`hta`、`lnk`）を拡張子で拒否する。ほかは制限しない。圧縮ファイルの中は調べない |
+| 添付しないまま始められる送信 | 1 人 24 時間で 100 件、合計 20 GB まで。取り消した分も数える。開始と取り消しの繰り返しで、容量と費用を使わせない |
 | ウイルス検査 | **行わない** |
 
 ウイルス検査をしない理由は次のとおり。

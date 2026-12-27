@@ -12,6 +12,7 @@ import {
   tenantDatabaseName,
   type AppPool,
 } from '../db/internal.ts';
+import { scopeObjects, type ObjectStore } from '../object-store/index.ts';
 import { tenantPasswordName, type SecretReader } from '../secrets/index.ts';
 import type { PublicContext, TenantContext } from './context.ts';
 import { tenants } from './control-schema.ts';
@@ -21,6 +22,7 @@ export interface TenantConnectionsOptions {
   control: ControlDb;
   server: DbServer;
   secrets: SecretReader;
+  objectStore: ObjectStore;
   /** テナントごとの接続の上限 */
   poolMax: number;
   /** この code が必要とする migration の日時 */
@@ -71,7 +73,7 @@ async function verify(client: pg.ClientBase, tenantId: string, requiredSchemaVer
 }
 
 export function createTenantConnections(options: TenantConnectionsOptions): TenantConnections {
-  const { control, server, secrets, poolMax, requiredSchemaVersion } = options;
+  const { control, server, secrets, objectStore, poolMax, requiredSchemaVersion } = options;
   const entries = new Map<string, Entry>();
   let closed = false;
 
@@ -138,7 +140,8 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         entry.verified = true;
       }
       const tenantRef = Object.freeze({ id: tenantId, code: tenant.code, name: tenant.name });
-      bindTenant(tenantRef, entry.db);
+      const objects = scopeObjects(objectStore, tenantId);
+      bindTenant(tenantRef, entry.db, objects);
       // base は展開しない。PublicContext に項目を足すときは、ここにも足す
       // TenantContext を作る cast は、ここだけに置く
       // userId は log に自動で付けない。無記名アンケートの回答者が、アプリケーションログから
@@ -149,6 +152,7 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         log: base.log.child({ tenantId }),
         tenant: tenantRef,
         db: entry.db,
+        objects,
       }) as TenantContext;
     },
 

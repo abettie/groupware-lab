@@ -45,9 +45,11 @@ flowchart LR
 | `APP_ORIGIN` | local だけ `http://127.0.0.1:5173` | 指定なし | 画面の origin。変更する request の `Origin` と比べる。AWS では必須で https だけ |
 | `TRUSTED_PROXY_HOPS` | local だけ `0` | 指定なし | API の前の proxy の数。AWS では必須で `2`（[認証](auth.md) 6 章） |
 | `DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX` | `2`、`2`、`4` | 指定なし | DB の接続の上限（[基本設計書](../basic-design.md) 4.4） |
+| `FILES_BUCKET` | なし | 指定なし | ファイルの bucket。必須 |
+| `S3_PUBLIC_ENDPOINT_URL` | なし | 指定なし | ブラウザーから見た S3 の endpoint。local では必須で `http://127.0.0.1:<port>` だけ。AWS では指定できない |
 | `DB_CA` | なし | 指定なし | DB の CA 証明書（PEM の内容）。手元では代わりに `DB_CA_FILE`（file の path）を使う |
 
-worker は、このほかに `DB_HOST`、`DB_PORT`、`AWS_REGION`、`MAIL_FROM`（送信元）、`APP_ORIGIN`（メールに書く URL の origin）が必要である。local の ECS では `infra/envs/local/app.tf` が渡し、`AWS_ENDPOINT_URL` は Floci が入れる。
+worker は、このほかに `DB_HOST`、`DB_PORT`、`AWS_REGION`、`FILES_BUCKET`、`MAIL_FROM`（送信元）、`APP_ORIGIN`（メールに書く URL の origin）が必要である。local の ECS では `infra/envs/local/app.tf` が渡し、`AWS_ENDPOINT_URL` は Floci が入れる。
 
 worker の DB の接続の上限も、`DB_CONTROL_POOL_MAX`（既定 2）と `DB_TENANT_POOL_MAX`（既定 4）で変える。worker にログインの pool はない。
 
@@ -138,6 +140,5 @@ npm run local -- up           # アプリの資源を消して、普段の構成
 
 | タスク | 内容 |
 |---|---|
-| T-15 | CSP の `connect-src` に S3 を足す（`platform/http/app.ts` と `apps/web/vite.config.ts`） |
 | T-44 | `DB_CA` に RDS の CA を渡し、`AWS_TARGET=aws` を指定する。ECS の role の信頼 policy に `aws:SourceAccount` などの条件を足す。deploy 済みの image の新しい脆弱性を定期的に検査する。AWS では `certificate_arn`、`alb_internal`、subnet、security group を dev と prod の値にする。execution role に ECR の権限を足す |
 | T-47 | arm64 の build と起動は未確認。`--platform linux/arm64` で build し、`cpu_architecture` を `ARM64` にする |

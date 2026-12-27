@@ -151,12 +151,12 @@
 
 [基本設計書](basic-design.md) 5.2 と 6.2 のうち、機能タスクが守ることをまとめる。
 
-**ファイル**
+**ファイル**（書き方は[ファイルの保存](detail/file-storage.md) 2 章）
 
 | 操作 | route | 認可 |
 |---|---|---|
 | 送信の開始 | 機能ごと（`POST /api/posts/uploads`） | その機能の書き込みの権限。上限サイズも機能ごと |
-| 分割送信の URL、完了の通知 | `platform/storage` の共通（`/api/uploads/{fileId}/…`） | 送信を始めた本人だけ |
+| 分割送信の URL、完了の通知、取り消し | `platform/storage` の共通（`/api/uploads/{fileId}`、`…/parts`、`…/complete`） | 送信を始めた本人だけ |
 | 取得 | 機能ごと（`GET /api/posts/{postId}/attachments/{fileId}`）。署名付き URL を JSON で返す | 添付先を見られる人（`visible{対象}`）。ファイルがその添付先のもので、削除されていないことも確認する |
 
 - ファイルの ID だけで取得できる共通の API は作らない。

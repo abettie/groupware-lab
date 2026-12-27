@@ -30,6 +30,7 @@ import {
 } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { captureLog, testContext } from '../support/context.ts';
+import { testObjectStore } from '../support/object-store.ts';
 import { codeOf, errorOf } from '../support/errors.ts';
 
 let cluster: TestCluster;
@@ -490,6 +491,7 @@ describe('API', () => {
       control: cluster.control,
       server: { host: 'internal-s3cret.invalid', port: 5432, tls: 'disabled' },
       secrets: cluster.env.secrets,
+      objectStore: testObjectStore,
       poolMax: 1,
       requiredSchemaVersion: cluster.env.migrations.tenant.latest,
     });

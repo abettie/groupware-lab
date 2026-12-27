@@ -18,15 +18,18 @@ const health = defineRoute({
 
 export interface AppOptions extends ServeOptions {
   webDistDir?: string | undefined;
+  /** ブラウザーがファイルを送る S3 の origin */
+  uploadOrigin?: string | undefined;
 }
 
-export function createApp({ webDistDir, ...options }: AppOptions): App {
+export function createApp({ webDistDir, uploadOrigin, ...options }: AppOptions): App {
   const app = new Hono();
 
   app.use(
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
+        connectSrc: ["'self'", ...(uploadOrigin === undefined ? [] : [uploadOrigin])],
         scriptSrc: ["'self'"],
         // Mantine が <style> で変数を入れる
         styleSrc: ["'self'", "'unsafe-inline'"],

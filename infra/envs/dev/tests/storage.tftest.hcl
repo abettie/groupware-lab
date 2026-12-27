@@ -5,8 +5,9 @@ mock_provider "aws" {
 }
 
 variables {
-  account_id  = "000000000000"
-  bucket_name = "gwlab-files-test"
+  account_id           = "000000000000"
+  bucket_name          = "gwlab-files-test"
+  cors_allowed_origins = ["https://gw.example.com"]
 }
 
 run "storage" {
@@ -73,6 +74,74 @@ run "storage" {
     )
     error_message = "lifecycle の rule が違う"
   }
+
+  assert {
+    condition = (
+      length(aws_s3_bucket_cors_configuration.this.cors_rule) == 1 &&
+      one(aws_s3_bucket_cors_configuration.this.cors_rule).allowed_methods == toset(["PUT"]) &&
+      one(aws_s3_bucket_cors_configuration.this.cors_rule).allowed_origins == toset(["https://gw.example.com"]) &&
+      length(coalesce(one(aws_s3_bucket_cors_configuration.this.cors_rule).allowed_headers, [])) == 0 &&
+      length(coalesce(one(aws_s3_bucket_cors_configuration.this.cors_rule).expose_headers, [])) == 0 &&
+      one(aws_s3_bucket_cors_configuration.this.cors_rule).max_age_seconds == 3600
+    )
+    error_message = "CORS の設定が違う"
+  }
+}
+
+run "rejects_wildcard_origin" {
+  command = plan
+
+  module {
+    source = "../../modules/storage"
+  }
+
+  variables {
+    cors_allowed_origins = ["https://*.example.com"]
+  }
+
+  expect_failures = [var.cors_allowed_origins]
+}
+
+run "rejects_origin_with_path" {
+  command = plan
+
+  module {
+    source = "../../modules/storage"
+  }
+
+  variables {
+    cors_allowed_origins = ["https://gw.example.com/"]
+  }
+
+  expect_failures = [var.cors_allowed_origins]
+}
+
+run "rejects_no_origin" {
+  command = plan
+
+  module {
+    source = "../../modules/storage"
+  }
+
+  variables {
+    cors_allowed_origins = []
+  }
+
+  expect_failures = [var.cors_allowed_origins]
+}
+
+run "rejects_http_origin" {
+  command = plan
+
+  module {
+    source = "../../modules/storage"
+  }
+
+  variables {
+    cors_allowed_origins = ["http://gw.example.com"]
+  }
+
+  expect_failures = [var.cors_allowed_origins]
 }
 
 run "rejects_force_destroy" {

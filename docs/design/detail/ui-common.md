@@ -262,7 +262,6 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 
 | 内容 | タスク |
 |---|---|
-| CSP の `connect-src` に S3 を足す | T-15 |
 | 添付の部品 | T-15 |
 | 対象者を選ぶ部品 | T-18、T-19 |
 | `AppLayout` の `notifications` | T-20 |

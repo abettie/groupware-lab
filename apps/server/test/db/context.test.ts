@@ -38,6 +38,7 @@ const tampered: [string, () => object][] = [
   ['tenant の ID', () => ({ ...ctxA, tenant: { id: b.id } })],
   ['別テナントの tenant', () => ({ ...ctxA, tenant: ctxB.tenant })],
   ['別テナントの db', () => ({ ...ctxA, db: ctxB.db })],
+  ['別テナントの objects', () => ({ ...ctxA, objects: ctxB.objects })],
   ['別テナントの tenant と db', () => ({ ...ctxA, tenant: ctxB.tenant, db: ctxB.db })],
   ['権限', () => ({ ...ctxA, user: { id: ctxA.user.id, permissions: new Set(['bbs.use']) } })],
   ['別テナントの ctx の user', () => ({ ...ctxA, user: ctxB.user })],
@@ -104,7 +105,7 @@ describe('open', () => {
     const base: PublicContext = { ...testContext(), now };
     Object.assign(base, { db: ctxB.db, extra: z.string() });
     const ctx = await cluster.connections.open(a.id, base);
-    expect(Object.keys(ctx).sort()).toEqual(['db', 'log', 'now', 'request', 'tenant']);
+    expect(Object.keys(ctx).sort()).toEqual(['db', 'log', 'now', 'objects', 'request', 'tenant']);
     expect(ctx.now).toBe(now);
     expect(ctx.request).toBe(base.request);
     expect(ctx.db).not.toBe(ctxB.db);

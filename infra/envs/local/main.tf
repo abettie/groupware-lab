@@ -6,6 +6,9 @@ module "storage" {
   require_tls         = false
   force_destroy       = true
   deletion_protection = false
+
+  # 画面の開発 server と ALB。up と app が同じ値を渡す
+  cors_allowed_origins = [var.app_origin, "http://127.0.0.1:${var.alb_http_port}"]
 }
 
 module "database" {
@@ -43,4 +46,6 @@ module "permissions" {
   mail_sender_address        = aws_sesv2_email_identity.sender.email_identity
   mail_configuration_set_arn = aws_sesv2_configuration_set.mail.arn
   restrict_mail_sender       = false
+  # Floci は s3:ObjectCreationOperation を評価できず、分割送信の開始を拒否する
+  restrict_multipart_upload = false
 }
