@@ -6,33 +6,27 @@ import type {
 } from '@groupware-lab/contract/password';
 import { queryOptions } from '@tanstack/react-query';
 import { toApiError } from '../../shared/api/error.ts';
+import { isSideKey } from '../../shared/api/query-client.ts';
+import { postJson, postLogout } from '../../shared/api/request.ts';
 import { clearNotifications } from '../../shared/ui/index.ts';
 
-const jsonHeaders = { 'Content-Type': 'application/json' };
+export const login = async (input: LoginInput) => {
+  await postJson('/api/auth/login', input);
+};
 
-async function post(url: string, body: unknown): Promise<void> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw await toApiError(res);
-}
+export const requestPasswordReset = async (input: RequestPasswordResetInput) => {
+  await postJson('/api/auth/password/forgot', input);
+};
 
-export const login = (input: LoginInput) => post('/api/auth/login', input);
+export const setPassword = async (input: SetPasswordInput) => {
+  await postJson('/api/auth/password/set', input);
+};
 
-export const requestPasswordReset = (input: RequestPasswordResetInput) =>
-  post('/api/auth/password/forgot', input);
+export const changePassword = async (input: ChangePasswordInput) => {
+  await postJson('/api/me/password', input);
+};
 
-export const setPassword = (input: SetPasswordInput) => post('/api/auth/password/set', input);
-
-export const changePassword = (input: ChangePasswordInput) => post('/api/me/password', input);
-
-export async function logout(): Promise<void> {
-  const res = await fetch('/api/auth/logout', { method: 'POST', headers: jsonHeaders });
-  // 401 は session がすでにないので、ログアウトできたとみなす
-  if (!res.ok && res.status !== 401) throw await toApiError(res);
-}
+export const logout = () => postLogout('/api/auth/logout');
 
 async function fetchMe(): Promise<MeOutput> {
   const res = await fetch('/api/me');
@@ -54,7 +48,9 @@ export const meQuery = queryOptions({
     const me = await fetchMe();
     // 別の tab でログインし直すと利用者が替わる。前の人の cache と通知は残さない
     if (previous && identityOf(previous) !== identityOf(me)) {
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== meKey[0] });
+      client.removeQueries({
+        predicate: ({ queryKey }) => queryKey[0] !== meKey[0] && isSideKey(queryKey, 'tenant'),
+      });
       client.getMutationCache().clear();
       clearNotifications();
     }

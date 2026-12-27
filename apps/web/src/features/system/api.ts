@@ -1,0 +1,90 @@
+import { SystemAuditListOutput } from '@groupware-lab/contract/system-audit';
+import {
+  SystemMeOutput,
+  type SetSystemPasswordInput,
+  type SystemLoginInput,
+} from '@groupware-lab/contract/system-auth';
+import {
+  TenantListOutput,
+  TenantOutput,
+  type CreateTenantInput,
+} from '@groupware-lab/contract/tenant';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { toApiError } from '../../shared/api/error.ts';
+import { isSideKey, SYSTEM_KEY } from '../../shared/api/query-client.ts';
+import { postJson, postLogout } from '../../shared/api/request.ts';
+import { clearNotifications } from '../../shared/ui/index.ts';
+
+/** 作成待ちがある間に、一覧を読み直す間隔 */
+export const PROVISIONING_POLL_MS = 10_000;
+
+export const systemLogin = async (input: SystemLoginInput) => {
+  await postJson('/api/system/auth/login', input);
+};
+
+export const setSystemPassword = async (input: SetSystemPasswordInput) => {
+  await postJson('/api/system/auth/password/set', input);
+};
+
+export const systemLogout = () => postLogout('/api/system/auth/logout');
+
+async function getJson(url: string): Promise<unknown> {
+  const res = await fetch(url);
+  if (!res.ok) throw await toApiError(res);
+  return res.json();
+}
+
+const meKey = [SYSTEM_KEY, 'me'] as const;
+
+export const systemMeQuery = queryOptions({
+  queryKey: meKey,
+  queryFn: async ({ client }) => {
+    const previous = client.getQueryData<SystemMeOutput>(meKey);
+    const me = SystemMeOutput.parse(await getJson('/api/system/me'));
+    // 別の tab でログインし直すと管理者が替わる。前の人の cache と通知は残さない
+    if (previous && previous.loginId !== me.loginId) {
+      client.removeQueries({
+        predicate: ({ queryKey }) => queryKey[1] !== meKey[1] && isSideKey(queryKey, 'system'),
+      });
+      client.getMutationCache().clear();
+      clearNotifications();
+    }
+    return me;
+  },
+});
+
+export const tenantsKey = [SYSTEM_KEY, 'tenants'] as const;
+
+export const tenantsQuery = queryOptions({
+  queryKey: tenantsKey,
+  queryFn: async () => TenantListOutput.parse(await getJson('/api/system/tenants')),
+  // 画面が裏にある間は、読み直さない(既定)
+  refetchInterval: (query) =>
+    query.state.data?.items.some((tenant) => tenant.status === 'provisioning')
+      ? PROVISIONING_POLL_MS
+      : false,
+});
+
+export async function createTenant(input: CreateTenantInput): Promise<void> {
+  await postJson('/api/system/tenants', input);
+}
+
+export async function changeTenantStatus(
+  tenant: Pick<TenantOutput, 'id' | 'version'>,
+  operation: 'suspend' | 'resume',
+): Promise<void> {
+  await postJson(`/api/system/tenants/${encodeURIComponent(tenant.id)}/${operation}`, {
+    version: tenant.version,
+  });
+}
+
+export const auditLogsQuery = infiniteQueryOptions({
+  queryKey: [SYSTEM_KEY, 'audit-logs'],
+  queryFn: async ({ pageParam }) => {
+    const query =
+      pageParam === null ? '' : `?${new URLSearchParams({ cursor: pageParam }).toString()}`;
+    return SystemAuditListOutput.parse(await getJson(`/api/system/audit-logs${query}`));
+  },
+  initialPageParam: null as string | null,
+  getNextPageParam: (page) => page.nextCursor,
+});

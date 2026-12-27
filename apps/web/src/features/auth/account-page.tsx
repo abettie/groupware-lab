@@ -3,7 +3,7 @@ import { Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { AppForm, Page, useAppForm } from '../../shared/ui/index.ts';
 import { changePassword, meQuery } from './api.ts';
-import { newPasswordProps, PasswordField } from './password-field.tsx';
+import { newPasswordProps, PasswordField } from '../../shared/auth/password-field.tsx';
 
 function ChangePasswordForm({ loginId }: { loginId: string }) {
   const form = useAppForm({

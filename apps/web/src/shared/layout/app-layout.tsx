@@ -60,7 +60,11 @@ export function AppLayout({
             }}
           />
         )}
-        <Anchor component={Link} to="/" className={classes.logo}>
+        <Anchor
+          component={Link}
+          to={variant === 'system' ? '/system/tenants' : '/'}
+          className={classes.logo}
+        >
           groupware-lab
         </Anchor>
         <Text className={classes.tenant} truncate title={tenantName}>

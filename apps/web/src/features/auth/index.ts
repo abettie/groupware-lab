@@ -1,7 +1,6 @@
 import type { FeatureDefinition } from '../../shared/layout/types.ts';
 
 export { identityOf, meQuery } from './api.ts';
-export { leaveToLogin } from './leave-to-login.ts';
 export { isLoginPath } from './return-path.ts';
 export { UserMenu } from './user-menu.tsx';
 

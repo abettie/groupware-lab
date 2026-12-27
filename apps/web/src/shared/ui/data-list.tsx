@@ -26,6 +26,8 @@ export interface DataListProps<T> {
   columns: readonly (DataListColumn<T> & { key: string })[];
   rowActions?: (item: T) => ReactNode;
   more?: DataListMore;
+  /** 続きを読むボタンの文 */
+  moreLabel?: string;
 }
 
 function useOverflow() {
@@ -119,7 +121,7 @@ function ScrollTable<T>({ label, items, getKey, title, columns, rowActions }: Da
   );
 }
 
-function More({ more }: { more: DataListMore }) {
+function More({ more, label = 'もっと見る' }: { more: DataListMore; label?: string }) {
   const next = () => void more.fetchNextPage();
   if (more.isFetchNextPageError) {
     return (
@@ -133,7 +135,7 @@ function More({ more }: { more: DataListMore }) {
   if (!more.hasNextPage) return null;
   return (
     <Button variant="default" loading={more.isFetchingNextPage} onClick={next}>
-      もっと見る
+      {label}
     </Button>
   );
 }
@@ -143,7 +145,9 @@ export function DataList<T>(props: DataListProps<T>) {
   return (
     <Stack>
       {isMobile ? <Cards {...props} /> : <ScrollTable {...props} />}
-      {props.more && <More more={props.more} />}
+      {props.more && (
+        <More more={props.more} {...(props.moreLabel && { label: props.moreLabel })} />
+      )}
     </Stack>
   );
 }
