@@ -268,7 +268,7 @@ flowchart LR
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 完了 | #36 | #37 |
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 完了 | #28 | #31 |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 完了 | #38、#39 | #40、#41 |
-| T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 進行中 | #44〜#48 | #49、#50 |
+| T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 完了 | #44〜#48 | #49〜#53 |
 | T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
 | T-18 | 組織管理 | ADM-2, ADM-5, NFR-4 | T-17 | T-20 | 未着手 | - | - |
 | T-19 | グループ管理 | ADM-3 | T-17 | T-20 | 未着手 | - | - |
@@ -548,7 +548,6 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（最初のテナント管理者のロールと監査ログ）。
   - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5（招待には `requestPasswordLink` を使う）。
   - T-56 からの引き継ぎ: `query` を使う最初の API を作る前に、query を読み取る共通の部品を見直す（司令塔が担当に直接伝える）。
-  - 進み具合（2026-12-27 16:45 に再開。ユーザーの指示で、T-16 が終わったら次の割り当てを止める）: #44（PR #49）と #45（PR #50）はマージ済み。#46（テナントの API）は worktree `issue-46-tenant-api` で実装済み（未 commit。確認とレビューから再開）。#47（ops の起動。worktree `issue-47-ops-event` は変更なし）と #48（画面）は未着手。再開の資料は司令塔の手元の `tmp/t16-handover/`（git 管理外）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -562,6 +561,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 項目の表示名の対応表と、絞り込みの index。
   - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（無効化と再有効化は `lockUserChange` を通し、同時実行のテストを書く）。
   - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5。メールアドレスの変更と無効化で `revokePasswordLinks` を呼ぶ。呼び忘れと、`requestPasswordLink` を呼ぶ側の回数制限をレビューで確認する。`/me` には T-17 と T-21 が見出しを足す。招待メールにはログイン ID を書く（C-11）。
+  - T-16 からの引き継ぎ: 監査ログの操作 `user.created` と `auth.password_link_requested`、一覧の続きを読む共通の `encodeCursor` / `decodeCursor` を使い、監査ログの表示名を足す。招待のメールの宛先の誤りの直し方をそろえる。`local app` の構成でメールのリンクが開発 server（5273）を指す点を直す（`infra/envs/local/app.tf`）。
 - やらないこと: ユーザーの物理削除、CSV での一括登録（要件にない）。
 - 成果物: 管理画面と API、`docs/design/detail/user-admin.md`。
 - 完了条件: 無効化したユーザーの session がすぐに使えなくなり、過去の投稿や勤怠は残る。
@@ -859,6 +859,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - T-10 からの引き継ぎ: `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、DB pool の 3 変数、API の task role の policy を渡す。ALB への経路を CloudFront に限る。大量の接続による妨害（auth.md 10 章）を踏まえて WAF の要否を決める。
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
   - T-15 からの引き継ぎ: `FILES_BUCKET` を API と worker に渡す。
+  - T-16 からの引き継ぎ: module `ops` を配線する（ARM64、公開 IP、NAT は足さない、npm を通さず node で起動）。[tenant-admin.md](design/detail/tenant-admin.md)。
 - やらないこと: 監視（T-45）、deploy の自動化（T-47）。
 - 成果物: terraform の module、設計書の更新。
 - 完了条件: C-3 の回答を反映している。HTTP でのアクセスが HTTPS に転送される。
@@ -874,6 +875,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - T-10 からの引き継ぎ: 503 も監視の対象にする。
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
   - T-15 からの引き継ぎ: ファイルの転送料の通知と、掃除の job（`storage.purge`）の失敗の監視を含める。
+  - T-16 からの引き継ぎ: 監視の対象に、`system_login_blocked`、`system_tenant_created` / `suspended` / `resumed`、`ops_failed`、`ops_timeout`、`ops_tenant_failed`、`provision_skipped`、EventBridge の rule の `Invocations` / `FailedInvocations`、長く残る作成待ちのテナントを含める。[tenant-admin.md](design/detail/tenant-admin.md)。
 - やらないこと: 外部の監視サービスの導入。
 - 成果物: terraform の module、alarm ごとの対応手順、設計書の更新。
 - 完了条件: C-5 の値を変数で渡せる。alarm の一覧と閾値の理由が設計書にある。
@@ -903,6 +905,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - arm64 の build を扱う。
   - 引き継ぎは [aws-infrastructure.md](design/detail/aws-infrastructure.md) 10 章。
   - `migrate` が失敗したら deploy を必ず止める（共通 DB の検査に落ちても、アプリは使い続けるため）。
+  - T-16 からの引き継ぎ: ops の実行手順、引数が残る場所の確認、rule を無効にして止める方法を手順書に書く。
 - やらないこと: AI による AWS への deploy の実行、terraform apply の自動化。
 - 成果物: deploy の workflow かスクリプト、`docs/design/detail/deploy.md`。
 - 完了条件: dev と prod の違いが設定値だけになっている。prod への反映にはユーザーの操作が必要になっている。
@@ -961,6 +964,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
   - T-10 からの引き継ぎ: 監査ログに残る接続元の IP、ARM での hash の速さ、接続を多数保持されたときの影響を確認する。
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
   - T-15 からの引き継ぎ: [file-storage.md](design/detail/file-storage.md) 8 章の項目（IAM の条件、lifecycle、TLS の強制など）を確認する。
+  - T-16 からの引き継ぎ: EventBridge の rule の role の権限、`PutEvents` の条件、ops の実行時間を確認する（Floci は権限を評価しない）。
 - やらないこと: AI による plan / apply。
 - 成果物: terraform とアプリの修正、結果を記入した Excel、手順書の更新。
 - 完了条件: dev が対象の全項目を実施している。apply 後の plan に差分がない（ユーザーが確認）。
@@ -994,6 +998,7 @@ P4 のタスクでは AWS に対して plan / apply を実行しない。`fmt`�
 
 - 目的: 本人の情報や単純な繰り返しから推測できるパスワードを使えないようにする（C-10、T-13 のレビューの Low）。
 - やること: ログイン ID などを含むだけの値（ID + 数字など）と、短い語の繰り返しを拒否する。再設定、初回設定、ログイン中の変更のすべてに、共通の規則（`apps/server/src/platform/auth/password-policy.ts`）で適用する。利用者に理由が伝わるエラーにする。
+  - T-16 からの引き継ぎ: password-policy の `tenantCode` は省略可能（システム管理者にはテナントがない）。システム管理者のパスワードにも同じ規則を適用する。
 - やらないこと: 文字の種類の強制、定期的な変更の強制、漏えい済みパスワードの外部サービスへの照会、設定済みのパスワードの検査。
 - 成果物: 規則とテスト、`docs/design/detail/auth.md` の更新（12.6 の未対応の記載を直す）。
 - 期限: T-50 の前。
