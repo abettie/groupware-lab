@@ -36,6 +36,13 @@
       "when": 1798332330455,
       "tag": "20261227004530_add_user_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798334052504,
+      "tag": "20261227011412_add_user_tokens",
+      "breakpoints": true
     }
   ]
 }

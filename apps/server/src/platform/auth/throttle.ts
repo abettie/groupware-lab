@@ -4,7 +4,7 @@ import { isIPv6 } from 'node:net';
 import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { ControlDb, ControlTx } from '../db/control.ts';
 import { authThrottles } from './control-schema.ts';
-import type { AuthLimits } from './limits.ts';
+import type { AuthLimits, FixedWindow } from './limits.ts';
 
 export interface ThrottleState {
   readonly attemptCount: number;
@@ -77,6 +77,20 @@ export function countIp(state: ThrottleState, now: Date, limits: AuthLimits['ip'
   };
 }
 
+/** 固定の期間の中の回数。超えた試行は、状態を変えずに拒否する */
+export function countFixedWindow(state: ThrottleState, now: Date, limits: FixedWindow): Count {
+  const base = current(state, now, limits.windowMs);
+  if (base.attemptCount >= limits.maxAttempts) {
+    const rejectedForMs = base.windowStartedAt.getTime() + limits.windowMs - now.getTime();
+    return { state, rejectedForMs, startedBlockMs: null };
+  }
+  return {
+    state: { ...base, attemptCount: base.attemptCount + 1 },
+    rejectedForMs: null,
+    startedBlockMs: null,
+  };
+}
+
 /** IPv6 は、1 つの利用者が /64 を持てるので、まとめて数える */
 export function ipBucket(ipAddress: string | null): string {
   if (ipAddress === null) return 'unknown';
@@ -89,7 +103,7 @@ export function ipBucket(ipAddress: string | null): string {
   return `${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
 }
 
-const keyOf = (kind: 'login_id' | 'ip', value: string) =>
+const keyOf = (kind: 'login_id' | 'ip' | 'reset_login_id' | 'reset_ip', value: string) =>
   createHash('sha256').update(`${kind}\0${value}`).digest();
 
 export interface ThrottleKeys {
@@ -97,13 +111,29 @@ export interface ThrottleKeys {
   readonly ip: Buffer;
 }
 
+/** ID の組が分からない試行(パスワードの設定)は、接続元だけを数える */
+export type AttemptKeys = Pick<ThrottleKeys, 'ip'> & Partial<ThrottleKeys>;
+
+export const ipThrottleKey = (ipAddress: string | null): Buffer => keyOf('ip', ipBucket(ipAddress));
+
 export function throttleKeys(
   { tenantCode, loginId }: { tenantCode: string; loginId: string },
   ipAddress: string | null,
 ): ThrottleKeys {
   return {
     loginId: keyOf('login_id', `${tenantCode}\0${loginId}`),
-    ip: keyOf('ip', ipBucket(ipAddress)),
+    ip: ipThrottleKey(ipAddress),
+  };
+}
+
+/** 再設定の申請は、ログインと別に数える */
+export function resetThrottleKeys(
+  { tenantCode, loginId }: { tenantCode: string; loginId: string },
+  ipAddress: string | null,
+): ThrottleKeys {
+  return {
+    loginId: keyOf('reset_login_id', `${tenantCode}\0${loginId}`),
+    ip: keyOf('reset_ip', ipBucket(ipAddress)),
   };
 }
 
@@ -152,7 +182,7 @@ const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
 /** 試行を数える。拒否する場合も commit する */
 export function countAttempt(
   control: ControlDb,
-  keys: ThrottleKeys,
+  keys: AttemptKeys,
   now: Date,
   limits: AuthLimits,
 ): Promise<Attempt> {
@@ -169,6 +199,8 @@ export function countAttempt(
         ipBlockStarted: ip.startedBlockMs !== null,
       };
     }
+    const ipWindow = ip.state.windowStartedAt;
+    if (!keys.loginId) return { rejected: null, ipWindow, loginBlockSeconds: null };
     const loginState = await lockRow(tx, keys.loginId, now);
     const login = countLoginId(loginState, now, limits.loginId);
     await save(tx, keys.loginId, loginState, login);
@@ -181,9 +213,34 @@ export function countAttempt(
     }
     return {
       rejected: null,
-      ipWindow: ip.state.windowStartedAt,
+      ipWindow,
       loginBlockSeconds: login.startedBlockMs === null ? null : seconds(login.startedBlockMs),
     };
+  });
+}
+
+/** 再設定の申請を数える。拒否する場合は、残りの秒数を返す */
+export function countResetRequest(
+  control: ControlDb,
+  keys: ThrottleKeys,
+  now: Date,
+  limits: AuthLimits['passwordReset'],
+): Promise<{ rejected: 'ip' | 'login_id'; retryAfterSeconds: number } | { rejected: null }> {
+  return control.transaction(async (tx) => {
+    // lock の順は ip、login_id。接続元を超えた場合は、ID の組を数えない
+    const targets = [
+      ['ip', keys.ip, limits.ip],
+      ['login_id', keys.loginId, limits.loginId],
+    ] as const;
+    for (const [kind, key, window] of targets) {
+      const state = await lockRow(tx, key, now);
+      const count = countFixedWindow(state, now, window);
+      await save(tx, key, state, count);
+      if (count.rejectedForMs !== null) {
+        return { rejected: kind, retryAfterSeconds: seconds(count.rejectedForMs) };
+      }
+    }
+    return { rejected: null };
   });
 }
 
@@ -193,7 +250,7 @@ export function countAttempt(
  */
 export async function settleSuccess(
   tx: ControlTx,
-  keys: ThrottleKeys,
+  keys: AttemptKeys,
   ipWindow: Date,
 ): Promise<void> {
   // lock の順は countAttempt と同じ
@@ -207,7 +264,9 @@ export async function settleSuccess(
         gt(authThrottles.attemptCount, 0),
       ),
     );
-  await tx.delete(authThrottles).where(eq(authThrottles.keyHash, keys.loginId));
+  if (keys.loginId) {
+    await tx.delete(authThrottles).where(eq(authThrottles.keyHash, keys.loginId));
+  }
 }
 
 /** 数え直しになる古い行を消す。ほかの処理が使っている行は飛ばす */

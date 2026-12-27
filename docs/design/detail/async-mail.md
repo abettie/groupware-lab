@@ -279,7 +279,6 @@ pg-boss は起動時に schema の版を比べる。migration の後に古い版
 
 | タスク | 内容 |
 |---|---|
-| T-13 | 再設定のメールは、`jobField.loginId` と `handleMailJob` を使い、token の保存は渡された `tx` で行う。ログインの前に登録できるので、登録より前に回数を制限する |
 | T-15 | S3 の object の削除は、定期実行で対象を探し、`handleExternalJob` で消す |
 | T-16 | `redrive-jobs` を監査ログに記録する |
 | T-20、T-21 | メールは 1 人に 1 job とし、`enqueueMany` で登録する。一斉の通知を繰り返せないように、回数を制限する |

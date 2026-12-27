@@ -1,18 +1,32 @@
 import { MeOutput, type LoginInput } from '@groupware-lab/contract/auth';
+import type {
+  ChangePasswordInput,
+  RequestPasswordResetInput,
+  SetPasswordInput,
+} from '@groupware-lab/contract/password';
 import { queryOptions } from '@tanstack/react-query';
 import { toApiError } from '../../shared/api/error.ts';
 import { clearNotifications } from '../../shared/ui/index.ts';
 
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
-export async function login(input: LoginInput): Promise<void> {
-  const res = await fetch('/api/auth/login', {
+async function post(url: string, body: unknown): Promise<void> {
+  const res = await fetch(url, {
     method: 'POST',
     headers: jsonHeaders,
-    body: JSON.stringify(input),
+    body: JSON.stringify(body),
   });
   if (!res.ok) throw await toApiError(res);
 }
+
+export const login = (input: LoginInput) => post('/api/auth/login', input);
+
+export const requestPasswordReset = (input: RequestPasswordResetInput) =>
+  post('/api/auth/password/forgot', input);
+
+export const setPassword = (input: SetPasswordInput) => post('/api/auth/password/set', input);
+
+export const changePassword = (input: ChangePasswordInput) => post('/api/me/password', input);
 
 export async function logout(): Promise<void> {
   const res = await fetch('/api/auth/logout', { method: 'POST', headers: jsonHeaders });

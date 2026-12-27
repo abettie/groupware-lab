@@ -1,6 +1,7 @@
 // すべての API について、テナントの分離を確かめる(case は isolation/{機能}.ts)
 import { readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { tenantJobs } from '../src/entry/jobs.ts';
 import { apiRoutes } from '../src/entry/routes.ts';
 import exempt from './isolation/exempt.ts';
 import { createTestTenants } from './support/cluster.ts';
@@ -23,7 +24,8 @@ it('別のテナントのデータを、どの API からも参照、変更で�
   try {
     const failures = await checkIsolation(
       { routes: apiRoutes, definitions, exempt },
-      async () => (cluster = await createTestTenants(2)),
+      // API が登録する job の queue も作る
+      async () => (cluster = await createTestTenants(2, { tenant: tenantJobs })),
     );
 
     expect(failures).toEqual([]);

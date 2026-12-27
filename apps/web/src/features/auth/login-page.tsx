@@ -90,6 +90,15 @@ export function LoginPage() {
     <Page title="ログイン">
       {/* URL が変わったら、入力を作り直す */}
       <LoginForm key={urlTenantCode ?? ''} urlTenantCode={urlTenantCode} />
+      <Anchor
+        component={Link}
+        to="/password/forgot"
+        display="inline-flex"
+        mih="2.75rem"
+        style={{ alignItems: 'center', alignSelf: 'flex-start' }}
+      >
+        パスワードを忘れた場合
+      </Anchor>
     </Page>
   );
 }

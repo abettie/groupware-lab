@@ -4,6 +4,10 @@ const exempt: Record<string, string> = {
   // 1 つの API につき 1 行を、path の順に足す
   'POST /api/auth/login':
     '認証の前に、テナントコードで接続先を選ぶ。別のテナントに入れないことは test/db/auth.test.ts で確かめる',
+  'POST /api/auth/password/forgot':
+    '認証の前に、テナントコードで接続先を選ぶ。応答はテナントとユーザーの有無によらず同じで、データを返さない',
+  'POST /api/auth/password/set':
+    '認証の前に、テナントコードで接続先を選ぶ。そのテナントにない token は使えないことを test/db/password-set.test.ts で確かめる',
 };
 
 export default exempt;

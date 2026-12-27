@@ -6,7 +6,7 @@ import type { TenantJobHandler } from '../../src/platform/jobs/index.ts';
 import type { JobFields, JobInput } from '../../src/platform/jobs/define.ts';
 import { runTenantJob } from '../../src/platform/jobs/run.ts';
 import { renderMail, type Mailer } from '../../src/platform/mail/index.ts';
-import { withUser, type UserContext } from '../../src/platform/tenant/index.ts';
+import { withUser, type TenantContext, type UserContext } from '../../src/platform/tenant/index.ts';
 import type { TestTenant } from './cluster.ts';
 import { testContext } from './context.ts';
 import {
@@ -54,7 +54,10 @@ const APP_ORIGIN = 'https://groupware.example.com';
 
 interface Actor {
   readonly tenant: TestTenant;
+  /** setup が使う */
   readonly ctx: UserContext;
+  /** job の実行に使う。本番の worker と同じで、ログイン中の人はいない */
+  readonly jobCtx: TenantContext;
 }
 
 /** 1 回実行し、失敗したかと、送ろうとしたメールを返す */
@@ -68,7 +71,7 @@ async function execute(handler: TenantJobHandler, actor: Actor, data: unknown) {
   };
   let error: unknown;
   try {
-    await runTenantJob(handler, actor.ctx, data, {
+    await runTenantJob(handler, actor.jobCtx, data, {
       mailer,
       signal: new AbortController().signal,
     });
@@ -200,6 +203,7 @@ export async function checkJobIsolation(
     return {
       tenant,
       ctx: withUser(ctx, { id: randomUUID(), permissions: new Set(permissions) }),
+      jobCtx: ctx,
     };
   };
   for (const { definition, testCase } of cases) {
