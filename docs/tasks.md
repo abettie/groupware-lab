@@ -241,6 +241,7 @@ flowchart LR
 - pg-boss の version を上げるときは、async-mail.md 8 章の手順（migration の先頭の検査 SQL）に必ず従う。
 - この PC（WSL）の時計は約 31 秒ごとに約 1.2 秒戻っていたが（T-14 で計測）、2026-12-27 に `systemd-timesyncd` を無効にした後は、105 秒の計測で一度も戻らなかった。作成順に頼るテストがまれに失敗する場合は、時計を測り直す。
 - API を足すタスクは、権限名を手で書いた一覧（`apps/server/src/entry/routes.test.ts`）に 1 行足す（[認可の設計](design/detail/authorization.md)、T-12）。
+- パスワードを受け取る API には `smallBody: true` を付ける（付け忘れは検査で見つからない）。URL の入力は `z.url()` を直接使わず、`HttpUrl` を使う（[API の規約](design/api-conventions.md) 3 章、T-56）。
 - `apps/server/src/entry` では `process.exit` を直接呼ばず、`exitAfterLog` を使う（T-54）。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
@@ -267,7 +268,7 @@ flowchart LR
 | T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 完了 | #36 | #37 |
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 完了 | #28 | #31 |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 完了 | #38、#39 | #40、#41 |
-| T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 未着手 | - | - |
+| T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 進行中 | - | - |
 | T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
 | T-18 | 組織管理 | ADM-2, ADM-5, NFR-4 | T-17 | T-20 | 未着手 | - | - |
 | T-19 | グループ管理 | ADM-3 | T-17 | T-20 | 未着手 | - | - |
@@ -307,7 +308,7 @@ flowchart LR
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
 | T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 完了 | #32 | #33 |
 | T-55 | 推測されやすいパスワードの拒否 | AUT-3, NFR-2 | T-13 | 不可 | 未着手 | - | - |
-| T-56 | 入力の検査の見直し | NFR-2 | T-13 | 不可 | 進行中 | - | - |
+| T-56 | 入力の検査の見直し | NFR-2 | T-13 | 不可 | 完了 | #42 | #43 |
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
@@ -546,6 +547,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
   - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（最初のテナント管理者のロールと監査ログ）。
   - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5（招待には `requestPasswordLink` を使う）。
+  - T-56 からの引き継ぎ: `query` を使う最初の API を作る前に、query を読み取る共通の部品を見直す（司令塔が担当に直接伝える）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
