@@ -1,23 +1,33 @@
+import type { Permission } from '@groupware-lab/contract/common/permission';
 import { describe, expect, it } from 'vitest';
 import { apiRoutes } from './routes.ts';
 
+/** 権限名を使う API と、その権限。選び間違い(全員が持つ権限を付けるなど)を見つける */
+const withPermission: Record<string, Permission> = {
+  'PUT /api/users/:userId/roles': 'user.manage',
+};
+
 /** 権限名を使わない API。足すときは、権限が要らない理由を書く */
-const withoutPermission: Record<string, [access: string, reason: string]> = {
-  'POST /api/auth/login': ['public', 'ログインする前に呼ぶ'],
-  'POST /api/auth/logout': ['signed_in', '自分の session を消すだけ'],
-  'GET /api/me': ['signed_in', '自分の情報と権限を返すだけ'],
+const withoutPermission: Record<string, { access: string; reason: string }> = {
+  'POST /api/auth/login': { access: 'public', reason: 'ログインする前に呼ぶ' },
+  'POST /api/auth/logout': { access: 'signed_in', reason: '自分の session を消すだけ' },
+  'GET /api/me': { access: 'signed_in', reason: '自分の情報と権限を返すだけ' },
 };
 
 describe('apiRoutes', () => {
-  it('権限名を使わない API は、理由を書いた一覧のとおり', () => {
+  it('すべての API の access が、手書きの一覧のとおり', () => {
     const actual = Object.fromEntries(
-      apiRoutes.flatMap(({ method, path, access }) =>
-        typeof access === 'string' ? [[`${method.toUpperCase()} ${path}`, access]] : [],
+      apiRoutes.map(({ method, path, access }) => [
+        `${method.toUpperCase()} ${path}`,
+        typeof access === 'string' ? access : access.permission,
+      ]),
+    );
+    const expected = {
+      ...withPermission,
+      ...Object.fromEntries(
+        Object.entries(withoutPermission).map(([name, { access }]) => [name, access]),
       ),
-    );
-    const expected = Object.fromEntries(
-      Object.entries(withoutPermission).map(([name, [access]]) => [name, access]),
-    );
+    };
 
     expect(actual).toEqual(expected);
   });

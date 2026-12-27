@@ -73,11 +73,14 @@ export const updateRolesRoute = defineRoute({
 
 // service.ts
 await ctx.db.transaction(async (tx) => {
-  const before = await replaceRoles(ctx, tx, userId, input.roles);
+  // lock と version の確認は省略。全体は platform/auth/user-roles.ts
+  // …
+  if (removed.length === 0 && added.length === 0) return current; // 変わらなければ記録しない
+  // …
   await recordAudit(ctx, tx, {
     action: 'user.role_changed',
-    targetId: userId,
-    detail: { roles: { before, after: input.roles } },
+    targetId: target.id,
+    detail: { roles: { before, after } },
   });
 });
 ```

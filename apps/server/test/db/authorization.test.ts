@@ -1,17 +1,17 @@
 // ロールによる認可と、ロールを置き換える API を、本物の DB と createApp + createAuth で確かめる
 import { randomUUID } from 'node:crypto';
 import type { AssignableRole, Permission } from '@groupware-lab/contract/common/permission';
-import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { apiRoutes } from '../../src/entry/routes.ts';
 import { tenantAppUser } from '../../src/platform/db/internal.ts';
 import { defineRoute, type AnyRoute } from '../../src/platform/http/define-route.ts';
-import { opsPasswordName, tenantPasswordName } from '../../src/platform/secrets/index.ts';
+import { tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import { addUser, createAuthFixture, fakeHasher, type AuthFixture } from '../support/auth.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { codeOf } from '../support/errors.ts';
 import { snapshot } from '../support/isolation.ts';
+import { holdUserChangeLock, waitForLockWaiters } from '../support/user-change-lock.ts';
 
 /** auth-and-permissions.md 5.2 の表を手で書いたもの。実装の表からは作らない */
 const memberPermissions: Permission[] = [
@@ -222,6 +222,20 @@ describe('PUT /api/users/:userId/roles', () => {
     expect(await rolesOf(target.id)).toEqual(['announcer']);
   });
 
+  it.each([
+    ['無効な人', { disabled: true }],
+    ['招待中の人', { invited: true }],
+  ])('%sからも、テナント管理者を外せる', async (_, state) => {
+    const admin = await signedIn(['tenant_admin']);
+    const target = await addUser(a, { hasher, roles: ['tenant_admin'], ...state });
+
+    const res = await replace(admin, target.id, { roles: [], version: 1 });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ roles: [], version: 2 });
+    expect(await rolesOf(target.id)).toEqual([]);
+  });
+
   /** request の前後で、両方のテナントの users と user_roles が変わらないことを確かめる */
   async function rejected(status: number, request: () => Promise<Response>) {
     const state = () =>
@@ -291,35 +305,6 @@ describe('PUT /api/users/:userId/roles', () => {
 });
 
 describe('同時の変更', () => {
-  /** 別の接続で、ロールの変更の lock を先に取る */
-  async function holdLock() {
-    const password = (await cluster.env.secrets.get(opsPasswordName)) ?? '';
-    const holder = await cluster.connect({
-      user: cluster.env.names.opsUser,
-      password,
-      database: a.database,
-    });
-    await holder.query('BEGIN');
-    await holder.query(`SELECT pg_advisory_xact_lock(hashtext('groupware-lab:user-change'))`);
-    return holder;
-  }
-
-  async function waitForWaiters(holder: pg.Client, count: number) {
-    await expect
-      .poll(
-        async () => {
-          const result = await holder.query<{ count: number }>(
-            `SELECT count(*)::int AS count FROM pg_locks
-             WHERE locktype = 'advisory' AND NOT granted
-               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-          );
-          return result.rows[0]?.count;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(count);
-  }
-
   const activeAdmins = async () =>
     (
       await a.ops.query<{ id: string }>(
@@ -332,13 +317,13 @@ describe('同時の変更', () => {
     await a.ops.query('DELETE FROM user_roles');
     const first = await signedIn(['tenant_admin']);
     const second = await signedIn(['tenant_admin']);
-    const holder = await holdLock();
+    const holder = await holdUserChangeLock(cluster, a);
 
     const requests = Promise.all([
       replace(first, second.id, { roles: [], version: 1 }),
       replace(second, first.id, { roles: [], version: 1 }),
     ]);
-    await waitForWaiters(holder, 2);
+    await waitForLockWaiters(holder, 2);
     await holder.query('COMMIT');
     const [one, two] = await requests;
 
@@ -352,10 +337,10 @@ describe('同時の変更', () => {
   ])('lock を待つ間に、操作する人が%s場合は %i', async (_, status, change) => {
     const admin = await signedIn(['tenant_admin']);
     const target = await addUser(a, { hasher });
-    const holder = await holdLock();
+    const holder = await holdUserChangeLock(cluster, a);
 
     const request = replace(admin, target.id, { roles: ['announcer'], version: 1 });
-    await waitForWaiters(holder, 1);
+    await waitForLockWaiters(holder, 1);
     await holder.query(change, [admin.id]);
     await holder.query('COMMIT');
 

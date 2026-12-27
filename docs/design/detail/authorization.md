@@ -46,10 +46,10 @@ export const publishRoute = defineRoute({
 ```
 
 - 使う権限名は 3 章の表にある。新しい権限が必要なら、[認証・認可](../auth-and-permissions.md) 5.2、3 章の表、`common/permission.ts` の表、テストの期待値の 4 つを同じ PR で直す。
-- 権限名を使わない `signed_in` と `public` は、`entry/routes.test.ts` の一覧に理由を書く。書かないとテストが失敗する。
+- API を足したら、`entry/routes.test.ts` の一覧にも権限名を 1 行書く。`signed_in` と `public` には理由も書く。書かないか、`access` と違うとテストが失敗する。
 - 権限があっても、すべての行を使えるわけではない。行ごとの判定は、機能の `policy.ts` に書く（[認証・認可](../auth-and-permissions.md) 6.4）。
 - `policy.ts` で「管理者も可」を判定するときは、ロール名ではなく権限名で `ctx.user.permissions.has('user.manage')` のように調べる。ロールは context に入れていない。
-- 未ログインの 401 と、権限のないロールの 403 は、`test/db/authorization.test.ts` がすべての API について自動で調べる。機能ごとに書かなくてよい。
+- 未ログインの 401 と、権限のないロールの 403 は、共通のテストがすべての API について自動で調べる（7 章）。機能ごとに書かなくてよい。
 
 ### 2.2 画面
 
@@ -162,7 +162,7 @@ sequenceDiagram
 | `access` を書かない、権限名を間違える | 型チェック |
 | 型を避けて、`access` を省く、空にする、未知の値にする | 起動時（`defineRoute` の検査） |
 | `defineRoute` を使わずに `/api` を足す | lint、起動時 |
-| 権限名が必要な API を `signed_in` や `public` にする | `entry/routes.test.ts`（理由の一覧と一致しない） |
+| 権限名を選び間違える、権限名が必要な API を `signed_in` や `public` にする | `entry/routes.test.ts`（手で書いた一覧と一致しない）。一覧も同じ誤りなら見つからないので、レビューで 3 章の表と照合する |
 | 表の内容を変える | 表の期待値を手で書いたテスト（単体と DB） |
 | メニューの `permission` を書かない | 型チェック |
 
@@ -171,7 +171,7 @@ sequenceDiagram
 | 確かめること | 場所 |
 |---|---|
 | 17 の権限 × ロールの 4 通りの組み合わせの、許可と拒否 | `common/permission.test.ts`、`test/db/authorization.test.ts`（本物の session と DB） |
-| すべての API の、未ログインの 401 と、権限のないロールの 403 | `test/db/authorization.test.ts` |
+| すべての API の、未ログインの 401 と、権限のないロールの 403 | `test/db/authorization.test.ts`、`signed_in` の API の 401 は `test/db/auth.test.ts` |
 | 付与と取り消しが、既存の session の次の request から効く | 同じ |
 | 2 人の管理者が互いのロールを同時に外しても、1 人が残る | 同じ。lock を待つ状態を作ってから、同時に進める |
 | 別のテナントのユーザーのロールを変えられない | 同じ、`test/isolation/auth.ts` |
@@ -190,6 +190,6 @@ sequenceDiagram
 
 | タスク | 内容 |
 |---|---|
-| T-16 | 最初のテナント管理者には、ops が `users` と同じ transaction で `user_roles` に `tenant_admin` を入れる（`platform/ops/seed.ts` が例）。最初の 1 人には操作する人がいないので、API は使えない。`/api/system/` の API は、`access: 'system_admin'` にする |
-| T-17 | ロールの割り当て画面は 5 章の API を使う。一覧か詳細の API で、今のロールと `version` を返す。無効化は 2.3 による。再有効化も同じ関数を使う |
+| T-16 | 最初のテナント管理者には、ops が `users` と同じ transaction で `user_roles` に `tenant_admin` を入れる（`platform/ops/seed.ts` が例）。最初の 1 人には操作する人がいないので、API は使えない。付与は監査ログに残す（経路は[監査ログ](audit-log.md) 7 章で決める）。`seed` は local 専用で記録しないので、この点は例にしない。`/api/system/` の API は、`access: 'system_admin'` にする |
+| T-17 | ロールの割り当て画面は 5 章の API を使う。一覧か詳細の API で、今のロールと `version` を返す。無効化は 2.3 による。再有効化も同じ関数を使う。**「無効化とロールの変更」「無効化どうし」を同時に行っても管理者が残るテストを必ず書く**（lock を待たせる部品は `test/support/user-change-lock.ts`）。`lockUserChange` を呼び忘れても、lint では見つからないためである |
 | T-20 など | 5.2 の権限名を使う。通知とポータルは `signed_in` とし、理由の一覧に足す |
