@@ -307,7 +307,7 @@ flowchart LR
 | T-53 | prod 環境の構築、復元の検証、最終整理 | INF-1, INF-3, NFR-1, NFR-5, NFR-7, NFR-10, NFR-11, NFR-13 | T-52 | 不可 | 未着手 | - | - |
 | T-54 | ログの出力先が消えたときに終了しない問題の修正 | NFR-10 | T-14 | 不可 | 完了 | #32 | #33 |
 | T-55 | 推測されやすいパスワードの拒否 | AUT-3, NFR-2 | T-13 | 不可 | 未着手 | - | - |
-| T-56 | 入力の検査の見直し | NFR-2 | T-13 | 不可 | 未着手 | - | - |
+| T-56 | 入力の検査の見直し | NFR-2 | T-13 | 不可 | 進行中 | - | - |
 
 table を追加する PR は、migration の `_journal.json` が必ず競合する。1 つずつマージし、後の PR は rebase して作り直す。table、API、分離テストの追加方法は [tenant-isolation.md](design/detail/tenant-isolation.md) 2 章に従う。
 
