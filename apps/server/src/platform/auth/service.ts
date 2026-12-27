@@ -1,5 +1,4 @@
 // ログイン、ログアウト、request ごとの認証(docs/design/auth-and-permissions.md 2〜3 章)
-import { randomBytes } from 'node:crypto';
 import type { LoginInput, MeOutput } from '@groupware-lab/contract/auth';
 import { permissionsOf } from '@groupware-lab/contract/common/permission';
 import { eq } from 'drizzle-orm';
@@ -11,6 +10,7 @@ import {
   type TenantContext,
   type UserContext,
 } from '../tenant/index.ts';
+import { sessions } from './control-schema.ts';
 import type { HashTicket } from './hash-limiter.ts';
 import type { AuthRuntime } from './runtime.ts';
 import { userCredentials } from './schema/credentials.ts';
@@ -44,11 +44,7 @@ export interface AuthService {
 const invalidCredentials = () => new AppError('invalid_credentials');
 
 export function createAuthService(runtime: AuthRuntime): AuthService {
-  const { control, loginControl, connections, limits, hasher, openTenant } = runtime;
-  // 該当者がいない場合にも同じ計算をするための hash
-  const dummy = hasher.hash(randomBytes(32).toString('base64url'));
-  // 失敗は、使うときに分かる
-  dummy.catch(() => undefined);
+  const { control, loginControl, connections, limits, openTenant, verifyPassword } = runtime;
 
   async function verifyInTenant(
     ticket: HashTicket,
@@ -66,8 +62,7 @@ export function createAuthService(runtime: AuthRuntime): AuthService {
       .leftJoin(userCredentials, eq(userCredentials.userId, users.id))
       .where(eq(users.loginId, loginId));
     // 該当者なし、招待中、無効でも、必ず 1 回だけ同じ計算をする
-    const passwordHash = user?.passwordHash ?? (await dummy);
-    const matched = await ticket.run(() => hasher.verify(passwordHash, password));
+    const matched = await verifyPassword(ticket, user?.passwordHash, password);
     const stamp = user?.sessionStamp ?? null;
     const session =
       user && matched && user.passwordHash !== null && stamp !== null && user.disabledAt === null
@@ -130,7 +125,7 @@ export function createAuthService(runtime: AuthRuntime): AuthService {
       await deleteStaleThrottles(tx, ctx.now, limits);
       return created;
     });
-    setSessionCookie(cookies, token, limits);
+    setSessionCookie(cookies, token, limits.session);
   }
 
   async function attemptLogin(
@@ -145,8 +140,7 @@ export function createAuthService(runtime: AuthRuntime): AuthService {
       const attempt = await runtime.countAttempt(ctx, keys);
       const tenantCtx = await openTenant(ctx, input.tenantCode);
       if (!tenantCtx) {
-        const passwordHash = await dummy;
-        await ticket.run(() => hasher.verify(passwordHash, input.password));
+        await verifyPassword(ticket, undefined, input.password);
         ctx.log.info('login_unknown_tenant');
         throw invalidCredentials();
       }
@@ -215,7 +209,7 @@ export function createAuthService(runtime: AuthRuntime): AuthService {
       if (!user || user.disabledAt !== null || user.sessionStamp !== session.sessionStamp) {
         return undefined;
       }
-      await touchSession(control, session, ctx.now, limits);
+      await touchSession(control, sessions, session, ctx.now, limits.session);
       const assigned = rows.flatMap(({ role }) => (role === null ? [] : [role]));
       return withUser(tenantCtx, { id: session.userId, permissions: permissionsOf(assigned) });
     },

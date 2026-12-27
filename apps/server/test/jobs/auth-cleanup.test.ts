@@ -5,6 +5,7 @@ import { runControlJob } from '../../src/platform/jobs/run.ts';
 import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { testContext } from '../support/context.ts';
+import { createTestMailer } from '../support/jobs.ts';
 
 let cluster: TestCluster;
 let tenants: TestTenant[];
@@ -26,8 +27,15 @@ async function run() {
     control: cluster.control,
   });
   const [handler] = authControlJobs;
-  if (!handler) throw new Error('job がありません');
-  await runControlJob(handler, ctx, {});
+  await runControlJob(
+    handler,
+    ctx,
+    {},
+    {
+      mailer: createTestMailer().mailer,
+      signal: new AbortController().signal,
+    },
+  );
 }
 
 async function addSessions(tenant: TestTenant, label: string, expiresAt: string, count: number) {

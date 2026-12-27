@@ -170,7 +170,7 @@ flowchart LR
 | タスク | 内容 |
 |---|---|
 | T-16、T-17 | 初回のパスワードの設定（招待）は、12.5 の部品を使う |
-| T-16 | `authenticateSystem` と `withSystemAdmin` を使う。cookie は `HostCookies` に別の名前で足す。hash の枠は process に 1 つだけにし、テナントのログインと共有する。画面の 401 での移動先を、`/system` の下では `/system/login` に分ける |
+| T-16 | 画面の 401 での移動先を、`/system` の下では `/system/login` に分ける（API は[システム管理](tenant-admin.md) 3 章） |
 | T-44 | API の task に `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、`DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX`（[基本設計書](../basic-design.md) 4.4）を渡す。CloudFront と ALB は、`X-Forwarded-For` に追記する既定の設定のままにする。接続元ごとの rate 制限（WAF）の要否と費用を検討する。`infra/modules/api` の `task_policy_arn` に、`permissions` module の API 用の policy を渡す |
 | T-52 | 実際の CloudFront と ALB で、記録される IP が利用者のものになることと、偽の `X-Forwarded-For` が効かないことを確認する。ARM での hash の速さを測る。本文を送り切らない接続と、応答の後の接続を多数保持したときの影響を確かめる |
 

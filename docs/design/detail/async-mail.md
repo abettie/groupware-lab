@@ -61,7 +61,7 @@ await ctx.db.transaction(async (tx) => {
 
 - `data` に使えるのは `jobField` の部品（`id`、`ids`、`flag`、`count`、`instant`、`date`、`oneOf`、`loginId`）だけ。`loginId` は、パスワードの再設定の申請だけに使う。
 - 1 件なら `enqueue(ctx, tx, job, data)`。実行を遅らせるには、最後の引数に `{ startAfter: 日時 }` を渡す。
-- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。実例は `platform/auth/jobs.ts`（期限切れの session などを 10 分ごとに消す）。
+- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。メールを送る場合は `handleControlMailJob` を使う（動きは `handleMailJob` と同じ）。実例は `platform/auth/jobs.ts`（期限切れの session などを 10 分ごとに消す）と `platform/auth/system/jobs.ts`。
 
 ### 2.2 処理を書く
 
@@ -199,6 +199,7 @@ npm run ops -- redrive-jobs <テナント ID | control> [job 名]   # 原因を�
 ```
 
 - 表示するのは、job の名前、ID、日時、error の名前と code だけ。job の data と、error の message は表示も保存もしない。原因は、ログを `jobId` で探す。
+- 戻した件数は、共通 DB の監査ログ（`ops.jobs_redriven`）に残る。
 - メールの job を戻すと、すでに届いている人にもう一度届くことがある。
 
 | ログの `event` | 内容 |
@@ -279,7 +280,6 @@ pg-boss は起動時に schema の版を比べる。migration の後に古い版
 
 | タスク | 内容 |
 |---|---|
-| T-16 | `redrive-jobs` を監査ログに記録する |
 | T-20、T-21 | メールは 1 人に 1 job とし、`enqueueMany` で登録する。一斉の通知を繰り返せないように、回数を制限する |
 | T-44 | `infra/modules/worker` を dev と prod に配線する。`MAIL_FROM` に `module.mail` の `sender_address`、`APP_ORIGIN` に `https://{domain}` を渡す。configuration set は identity の既定が使われるので、渡さなくてよい。`restrict_mail_sender` は既定（true）のままにする |
 | T-45 | `job_status` から、`deadLetterCount` と `oldestReadySeconds` を通知の条件にする。worker の log group は `/ecs-worker/gwlab` |

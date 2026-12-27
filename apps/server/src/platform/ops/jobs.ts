@@ -1,8 +1,10 @@
 // queue の反映と、失敗した job の確認と戻し。ops の接続を使う
 import type pg from 'pg';
+import { recordControlAudit } from '../audit/index.ts';
 import { isTenantId, tenantDatabaseName } from '../db/internal.ts';
 import { listDeadJobs, redriveDeadJobs, type DeadJob, type ExecuteSql } from '../jobs/index.ts';
 import { withOps } from './connect.ts';
+import { withOpsControl } from './context.ts';
 import type { OpsEnvironment } from './environment.ts';
 
 export const sqlOf =
@@ -46,5 +48,18 @@ export async function redriveJobs(
   }
   const found = (await jobTargets(env)).find((candidate) => candidate.target === target);
   if (!found) throw new Error('テナントがありません');
-  return withOps(env, found.database, (client) => redriveDeadJobs(sqlOf(client), jobName));
+  const count = await withOps(env, found.database, (client) =>
+    redriveDeadJobs(sqlOf(client), jobName),
+  );
+  await withOpsControl(env, (ctx) =>
+    ctx.control.transaction((tx) =>
+      recordControlAudit(ctx, tx, {
+        action: 'ops.jobs_redriven',
+        targetId: target === CONTROL_TARGET ? null : target,
+        detail: { count },
+        actor: 'ops',
+      }),
+    ),
+  );
+  return count;
 }

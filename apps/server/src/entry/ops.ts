@@ -3,11 +3,14 @@ import { loadOpsConfigFromProcess, type OpsConfig } from '../platform/config/ind
 import {
   bootstrap,
   createOpsEnvironment,
+  createSystemAdmin,
   deadJobs,
   describeOpsError,
+  disableSystemAdmin,
   migrateAll,
   provisionPendingTenants,
   redriveJobs,
+  resetSystemAdmin,
   seed,
   type Failure,
   type OpsEnvironment,
@@ -86,6 +89,33 @@ const commands = new Map<string, Command>([
       process.stdout.write(`${table.map((row) => row.join('\t')).join('\n')}\n`);
     },
   ],
+  // ログイン ID とメールアドレスは、log に出さない
+  [
+    'system-admin-create',
+    async (env, _config, [loginId, email]) => {
+      if (loginId === undefined || email === undefined) {
+        throw new Error('使い方: system-admin-create <ログイン ID> <メールアドレス>');
+      }
+      const systemAdminId = await createSystemAdmin(env, { loginId, email });
+      log.info('system_admin_created', { systemAdminId });
+    },
+  ],
+  [
+    'system-admin-reset',
+    async (env, _config, [loginId]) => {
+      if (loginId === undefined) throw new Error('使い方: system-admin-reset <ログイン ID>');
+      const systemAdminId = await resetSystemAdmin(env, loginId);
+      log.info('system_admin_link_requested', { systemAdminId });
+    },
+  ],
+  [
+    'system-admin-disable',
+    async (env, _config, [loginId]) => {
+      if (loginId === undefined) throw new Error('使い方: system-admin-disable <ログイン ID>');
+      const { systemAdminId, changed } = await disableSystemAdmin(env, loginId);
+      log.info('system_admin_disabled', { systemAdminId, changed });
+    },
+  ],
 ]);
 
 const command = commands.get(process.argv[2] ?? '');
@@ -101,6 +131,7 @@ if (!command) {
         server: config.db,
         secrets: createSsmSecretStore(config.aws),
         appDirectory: fileURLToPath(new URL('../..', import.meta.url)),
+        log,
         jobs: {
           tenant: tenantJobs.map(({ job }) => job),
           control: controlJobs.map(({ job }) => job),

@@ -21,6 +21,13 @@ const withoutPermission: Record<string, { access: string; reason: string }> = {
     access: 'signed_in',
     reason: '自分の添付前の送信を取り消すだけ',
   },
+  'POST /api/system/auth/login': { access: 'public', reason: 'ログインする前に呼ぶ' },
+  'POST /api/system/auth/logout': { access: 'system_admin', reason: '自分の session を消すだけ' },
+  'GET /api/system/me': { access: 'system_admin', reason: '自分の情報を返すだけ' },
+  'POST /api/system/auth/password/set': {
+    access: 'public',
+    reason: 'メールの token で本人を確かめる',
+  },
 };
 
 describe('apiRoutes', () => {
@@ -41,9 +48,12 @@ describe('apiRoutes', () => {
     expect(actual).toEqual(expected);
   });
 
-  it('ログイン中のパスワードの変更は、body を小さくする', () => {
-    const route = apiRoutes.find(({ path }) => path === '/api/me/password');
+  it.each(['/api/me/password', '/api/system/auth/login', '/api/system/auth/password/set'])(
+    'パスワードを受け取る %s は、body を小さくする',
+    (target) => {
+      const route = apiRoutes.find(({ path }) => path === target);
 
-    expect(route).toHaveProperty('smallBody', true);
-  });
+      expect(route).toHaveProperty('smallBody', true);
+    },
+  );
 });

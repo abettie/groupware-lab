@@ -8,6 +8,8 @@ import { passwordChangedMail } from './mails.ts';
 import { issuePasswordLink } from './password-links.ts';
 import { users } from './schema.ts';
 import { deleteExpiredSessions } from './sessions.ts';
+import { systemSessions } from './system/control-schema.ts';
+import { systemAuthControlJobs } from './system/jobs.ts';
 import { deleteStaleThrottles } from './throttle.ts';
 
 const limits = { ...defaultAuthLimits, cleanupBatch: 1000 };
@@ -35,9 +37,13 @@ export const authControlJobs = [
   handleControlJob(authCleanupJob, async (ctx, tx) => {
     const expiredLogins = await drain(() => deleteExpiredSessions(tx, ctx.now, limits));
     const staleThrottles = await drain(() => deleteStaleThrottles(tx, ctx.now, limits));
-    ctx.log.info('auth_cleanup', { expiredLogins, staleThrottles });
+    const expiredSystemLogins = await drain(() =>
+      deleteExpiredSessions(tx, ctx.now, limits, systemSessions),
+    );
+    ctx.log.info('auth_cleanup', { expiredLogins, expiredSystemLogins, staleThrottles });
   }),
-];
+  ...systemAuthControlJobs,
+] as const;
 
 export const authTenantJobs = [
   // 申請の API は該当者を調べないので、ここで探す

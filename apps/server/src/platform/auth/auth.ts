@@ -8,6 +8,8 @@ import { createPasswordService } from './passwords.ts';
 import { bindRequest } from './request-binding.ts';
 import { createAuthRuntime } from './runtime.ts';
 import { createAuthService } from './service.ts';
+import { createSystemPasswordService } from './system/passwords.ts';
+import { createSystemAuthService } from './system/service.ts';
 
 export interface AuthOptions {
   readonly control: ControlDb;
@@ -34,13 +36,17 @@ export function createAuth({
     limits: { ...defaultAuthLimits, ...limits },
   });
   const service = createAuthService(runtime);
-  const passwords = createPasswordService(runtime, createPasswordPolicy());
+  const policy = createPasswordPolicy();
+  const passwords = createPasswordService(runtime, policy);
+  const system = {
+    service: createSystemAuthService(runtime),
+    passwords: createSystemPasswordService(runtime, policy),
+  };
   return {
     startRequest: ({ context, cookies }) => {
-      bindRequest(context.request, { service, passwords, cookies });
+      bindRequest(context.request, { service, passwords, system, cookies });
     },
     authenticateUser: ({ context, cookies }) => service.authenticate(context, cookies),
-    // システム管理者のログインは T-16
-    authenticateSystem: () => Promise.resolve(undefined),
+    authenticateSystem: ({ context, cookies }) => system.service.authenticate(context, cookies),
   };
 }

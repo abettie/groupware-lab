@@ -155,9 +155,9 @@ export function startJobWorker(options: JobWorkerOptions): { stop(): Promise<voi
     };
 
     try {
-      if (handler.kind === 'control') {
+      if (handler.kind === 'control' || handler.kind === 'control_mail') {
         const ctx = Object.freeze({ ...base, control });
-        await runControlJob(handler, ctx, data, { complete });
+        await runControlJob(handler, ctx, data, { mailer, signal: job.signal, complete });
       } else {
         const ctx = await connections.open(target, base);
         contextLog = ctx.log;

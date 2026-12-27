@@ -22,6 +22,7 @@ export {
 } from './enqueue.ts';
 export {
   handleControlJob,
+  handleControlMailJob,
   handleExternalJob,
   handleJob,
   handleMailJob,
