@@ -81,13 +81,14 @@ describe('長い名前', () => {
     ['点の後に文字', `${dots}a`, false],
     ['拡張子の後に点', `a.exe${dots}`, true],
     ['結合文字の並び', `a${'\u0301\u0316'.repeat(500_000)}`, false],
-  ])('%s でも、すぐに終わる', (_, name, blocked) => {
-    const started = Date.now();
-
-    expect(isBlockedFileName(name)).toBe(blocked);
-    expect(FileName.safeParse(name).success).toBe(false);
-    expect(Date.now() - started).toBeLessThan(1000);
-  });
+  ])(
+    '%s でも、すぐに終わる',
+    (_, name, blocked) => {
+      expect(isBlockedFileName(name)).toBe(blocked);
+      expect(FileName.safeParse(name).success).toBe(false);
+    },
+    1000,
+  );
 });
 
 describe('入力の上限', () => {
