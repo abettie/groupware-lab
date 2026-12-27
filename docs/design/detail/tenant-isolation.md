@@ -187,7 +187,8 @@ sequenceDiagram
 |---|---|---|
 | `npm run ops -- bootstrap` | ops 用と共通 DB 用の user、共通 DB を作る | master（`PGUSER`、`PGPASSWORD`） |
 | `npm run ops -- migrate` | 共通 DB、全テナント（停止中を含む）の順に適用する | SSM の読み取り |
-| `npm run ops -- provision` | 作成待ちのテナントの DB と user を作る | SSM の読み書き |
+| `npm run ops -- provision` | 作成待ちのテナントの DB と user を作り、最初の管理者を登録して利用中にする（[システム管理](tenant-admin.md) 6 章） | SSM の読み書き |
+| `npm run ops -- tenant-admin-invite` | テナント管理者への招待の再送と、利用が始まる前の宛先の訂正（[システム管理](tenant-admin.md) 7 章） | SSM の読み取り |
 | `npm run ops -- jobs`、`npm run ops -- redrive-jobs` | 失敗した job の確認と戻し（[非同期処理とメール送信](async-mail.md) 5 章） | SSM の読み取り |
 | `npm run ops -- system-admin-create`、`system-admin-reset`、`system-admin-disable` | システム管理者の作成、再設定、無効化（[システム管理](tenant-admin.md) 2 章） | SSM の読み取り |
 | `npm run ops -- seed` | テナント `alpha` と `beta`、確認用のユーザーを作る（[認証](auth.md) 9 章）。local だけ | 同上 |
@@ -204,11 +205,13 @@ flowchart TD
     L["advisory lock"] --> S["password を作って SSM に保管"] --> R["user を作る"] --> D["DB を、接続を閉じた状態で作る"]
     D --> V["PUBLIC の権限を外してから接続を開ける"] --> M["migration<br/>（1 つの transaction）"]
     M --> G["区分どおりに権限を与え、検査する"]
-    G -->|"通った"| O["schema_version を更新"] --> A["利用中にする"]
+    G -->|"通った"| O["schema_version を更新"] --> U["最初の管理者を登録<br/>（テナント DB の 1 つの transaction）"] --> A["利用中にする"]
     G -->|"違反"| X["schema_version を null にし、利用を止める"]
 ```
 
 - 途中で止まっても、再実行すれば続きから進む。
+- 最初の管理者の情報（`initial_admin`）は、DB を作る前に形式を検証する。情報がないテナント（`seed`、テスト）は、登録を飛ばす。
+- 管理者の登録と招待の再送は、ops 用の user の接続から、アプリと同じ `TenantContext` を作って行う（`withOpsTenant`）。`tenant_info` の ID と DB 名を照合する。ファイルは使えない。
 - `migrate` は、job の queue と定期実行の定義も反映する。
 - `migrate` は失敗したテナントで止まる。失敗したテナントと未実行のテナントは、新しい version のアプリでは 503 になる。ほかのテナントは使える。
 - migration の lock 待ちは 3 秒で打ち切り、間隔を空けて 5 回まで試す。長く待つと、その間アプリの問い合わせも止まるためである。

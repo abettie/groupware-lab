@@ -7,6 +7,7 @@ import {
   deadJobs,
   describeOpsError,
   disableSystemAdmin,
+  inviteTenantAdmin,
   migrateAll,
   provisionPendingTenants,
   redriveJobs,
@@ -92,6 +93,18 @@ const commands = new Map<string, Command>([
     },
   ],
   // ログイン ID とメールアドレスは、log に出さない
+  [
+    'tenant-admin-invite',
+    async (env, _config, [code, loginId, email]) => {
+      if (code === undefined || loginId === undefined) {
+        throw new Error(
+          '使い方: tenant-admin-invite <テナントコード> <ログイン ID> [新しいメールアドレス]',
+        );
+      }
+      const { tenantId, userId } = await inviteTenantAdmin(env, { code, loginId, email });
+      log.child({ tenantId }).info('tenant_admin_link_requested', { userId });
+    },
+  ],
   [
     'system-admin-create',
     async (env, _config, [loginId, email]) => {

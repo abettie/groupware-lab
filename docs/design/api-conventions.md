@@ -33,7 +33,7 @@
 - 本人以外の勤怠のように対象者を選ぶ場合は、`GET /api/attendance?userId=…&month=…` のように指定する。省いた場合は本人とする。
 - `GET` でデータを変更しない。既読にする操作も `POST` にする。監査ログの記録だけは例外とする。
 - 本文のある request は、`Content-Type: application/json` だけを受け付ける。
-- 1 つの path の処理は 1 つの機能だけが持つ。tenant ID は URL、body、header のどこにも置かない。
+- 1 つの path の処理は 1 つの機能だけが持つ。tenant ID は URL、body、header のどこにも置かない。例外はシステム管理の API（`/api/system/`）だけで、操作の対象として path にテナントの ID を置く（`/api/system/tenants/{tenantId}/suspend`）。
 - PATCH は、送られた項目だけを変える。`null` は「値を消す」を意味する。
 
 ## 3. 入力の検証

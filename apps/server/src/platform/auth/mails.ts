@@ -1,4 +1,4 @@
-// 氏名、ログイン ID、テナント名は入れない
+// 氏名とテナント名は入れない。ログイン ID は、本人がまだ知らない初回のメールだけに書く
 import { defineMailTemplate, mailField } from '../mail/index.ts';
 
 const linkText = (lead: string, { url, expiresAt }: { url: string; expiresAt: string }) =>
@@ -16,7 +16,14 @@ const linkMail = (subject: string, lead: string) =>
     body: (values) => linkText(lead, values),
   });
 
-export const passwordInitialMail = linkMail(
+const initialMail = (subject: string, lead: string) =>
+  defineMailTemplate({
+    subject,
+    params: { ...linkParams, loginId: mailField.line(64) },
+    body: (values) => linkText(`${lead}\nログイン ID: ${values.loginId}\n`, values),
+  });
+
+export const passwordInitialMail = initialMail(
   'パスワードの設定のご案内',
   'グループウェアを使い始めるための、パスワードの設定のご案内です。',
 );
@@ -35,16 +42,10 @@ export const passwordChangedMail = defineMailTemplate({
     `${url}\n`,
 });
 
-// システム管理者は、ops が作ったログイン ID を本人が知らないので、初回のメールに書く
-export const systemPasswordInitialMail = defineMailTemplate({
-  subject: 'システム管理者のパスワードの設定のご案内',
-  params: { ...linkParams, loginId: mailField.line(64) },
-  body: (values) =>
-    linkText(
-      `システム管理者のパスワードの設定のご案内です。\nログイン ID: ${values.loginId}\n`,
-      values,
-    ),
-});
+export const systemPasswordInitialMail = initialMail(
+  'システム管理者のパスワードの設定のご案内',
+  'システム管理者のパスワードの設定のご案内です。',
+);
 
 export const systemPasswordResetMail = linkMail(
   'システム管理者のパスワードの再設定のご案内',

@@ -190,6 +190,6 @@ sequenceDiagram
 
 | タスク | 内容 |
 |---|---|
-| T-16 | 最初のテナント管理者には、ops が `users` と同じ transaction で `user_roles` に `tenant_admin` を入れる（`platform/ops/seed.ts` が例）。最初の 1 人には操作する人がいないので、API は使えない。付与は監査ログに残す（経路は[監査ログ](audit-log.md) 7 章で決める）。`seed` は local 専用で記録しないので、この点は例にしない。`/api/system/` の API は、`access: 'system_admin'` にする |
+| T-16 | 最初のテナント管理者には、ops の `provision` が `users` と同じ transaction で `user_roles` に `tenant_admin` を入れ、監査ログに残す（`platform/auth/tenant-admin.ts`）。最初の 1 人には操作する人がいないので、API は使わない。`/api/system/` の API は、`access: 'system_admin'` にする |
 | T-17 | ロールの割り当て画面は 5 章の API を使う。一覧か詳細の API で、今のロールと `version` を返す。無効化は 2.3 による。再有効化も同じ関数を使う。**「無効化とロールの変更」「無効化どうし」を同時に行っても管理者が残るテストを必ず書く**（lock を待たせる部品は `test/support/user-change-lock.ts`）。`lockUserChange` を呼び忘れても、lint では見つからないためである |
 | T-20 など | 5.2 の権限名を使う。通知とポータルは `signed_in` とし、理由の一覧に足す |

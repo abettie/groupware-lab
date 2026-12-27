@@ -1,6 +1,8 @@
 export { assertContext, assertSystemContext } from '../db/internal.ts';
+export { buildTenantContext } from './build-context.ts';
 export {
   createTenantConnections,
+  verifyTenantDatabase,
   type TenantConnections,
   type TenantConnectionsOptions,
 } from './connections.ts';

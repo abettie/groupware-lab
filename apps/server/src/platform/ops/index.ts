@@ -5,6 +5,7 @@ export { deadJobs, redriveJobs } from './jobs.ts';
 export { seed, type SeededUser } from './seed.ts';
 export { createSystemAdmin, disableSystemAdmin, resetSystemAdmin } from './system-admins.ts';
 export {
+  inviteTenantAdmin,
   migrateAll,
   provisionPendingTenants,
   provisionTenant,

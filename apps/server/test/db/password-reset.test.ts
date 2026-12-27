@@ -208,7 +208,9 @@ describe('リンクの発行', () => {
       `https://groupware.example.com/password/set#tenant=${a.code}&token=`,
     );
     expect(message?.text).toContain(deadline);
-    expect(message?.text).not.toContain(user.loginId);
+    // ログイン ID は、本人がまだ知らない初回のメールだけに書く
+    expect(message?.text.includes(`ログイン ID: ${user.loginId}\n`)).toBe(invited);
+    expect(message?.text.includes(user.loginId)).toBe(invited);
     expect(message?.text).not.toContain(ORIGIN);
     const token = tokenIn(message?.text ?? '');
     const { rows } = await a.ops.query<{ purpose: string; text: string }>(

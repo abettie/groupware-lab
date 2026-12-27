@@ -24,3 +24,18 @@ export const HttpUrl = z
   .check(z.url({ protocol: /^https?$/ }))
   // `http:example.com` は、ブラウザーが相対の path として読む
   .regex(/^https?:\/\//i);
+
+/** 名前などの 1 行。前後の空白を除き、NFC にそろえて 1〜max 文字にする */
+export function requiredLine(max: number) {
+  return (
+    z
+      .string()
+      // NFC の 1 文字は、分解した形で最大 4 文字になる
+      .max(max * 4, { abort: true })
+      .trim()
+      .normalize('NFC')
+      .min(1)
+      .max(max)
+      .regex(plainLine)
+  );
+}

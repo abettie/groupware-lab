@@ -73,7 +73,7 @@ stateDiagram-v2
     無効 --> 期限切れ
 ```
 
-- 停止の間も行は残るので、再開すると期限内の session は使える。残したくない場合は、T-16 の停止の処理で `sessions` の行を消す。
+- 停止の間も行は残るので、再開すると期限内の session は使える。停止の処理は行を消さない（[システム管理](tenant-admin.md) 8 章）。
 - cookie は `__Host-session; Secure; HttpOnly; SameSite=Lax; Path=/`。環境による分岐はない。`http://127.0.0.1` は、Chromium と Firefox が安全な接続元として扱い、`Secure` の cookie を保存する。Safari は保存しないため、local の開発には使えない。
 - 1 人が持てる session は新しい 20 件までとし、ログインのときに古いものから消す。
 - ログアウトは、監査ログ、session の削除、cookie の削除の順に行う。
@@ -274,7 +274,7 @@ await ctx.db.transaction(async (tx) => {
 - lock は `users`、`user_tokens`、`user_credentials` の順に取る。逆にすると deadlock になる。
 - 登録した job は、実行のときに宛先と有効かどうかを読み直す。job を登録した後にメールアドレスを変えると、新しい方に届く。
 - job はテナントが利用中のときだけ動く。最初のテナント管理者の招待は、利用中になってから送られる。
-- 招待のメールには、ログイン ID を書かない。伝え方は T-17 で決める。
+- 初回の設定のメールには、本人がまだ知らないログイン ID を書く。再設定のメールには書かない。
 
 ### 12.6 残る危険
 

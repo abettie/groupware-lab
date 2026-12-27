@@ -12,6 +12,13 @@ const exempt: Record<string, string> = {
   'POST /api/system/auth/logout': '共通 DB だけを使う。テナントの DB に接続しない',
   'POST /api/system/auth/password/set': '共通 DB だけを使う。テナントの DB に接続しない',
   'GET /api/system/me': '共通 DB だけを使う。テナントの DB に接続しない',
+  'GET /api/system/audit-logs': '共通 DB だけを使う。テナントの DB に接続しない',
+  'GET /api/system/tenants': '共通 DB だけを使う。テナントの DB に接続しない',
+  'POST /api/system/tenants': '共通 DB だけを使う。テナントの DB に接続しない',
+  'POST /api/system/tenants/:tenantId/suspend':
+    '共通 DB だけを使う。システム管理者は、どのテナントも停止できる',
+  'POST /api/system/tenants/:tenantId/resume':
+    '共通 DB だけを使う。システム管理者は、どのテナントも再開できる',
 };
 
 export default exempt;

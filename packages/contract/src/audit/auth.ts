@@ -28,6 +28,11 @@ export const authActions = defineAuditActions({
     targetOptional: true,
     fields: {},
   },
+  'auth.password_link_requested': {
+    label: 'パスワードの設定用のメールの送信の依頼',
+    target: 'user',
+    fields: {},
+  },
   'auth.password_link_issued': {
     label: 'パスワードの設定用のメールの送信',
     target: 'user',

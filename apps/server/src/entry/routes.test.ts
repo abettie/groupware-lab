@@ -28,6 +28,23 @@ const withoutPermission: Record<string, { access: string; reason: string }> = {
     access: 'public',
     reason: 'メールの token で本人を確かめる',
   },
+  'GET /api/system/audit-logs': {
+    access: 'system_admin',
+    reason: 'システム管理者は権限名を持たない',
+  },
+  'GET /api/system/tenants': { access: 'system_admin', reason: 'システム管理者は権限名を持たない' },
+  'POST /api/system/tenants': {
+    access: 'system_admin',
+    reason: 'システム管理者は権限名を持たない',
+  },
+  'POST /api/system/tenants/:tenantId/suspend': {
+    access: 'system_admin',
+    reason: 'システム管理者は権限名を持たない',
+  },
+  'POST /api/system/tenants/:tenantId/resume': {
+    access: 'system_admin',
+    reason: 'システム管理者は権限名を持たない',
+  },
 };
 
 describe('apiRoutes', () => {
