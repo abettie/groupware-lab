@@ -16,7 +16,20 @@ const base = {
 } as const;
 
 describe('defineRoute の検査', () => {
+  const withAccess = (access: unknown) => () =>
+    defineRoute({ ...base, path: '/api/a', access: access as 'signed_in' });
+  const accessError = /access は/;
   const invalid: [name: string, define: () => unknown, message: RegExp][] = [
+    ['access がない', withAccess(undefined), accessError],
+    ['access が null', withAccess(null), accessError],
+    ['access が知らない文字列', withAccess('admin'), accessError],
+    ['access が空の object', withAccess({}), accessError],
+    [
+      'access に余分な key',
+      withAccess({ permission: 'user.manage', or: 'signed_in' }),
+      accessError,
+    ],
+    ['access が知らない権限名', withAccess({ permission: 'user.delete' }), accessError],
     ['/api/ で始まらない', () => defineRoute({ ...base, path: '/api/a/*' }), /path は/],
     [
       '/api/system/ の下の権限',

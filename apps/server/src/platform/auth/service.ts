@@ -1,6 +1,7 @@
 // ログイン、ログアウト、request ごとの認証(docs/design/auth-and-permissions.md 2〜3 章)
 import { randomBytes } from 'node:crypto';
 import type { LoginInput, MeOutput } from '@groupware-lab/contract/auth';
+import { permissionsOf } from '@groupware-lab/contract/common/permission';
 import { and, eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/index.ts';
 import type { ControlDb } from '../db/control.ts';
@@ -18,6 +19,7 @@ import { createHashLimiter, type HashTicket } from './hash-limiter.ts';
 import type { AuthLimits } from './limits.ts';
 import type { PasswordHasher } from './password-hasher.ts';
 import { userCredentials } from './schema/credentials.ts';
+import { userRoles } from './schema/roles.ts';
 import { users } from './schema.ts';
 import {
   createSession,
@@ -256,17 +258,24 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (!session) return undefined;
       // テナントは、session の値だけで決める。停止中は 401 になる error が投げられる
       const tenantCtx = await connections.open(session.tenantId, ctx);
-      const [user] = await tenantCtx.db
-        .select({ disabledAt: users.disabledAt, sessionStamp: userCredentials.sessionStamp })
+      // ロールは cache せず、毎回読む。変更が次の request から効く
+      const rows = await tenantCtx.db
+        .select({
+          disabledAt: users.disabledAt,
+          sessionStamp: userCredentials.sessionStamp,
+          role: userRoles.role,
+        })
         .from(users)
         .innerJoin(userCredentials, eq(userCredentials.userId, users.id))
+        .leftJoin(userRoles, eq(userRoles.userId, users.id))
         .where(eq(users.id, session.userId));
+      const [user] = rows;
       if (!user || user.disabledAt !== null || user.sessionStamp !== session.sessionStamp) {
         return undefined;
       }
       await touchSession(control, session, ctx.now, limits);
-      // ロールから権限を引くのは T-12。それまで、権限が必要な API は 403 になる
-      return withUser(tenantCtx, { id: session.userId, permissions: new Set() });
+      const assigned = rows.flatMap(({ role }) => (role === null ? [] : [role]));
+      return withUser(tenantCtx, { id: session.userId, permissions: permissionsOf(assigned) });
     },
   };
 }

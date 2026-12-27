@@ -7,9 +7,9 @@ import { NotFoundPage, RouteErrorPage } from './error-pages.tsx';
 import type { MenuItem } from './types.ts';
 
 const menu: MenuItem[] = [
-  { section: 'sharing', label: '掲示板', to: '/posts' },
-  { section: 'schedule', label: '予定', to: '/schedule' },
-  { section: 'me', label: 'ホーム', to: '/' },
+  { section: 'sharing', label: '掲示板', to: '/posts', permission: null },
+  { section: 'schedule', label: '予定', to: '/schedule', permission: null },
+  { section: 'me', label: 'ホーム', to: '/', permission: null },
 ];
 
 function Broken(): never {

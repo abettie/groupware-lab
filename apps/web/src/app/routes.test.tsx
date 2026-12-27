@@ -7,12 +7,12 @@ import { layoutRoutes } from './routes.tsx';
 const features: FeatureDefinition[] = [
   {
     routes: [{ path: '/posts', element: <p>掲示板の本文</p> }],
-    menu: [{ section: 'sharing', label: '掲示板', to: '/posts' }],
+    menu: [{ section: 'sharing', label: '掲示板', to: '/posts', permission: null }],
   },
   {
     layout: 'system',
     routes: [{ path: '/system/tenants', element: <p>テナントの本文</p> }],
-    menu: [{ section: 'system', label: 'テナント', to: '/system/tenants' }],
+    menu: [{ section: 'system', label: 'テナント', to: '/system/tenants', permission: null }],
   },
   {
     layout: 'public',

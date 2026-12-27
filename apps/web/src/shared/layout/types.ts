@@ -1,3 +1,4 @@
+import type { Permission } from '@groupware-lab/contract/common/permission';
 import type { RouteObject } from 'react-router';
 import type { AppPath } from '../ui/index.ts';
 
@@ -18,6 +19,8 @@ export interface MenuItem {
   section: MenuSection;
   label: string;
   to: AppPath;
+  /** この権限がある人にだけ出す。null は、ログインしていれば使える */
+  permission: Permission | null;
 }
 
 export interface FeatureDefinition {

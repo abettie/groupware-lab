@@ -4,7 +4,7 @@ import {
   tenantAuditActions,
   type AuditActionName,
 } from '@groupware-lab/contract/audit';
-import type { Permission } from '@groupware-lab/contract/common/permission';
+import { permissions, type Permission } from '@groupware-lab/contract/common/permission';
 import type { Hono } from 'hono';
 import type { BlankEnv, BlankSchema, Schema } from 'hono/types';
 import type { JSONParsed } from 'hono/utils/types';
@@ -133,12 +133,25 @@ function checkAudit(
   }
 }
 
+/** 型を避けて省いた指定や、知らない権限名を見つける */
+function isAccess(access: unknown): boolean {
+  if (access === 'public' || access === 'signed_in' || access === 'system_admin') return true;
+  if (typeof access !== 'object' || access === null) return false;
+  if (Object.keys(access).join() !== 'permission') return false;
+  return (permissions as unknown[]).includes((access as { permission: unknown }).permission);
+}
+
 function check(route: AnyRoute, status: SuccessStatus | undefined, auditDeclared: boolean): void {
   const { method, path, access, request, response } = route;
   const fail = (reason: string): never => {
     throw new Error(`route ${method.toUpperCase()} ${path}: ${reason}`);
   };
 
+  if (!isAccess(access)) {
+    fail(
+      'access は public、signed_in、system_admin か、定義した権限名の permission にしてください',
+    );
+  }
   if (!pathPattern.test(path)) fail('path は /api/ で始まる kebab-case と :name で書いてください');
   if (path.startsWith('/api/system/')) {
     if (access !== 'system_admin' && access !== 'public') {

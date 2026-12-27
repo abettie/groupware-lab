@@ -49,7 +49,7 @@ flowchart LR
 import type { FeatureDefinition } from '../../shared/layout/types.ts';
 
 export const bbs: FeatureDefinition = {
-  menu: [{ section: 'communication', label: '掲示板', to: '/bbs' }],
+  menu: [{ section: 'communication', label: '掲示板', to: '/bbs', permission: 'bbs.use' }],
   routes: [
     // lazy にして、開いたときに読み込む。path は先頭の / から書く
     {
@@ -60,7 +60,7 @@ export const bbs: FeatureDefinition = {
 };
 ```
 
-- `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。
+- `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。`permission` の権限がない人には表示しない（[認可](authorization.md) 2.2）。
 - 通知と自分のメニューは、`app/tenant-layout.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（通知は T-20）。`shared` は `features` を参照できないためである。
 - ログイン前の画面は `layout: 'public'`、システム管理の画面は `layout: 'system'` を `FeatureDefinition` に付ける。省くとテナントの枠に入る。枠の部品（`AppLayout`、`PublicLayout`）を機能から使わない。
 - 存在しない URL の表示と、描画中の例外の表示は `app/routes.tsx` にあり、機能では作らない。
@@ -263,7 +263,6 @@ build した見本を Chromium で開き、`script-src 'self'; style-src 'self' 
 | 内容 | タスク |
 |---|---|
 | CSP の `connect-src` に S3 を足す | T-15 |
-| 権限によるメニューの表示（`MenuItem` に権限名を足し、`app/tenant-layout.tsx` で絞る） | T-12 |
 | 添付の部品 | T-15 |
 | 対象者を選ぶ部品 | T-18、T-19 |
 | `AppLayout` の `notifications` | T-20 |

@@ -92,9 +92,9 @@ async function authorize(
   // 認証の実装が値を差し替えた context は使わない
   assertContext(ctx);
   assertSameRequest(ctx, context);
-  if (access !== 'signed_in' && !ctx.user.permissions.has(access.permission)) {
-    throw new AppError('forbidden');
-  }
+  if (access === 'signed_in') return ctx;
+  // ここから先は必ず権限を調べる。知らない値は拒否になる
+  if (!ctx.user.permissions.has(access.permission)) throw new AppError('forbidden');
   return ctx;
 }
 
