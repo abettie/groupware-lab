@@ -7,7 +7,7 @@ import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import { PASSWORD, type AuthFixture, type SendOptions } from './auth.ts';
 import type { TestCluster } from './cluster.ts';
 import { silentLog } from './context.ts';
-import { createTestMailer, jobRows } from './jobs.ts';
+import { createTestEvents, createTestMailer, jobRows } from './jobs.ts';
 
 export const controlOps = (cluster: TestCluster) => cluster.ops(cluster.env.names.controlDatabase);
 
@@ -76,6 +76,7 @@ export async function runSystemJob(
   const { mailer, sent } = createTestMailer();
   await runControlJob(handler, ctx, job.data?.data, {
     mailer,
+    events: createTestEvents().events,
     signal: new AbortController().signal,
   });
   return sent;

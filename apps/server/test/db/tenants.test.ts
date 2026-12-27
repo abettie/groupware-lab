@@ -2,11 +2,13 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantListOutput, TenantOutput } from '@groupware-lab/contract/tenant';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authControlJobs } from '../../src/platform/auth/index.ts';
+import { controlJobs } from '../../src/entry/jobs.ts';
 import { opsPasswordName } from '../../src/platform/secrets/index.ts';
 import { addUser, createAuthFixture, fakeHasher, type AuthFixture } from '../support/auth.ts';
 import { createTestCluster, type TestCluster } from '../support/cluster.ts';
+import { jobRows } from '../support/jobs.ts';
 import { errorCode, NEW_PASSWORD } from '../support/password.ts';
+import { controlOps } from '../support/system-auth.ts';
 import {
   changeStatus,
   controlRows,
@@ -21,7 +23,7 @@ let actor: Awaited<ReturnType<typeof systemActor>>;
 const { hasher } = fakeHasher();
 
 beforeAll(async () => {
-  cluster = await createTestCluster({ control: authControlJobs });
+  cluster = await createTestCluster({ control: controlJobs });
   // 同時の request が、認証の接続を待ち合わないようにする
   fixture = createAuthFixture(cluster, { hasher, control: cluster.openControl(4) });
   actor = await systemActor(cluster, fixture, hasher);
@@ -91,6 +93,21 @@ describe('POST /api/system/tenants', () => {
       expect.objectContaining({ event: 'system_tenant_created', targetTenantId: created.id }),
     );
     expect(fixture.log.lines.join()).not.toContain(input.initialAdmin.email);
+  });
+
+  it('作成と同じ transaction で、ops の起動を依頼する job を 1 つ登録する。失敗したら残さない', async () => {
+    const count = async () => {
+      const client = await controlOps(cluster);
+      return (await jobRows(client, 'tenant.request_provisioning')).length;
+    };
+    const before = await count();
+    const input = tenantInput();
+
+    await createViaApi(fixture, actor.cookie, input);
+    expect(await count()).toBe(before + 1);
+
+    expect(await failure(await post(input))).toEqual([409, 'tenant_code_taken']);
+    expect(await count()).toBe(before + 1);
   });
 
   it('一覧はコードの順', async () => {

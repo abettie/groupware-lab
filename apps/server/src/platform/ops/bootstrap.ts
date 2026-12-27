@@ -7,6 +7,9 @@ import { ensureAppRole, ensureDatabase, ensureRole } from './roles.ts';
 
 const { escapeIdentifier: id } = pg;
 
+/** 起動が重なっても、DB の接続を使い切らないようにする */
+const OPS_CONNECTION_LIMIT = 20;
+
 /** 環境を作る。何度実行しても同じ結果になる。master を使うのはここだけ */
 export async function bootstrap(
   env: OpsEnvironment,
@@ -25,7 +28,8 @@ export async function bootstrap(
       await ensureRole(client, env.secrets, {
         name: names.opsUser,
         secretName: opsPasswordName,
-        attributes: 'CREATEDB CREATEROLE',
+        // provision の 1 回(5 程度)、手動の ops と migrate、同時に起動した分を見込む
+        attributes: `CREATEDB CREATEROLE CONNECTION LIMIT ${String(OPS_CONNECTION_LIMIT)}`,
         createOnly: 'NOSUPERUSER',
       });
       await client.query(`GRANT CONNECT ON DATABASE postgres TO ${id(names.opsUser)}`);

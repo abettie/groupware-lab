@@ -2,14 +2,16 @@
 import { randomBytes } from 'node:crypto';
 import type { CreateTenantInput } from '@groupware-lab/contract/tenant';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authControlJobs, authTenantJobs } from '../../src/platform/auth/index.ts';
+import { controlJobs } from '../../src/entry/jobs.ts';
+import { authTenantJobs } from '../../src/platform/auth/index.ts';
 import { tenantDatabaseName } from '../../src/platform/db/internal.ts';
+import { tryWithProvisionLock, withLock } from '../../src/platform/ops/connect.ts';
 import {
   inviteTenantAdmin,
   provisionPendingTenants,
   provisionTenant,
 } from '../../src/platform/ops/index.ts';
-import { opsPasswordName } from '../../src/platform/secrets/index.ts';
+import { opsPasswordName, tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import { addUser, createAuthFixture, fakeHasher, type AuthFixture } from '../support/auth.ts';
 import { createTestCluster, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { captureLog } from '../support/context.ts';
@@ -36,7 +38,7 @@ let cookie: string;
 const { hasher } = fakeHasher();
 
 beforeAll(async () => {
-  cluster = await createTestCluster({ tenant: authTenantJobs, control: authControlJobs });
+  cluster = await createTestCluster({ tenant: authTenantJobs, control: controlJobs });
   fixture = createAuthFixture(cluster, { hasher });
   ({ cookie } = await systemActor(cluster, fixture, hasher));
 });
@@ -536,5 +538,81 @@ describe('tenant-admin-invite の宛先の訂正', () => {
     expect(await inTenant(tenant.id, 'SELECT email FROM users')).toEqual([
       { email: tenant.initialAdmin.email },
     ]);
+  });
+});
+
+describe('provision の同時実行', () => {
+  const control = () => cluster.ops(cluster.env.names.controlDatabase);
+  /** 共通の接続とは別の session で lock を持つ */
+  const holder = async () =>
+    cluster.connect({
+      user: cluster.env.names.opsUser,
+      password: (await cluster.env.secrets.get(opsPasswordName)) ?? '',
+      database: cluster.env.names.controlDatabase,
+    });
+
+  it('実行中の provision があれば、何もせずに終わる', async () => {
+    const tenant = await create();
+
+    const second = await tryWithProvisionLock(await holder(), () =>
+      provisionPendingTenants(cluster.env),
+    );
+
+    expect(second?.value).toEqual({ busy: true, provisioned: [], failed: [] });
+    expect(await tenantRow(tenant.id)).toMatchObject({ status: 'provisioning' });
+    // lock が外れた後は処理する
+    const next = await provisionPendingTenants(cluster.env);
+    expect(next).toMatchObject({ busy: false, failed: [] });
+    expect(next.provisioned).toContain(tenant.id);
+  });
+
+  it('実行中に登録されたテナントも、同じ回で処理する', async () => {
+    const first = await create();
+    const client = await control();
+    const waiting = async () =>
+      (await client.query<{ count: number }>(waitingSessions)).rows[0]?.count;
+
+    // 1 件目の処理を lock で待たせる間に、2 件目を登録する
+    const { run, second } = await withLock(await holder(), async () => {
+      const running = provisionPendingTenants(cluster.env);
+      await expect.poll(waiting, { timeout: 4_000 }).toBe(1);
+      return { run: running, second: await create() };
+    });
+    const result = await run;
+
+    expect(result.failed).toEqual([]);
+    expect(result.provisioned).toEqual([first.id, second.id]);
+  });
+
+  it('途中で例外になっても、それまでの結果は log に出ている', async () => {
+    const tenant = await create();
+    const client = await holder();
+    const log = captureLog();
+    const { secrets } = cluster.env;
+    // 作成の途中で、provision の lock を持つ接続を切る。次の一覧の読み直しが失敗する
+    const env = {
+      ...cluster.env,
+      log: log.log,
+      secrets: {
+        get: async (name: string) => {
+          if (name === tenantPasswordName(tenant.id)) {
+            await client.query(
+              `SELECT pg_terminate_backend(pid, 5000) FROM pg_locks
+               WHERE locktype = 'advisory' AND granted
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND objid = (hashtext('groupware-lab:ops:provision')::bigint & 4294967295)::oid`,
+            );
+          }
+          return secrets.get(name);
+        },
+        create: (name: string, value: string) => secrets.create(name, value),
+      },
+    };
+
+    await expect(provisionPendingTenants(env)).rejects.toThrow();
+
+    expect(log.entries()).toContainEqual(
+      expect.objectContaining({ event: 'tenant_provisioned', tenantId: tenant.id }),
+    );
   });
 });

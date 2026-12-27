@@ -262,7 +262,7 @@ standard、FIFO（順序と重複排除）、可視性 timeout、DLQ への移�
 - 検証していない送信元は拒否される。検証していない宛先は拒否されない。
 - domain の identity は PENDING のままで、その domain からは送れない。address の identity はすぐに使える状態になるので、local は address で作る（`infra/envs/local`）。
 - IAM の評価では `ses:SendEmail` の resource が `*` になり、identity の ARN では許可できない。`ses:FromAddress` の条件も評価できない。local の worker の権限だけ、resource を `*` にして条件を外す（`restrict_mail_sender = false`）。
-- `verify` は `platform/mail` で送って読み返し、日本語の件名と本文の一致を確かめる。`app verify` は、worker の task role で送れること、ファイルと ops の password を読めないことを確かめる。
+- `verify` は `platform/mail` で送って読み返し、日本語の件名と本文の一致を確かめる。`app verify` は、worker の task role で送れること、ファイルと ops の password を読めないこと、ops を起動する event だけを送れて task は起動できないこと、作成したテナントが ops の起動で利用中になることを確かめる。
 
 ### 6.5 Cognito
 
@@ -309,6 +309,9 @@ standard、FIFO（順序と重複排除）、可視性 timeout、DLQ への移�
 - Logs: 書き込み、filter、Logs Insights、retention の設定が動いた。期限による削除は未検証。
 - metrics と alarm: 値に応じて ALARM と OK に変わった。alarm からの通知は未検証。
 - Scheduler: at、rate、cron（`Asia/Tokyo`）が SQS に届き、ECS RunTask も起動した。
+- EventBridge の rule（T-16）: default の bus の rule（`source` と `detail-type`）から、ECS の task（FARGATE、awsvpc）が起動した。
+- `events:PutEvents` は IAM で評価される。権限のない role、違う `source`、`detail-type`、bus は拒否された。`ForAllValues:StringEquals` と `Null` の条件も評価され、正しい entry と違う `source` の entry を混ぜた request は拒否された（local 用の緩和はしていない）。
+- **rule の target の role は評価されない。** 信頼 policy の `aws:SourceArn` や principal を違う値にしても、権限の policy を消しても、task は起動した。local では role の定義の誤りに気づけないので、terraform のテストと AWS（T-52）で確認する。AWS の定義は弱めていない。
 
 ### 6.10 ElastiCache
 

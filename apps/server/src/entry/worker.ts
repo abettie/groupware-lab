@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { systemClock } from '../platform/clock/index.ts';
 import { loadWorkerConfigFromProcess } from '../platform/config/index.ts';
 import { openControlDb } from '../platform/db/control.ts';
+import { createEventBridgeSender } from '../platform/events/index.ts';
 import { startJobWorker } from '../platform/jobs/index.ts';
 import { createLogger } from '../platform/log/index.ts';
 import { createSesMailer } from '../platform/mail/index.ts';
@@ -51,6 +52,7 @@ const worker = startJobWorker({
     from: config.mail.from,
     appOrigin: config.appOrigin,
   }),
+  events: createEventBridgeSender({ region: config.aws.region, endpoint: config.aws.endpoint }),
   tenantJobs,
   controlJobs,
 });

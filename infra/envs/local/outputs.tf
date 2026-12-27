@@ -36,3 +36,10 @@ output "worker" {
     service_name = worker.service_name
   }])
 }
+
+output "ops" {
+  value = one([for ops in module.ops : {
+    task_family    = ops.task_family
+    log_group_name = ops.log_group_name
+  }])
+}

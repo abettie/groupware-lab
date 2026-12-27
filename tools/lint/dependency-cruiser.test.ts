@@ -109,6 +109,7 @@ const cases: Record<string, string[]> = {
   'auth-ops-from-api': ['auth-ops-restricted'],
   'secrets-from-feature': ['secrets-restricted'],
   'object-store-from-feature': ['object-store-restricted'],
+  'events-from-feature': ['events-restricted'],
   'entry-to-internal': ['entry-imports'],
 };
 

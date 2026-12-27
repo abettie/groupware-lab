@@ -8,8 +8,10 @@ import type {
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { recordControlAudit } from '../../platform/audit/index.ts';
 import { AppError, convertViolation } from '../../platform/http/index.ts';
+import { enqueueControl } from '../../platform/jobs/index.ts';
 import { tenants } from '../../platform/tenant/control-schema.ts';
 import type { SystemContext } from '../../platform/tenant/index.ts';
+import { requestProvisioningJob } from './job-types.ts';
 
 /** 返す列。initial_admin は読まない */
 const columns = {
@@ -47,6 +49,8 @@ export async function createTenant(
         targetId: row.id,
         detail: { code, name },
       });
+      // DB の作成は ops が行う。worker が ops の起動を依頼する
+      await enqueueControl(ctx, tx, requestProvisioningJob, {});
       return row;
     }),
   );

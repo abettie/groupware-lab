@@ -24,6 +24,7 @@ provider "aws" {
     ec2            = var.endpoint
     ecs            = var.endpoint
     elbv2          = var.endpoint
+    events         = var.endpoint
     iam            = var.endpoint
     kms            = var.endpoint
     rds            = var.endpoint

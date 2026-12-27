@@ -8,7 +8,7 @@ import { guard } from './guard.ts';
 import { applyTerraform, terraformVars } from './terraform.ts';
 import { verifyApp } from './verify-app.ts';
 
-/** AWS と同じ image を、Floci の ECS と ALB で起動する */
+/** AWS と同じ image を、Floci の ECS と ALB で起動する。ops は event が届くまで動かない */
 async function start(context: Context, config: SlotConfig): Promise<void> {
   const image = await buildAppImage(context, config);
   await applyTerraform(context, config, {

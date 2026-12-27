@@ -5,7 +5,7 @@ import { runControlJob } from '../../src/platform/jobs/run.ts';
 import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { testContext } from '../support/context.ts';
-import { createTestMailer } from '../support/jobs.ts';
+import { createTestEvents, createTestMailer } from '../support/jobs.ts';
 
 let cluster: TestCluster;
 let tenants: TestTenant[];
@@ -33,6 +33,7 @@ async function run() {
     {},
     {
       mailer: createTestMailer().mailer,
+      events: createTestEvents().events,
       signal: new AbortController().signal,
     },
   );

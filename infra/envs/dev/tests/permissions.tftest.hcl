@@ -52,6 +52,7 @@ run "permissions" {
     condition = (
       toset(flatten([for s in jsondecode(aws_iam_policy.this["worker"].policy).Statement : s.Action])) == toset([
         "ssm:GetParameter", "s3:DeleteObject", "s3:AbortMultipartUpload", "ses:SendEmail",
+        "events:PutEvents",
       ]) &&
       jsondecode(aws_iam_policy.this["worker"].policy).Statement[0].Resource == "arn:aws:ssm:ap-northeast-1:000000000000:parameter/groupware-lab/app/*" &&
       jsondecode(aws_iam_policy.this["worker"].policy).Statement[1].Resource == "arn:aws:s3:::gwlab-files-test/tenants/*"
@@ -68,6 +69,36 @@ run "permissions" {
       ]
     )
     error_message = "送信元を絞っていない"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Action == ["events:PutEvents"] &&
+      jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Resource == "arn:aws:events:ap-northeast-1:000000000000:event-bus/default" &&
+      jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Condition == {
+        "ForAllValues:StringEquals" = {
+          "events:source"      = "groupware-lab"
+          "events:detail-type" = "tenant.provisioning_requested"
+        }
+        Null = {
+          "events:source"      = "false"
+          "events:detail-type" = "false"
+        }
+      }
+    )
+    error_message = "worker が、ops の起動のほかの event を送れる"
+  }
+
+  # ECS の task を起動できると、command を差し替えて ops の権限を使える
+  assert {
+    condition = alltrue(flatten([
+      for key in ["api", "worker"] : [
+        for s in jsondecode(aws_iam_policy.this[key].policy).Statement : [
+          for a in s.Action : !startswith(a, "ecs:") && !startswith(a, "iam:")
+        ]
+      ]
+    ]))
+    error_message = "api か worker に ECS か IAM の権限がある"
   }
 
   assert {

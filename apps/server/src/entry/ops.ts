@@ -19,7 +19,9 @@ import {
 import { createLogger } from '../platform/log/index.ts';
 import { createSsmSecretStore } from '../platform/secrets/index.ts';
 import { controlJobs, tenantJobs } from './jobs.ts';
-import { logUncaughtExceptions } from './lifecycle.ts';
+import { logUncaughtExceptions, startDeadline } from './lifecycle.ts';
+
+const PROVISION_TIMEOUT_MS = 10 * 60 * 1000;
 
 const log = createLogger({ service: 'ops' });
 logUncaughtExceptions(log);
@@ -54,10 +56,19 @@ const commands = new Map<string, Command>([
   [
     'provision',
     async (env) => {
-      const { provisioned, failed } = await provisionPendingTenants(env);
-      for (const tenantId of provisioned) log.child({ tenantId }).info('tenant_provisioned');
-      log.info('provision_finished', { provisioned: provisioned.length });
-      report(failed);
+      // event で起動するので、止まらない task が残らないようにする
+      const cancel = startDeadline(log, PROVISION_TIMEOUT_MS);
+      try {
+        const { busy, provisioned, failed } = await provisionPendingTenants(env);
+        if (busy) {
+          log.info('provision_skipped', { reason: 'already_running' });
+          return;
+        }
+        log.info('provision_finished', { provisioned: provisioned.length });
+        if (failed.length > 0) process.exitCode = 1;
+      } finally {
+        cancel();
+      }
     },
   ],
   [

@@ -1,6 +1,7 @@
 // job の 1 回の実行。pg-boss に依存しない(分離テストからも呼ぶ)
 import type { ControlTx } from '../db/control.ts';
 import type { TenantTx } from '../db/index.ts';
+import type { EventSender } from '../events/index.ts';
 import type { Mail, Mailer } from '../mail/index.ts';
 import type { ControlContext, TenantContext } from '../tenant/index.ts';
 import { parseJobData } from './define.ts';
@@ -17,6 +18,7 @@ export interface TenantRunOptions extends MailOptions {
 }
 
 export interface ControlRunOptions extends MailOptions {
+  events: EventSender;
   complete?: (tx: ControlTx) => Promise<void>;
 }
 
@@ -60,7 +62,7 @@ export async function runControlJob(
   handler: ControlJobHandler,
   ctx: ControlContext,
   payload: unknown,
-  { mailer, signal, complete }: ControlRunOptions,
+  { mailer, events, signal, complete }: ControlRunOptions,
 ): Promise<void> {
   const data = parseJobData(handler.job, payload);
   switch (handler.kind) {
@@ -75,5 +77,8 @@ export async function runControlJob(
         ctx.control.transaction((tx) => handler.run(ctx, tx, data)),
         { mailer, signal },
       );
+      return;
+    case 'control_external':
+      await handler.run(Object.freeze({ ...ctx, signal, events }), data);
   }
 }

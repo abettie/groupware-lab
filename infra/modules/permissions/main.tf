@@ -84,6 +84,24 @@ locals {
           key => value if var.restrict_mail_sender
         },
       ),
+      # ops を起動する event を送るだけで、ECS の task を起動する権限は持たせない
+      {
+        Sid      = "RequestProvisioning"
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = "arn:aws:events:${local.arn_suffix}:event-bus/default"
+        # 1 回の request の全 entry の値が渡る。値のない request は Null で拒否する
+        Condition = {
+          "ForAllValues:StringEquals" = {
+            "events:source"      = "groupware-lab"
+            "events:detail-type" = "tenant.provisioning_requested"
+          }
+          Null = {
+            "events:source"      = "false"
+            "events:detail-type" = "false"
+          }
+        }
+      },
     ]
     ops = [
       {

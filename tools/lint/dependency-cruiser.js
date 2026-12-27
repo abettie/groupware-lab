@@ -230,6 +230,12 @@ function platformRules() {
       [src('platform/(object-store|storage|tenant)/'), src('entry/')],
     ),
     only(
+      'events-restricted',
+      'event を送れるのは、platform/jobs が渡す ctx と entry だけです。',
+      `${platform}events/`,
+      [src('platform/(events|jobs)/'), src('entry/')],
+    ),
+    only(
       'secrets-restricted',
       '秘密情報を読めるのは platform/tenant、platform/ops、entry だけです。',
       `${platform}secrets/`,

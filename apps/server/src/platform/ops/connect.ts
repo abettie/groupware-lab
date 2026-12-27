@@ -1,6 +1,6 @@
 import pg from 'pg';
 import type { DbServer } from '../config/index.ts';
-import { clientConfig } from '../db/internal.ts';
+import { APP_LIMITS, clientConfig } from '../db/internal.ts';
 import { opsPasswordName } from '../secrets/index.ts';
 import type { OpsEnvironment } from './environment.ts';
 
@@ -16,6 +16,8 @@ export async function withClient<T>(
   const client = new pg.Client({
     ...clientConfig(server, login),
     connectionTimeoutMillis: 10_000,
+    // lock を持って待つ接続が、途中で切られないようにする
+    keepAlive: APP_LIMITS.keepAlive,
   });
   // 切断は query の失敗で分かる
   client.on('error', () => {});
@@ -55,5 +57,25 @@ export async function withLock<T>(client: pg.Client, run: () => Promise<T>): Pro
     return await run();
   } finally {
     await client.query(`SELECT pg_advisory_unlock(hashtext('groupware-lab:ops'))`);
+  }
+}
+
+/**
+ * provision を同時に 1 つにする。実行中のものがあれば、待たずに undefined を返す。
+ * withLock の lock は、この後に取る(逆の順で取らない)
+ */
+export async function tryWithProvisionLock<T>(
+  client: pg.Client,
+  run: () => Promise<T>,
+): Promise<{ value: T } | undefined> {
+  const key = `hashtext('groupware-lab:ops:provision')`;
+  const result = await client.query<{ locked: boolean }>(
+    `SELECT pg_try_advisory_lock(${key}) AS locked`,
+  );
+  if (!result.rows[0]?.locked) return undefined;
+  try {
+    return { value: await run() };
+  } finally {
+    await client.query(`SELECT pg_advisory_unlock(${key})`);
   }
 }

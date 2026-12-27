@@ -61,7 +61,7 @@ await ctx.db.transaction(async (tx) => {
 
 - `data` に使えるのは `jobField` の部品（`id`、`ids`、`flag`、`count`、`instant`、`date`、`oneOf`、`loginId`）だけ。`loginId` は、パスワードの再設定の申請だけに使う。
 - 1 件なら `enqueue(ctx, tx, job, data)`。実行を遅らせるには、最後の引数に `{ startAfter: 日時 }` を渡す。
-- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。メールを送る場合は `handleControlMailJob` を使う（動きは `handleMailJob` と同じ）。実例は `platform/auth/jobs.ts`（期限切れの session などを 10 分ごとに消す）と `platform/auth/system/jobs.ts`。
+- 共通 DB の job は `defineControlJob`、`enqueueControl(ctx, tx, …)`、`handleControlJob` を使う。メールを送る場合は `handleControlMailJob` を使う（動きは `handleMailJob` と同じ）。メール以外の外部の通信は `handleControlExternalJob` を使う（`tx` は渡されない。実例は `control/tenants/jobs.ts`）。実例は `platform/auth/jobs.ts`（期限切れの session などを 10 分ごとに消す）と `platform/auth/system/jobs.ts`。
 
 ### 2.2 処理を書く
 
@@ -91,7 +91,7 @@ export const tenantJobs = [...bbsJobs] as const satisfies readonly TenantJobHand
 |---|---|---|
 | `handleJob` | DB だけを変える | 結果は 1 回分になる。何もしなくてよい |
 | `handleMailJob` | メールを送る | 渡された `tx` の変更は commit されてから送信する。再試行では最初からやり直す |
-| `handleExternalJob` | S3 の削除など、メール以外の外部の通信 | **自分で、何度実行しても同じ結果になるように作る**。`tx` は渡されない |
+| `handleExternalJob`、`handleControlExternalJob` | S3 の削除、event の送信など、メール以外の外部の通信 | **自分で、何度実行しても同じ結果になるように作る**。`tx` は渡されない |
 
 - 登録してから時間がたっているので、対象の状態、権限、宛先を必ず読み直す。なければ何もせずに終える。
 - 1 つの job で送るメールは 1 通だけにする。複数の宛先を 1 つの job にすると、途中の失敗で、送信済みの人にもう一度届く。
