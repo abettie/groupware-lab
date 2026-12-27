@@ -166,6 +166,14 @@ export function createControlDb(pool: AppPool): ControlDb {
   return createScopedDb(pool, 'control') as ControlDb;
 }
 
+/** db が、このテナントのものであることを確かめる。TenantContext を作るときに使う */
+export function assertTenantDb(db: TenantDb, tenantId: string): void {
+  const scope = scopes.get(db);
+  if (scope?.kind !== 'tenant-db' || scope.tenantId !== tenantId) {
+    throw new Error('db とテナントが一致しません');
+  }
+}
+
 /** ctx と tx が同じテナントのものであることを確かめる。job の登録や監査ログで使う */
 export function assertSameTenant(
   ctx: { readonly tenant: { readonly id: string }; readonly db: TenantDb },

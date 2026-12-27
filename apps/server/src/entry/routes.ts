@@ -1,3 +1,5 @@
+import { auditLogRoutes } from '../control/audit-logs/routes.ts';
+import { tenantRoutes } from '../control/tenants/routes.ts';
 import { authRoutes, systemAuthRoutes } from '../platform/auth/index.ts';
 import type { AnyRoute } from '../platform/http/index.ts';
 import { storageRoutes } from '../platform/storage/index.ts';
@@ -8,4 +10,6 @@ export const apiRoutes = [
   ...authRoutes,
   ...storageRoutes,
   ...systemAuthRoutes,
+  ...auditLogRoutes,
+  ...tenantRoutes,
 ] as const satisfies readonly AnyRoute[];

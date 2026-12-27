@@ -52,7 +52,7 @@ export function createPublicContext({
   return Object.freeze({ now, request, log: log.child({ requestId: request.id }) });
 }
 
-/** テナントが確定した処理。TenantConnections.open だけが作れる */
+/** テナントが確定した処理。buildTenantContext(接続管理の open と ops が呼ぶ)だけが作れる */
 export interface TenantContext extends PublicContext {
   readonly [contextBrand]: 'tenant';
   readonly tenant: Tenant;

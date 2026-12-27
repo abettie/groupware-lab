@@ -128,7 +128,7 @@ const anySchema = `(${schemaFile}|${platformSchema})`;
  */
 function platformRules() {
   // index.ts のほかに部品の外から参照する module は、それぞれの規則で参照元を限る
-  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal|raw)\\.ts$|${platform}log/describe-error\\.ts$|/control-schema(\\.ts$|/)`;
+  const published = `${platform}[^/]+/index\\.ts$|${platform}db/(commit|control|internal|raw)\\.ts$|${platform}auth/ops\\.ts$|${platform}log/describe-error\\.ts$|/control-schema(\\.ts$|/)`;
   const publicOnly = {
     name: 'platform-public-only',
     comment:
@@ -216,6 +216,12 @@ function platformRules() {
       'platform/ops は強い権限を使うため、entry/ops.ts だけが参照できます。',
       `${platform}ops/`,
       [src('entry/ops\\.ts$'), src('platform/ops/')],
+    ),
+    only(
+      'auth-ops-restricted',
+      'platform/auth/ops.ts は認可を確かめないため、platform/ops だけが参照できます。',
+      `${platform}auth/ops\\.ts$`,
+      [src('platform/ops/')],
     ),
     only(
       'object-store-restricted',

@@ -4,7 +4,6 @@ import type { DbServer } from '../config/index.ts';
 import type { ControlDb } from '../db/control.ts';
 import type { TenantDb } from '../db/index.ts';
 import {
-  bindTenant,
   createAppPool,
   createTenantDb,
   isTenantId,
@@ -12,8 +11,9 @@ import {
   tenantDatabaseName,
   type AppPool,
 } from '../db/internal.ts';
-import { scopeObjects, type ObjectStore } from '../object-store/index.ts';
+import type { ObjectStore } from '../object-store/index.ts';
 import { tenantPasswordName, type SecretReader } from '../secrets/index.ts';
+import { buildTenantContext } from './build-context.ts';
 import type { PublicContext, TenantContext } from './context.ts';
 import { tenants } from './control-schema.ts';
 import { TenantUnavailableError } from './unavailable.ts';
@@ -35,6 +35,13 @@ export interface TenantConnections {
   close(): Promise<void>;
 }
 
+interface ExpectedDatabase {
+  tenantId: string;
+  /** 接続している DB user */
+  user: string;
+  requiredSchemaVersion: number;
+}
+
 interface Entry {
   pool: AppPool;
   db: TenantDb;
@@ -43,7 +50,10 @@ interface Entry {
 }
 
 /** 接続先の DB が、このテナントのものであることを確かめる */
-async function verify(client: pg.ClientBase, tenantId: string, requiredSchemaVersion: number) {
+export async function verifyTenantDatabase(
+  client: pg.ClientBase,
+  { tenantId, user, requiredSchemaVersion }: ExpectedDatabase,
+) {
   const result = await client
     .query<{ user: string; database: string; tenant_id: string; schema_version: string | null }>(
       `SELECT current_user AS "user", current_database() AS "database", tenant_id, schema_version
@@ -62,7 +72,7 @@ async function verify(client: pg.ClientBase, tenantId: string, requiredSchemaVer
     !row ||
     rest.length > 0 ||
     row.tenant_id !== tenantId ||
-    row.user !== tenantAppUser(tenantId) ||
+    row.user !== user ||
     row.database !== tenantDatabaseName(tenantId)
   ) {
     throw new TenantUnavailableError('identity_mismatch');
@@ -88,7 +98,12 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         if (password === undefined) throw new Error('テナントの password がありません');
         return password;
       },
-      verify: (client) => verify(client, tenantId, requiredSchemaVersion),
+      verify: (client) =>
+        verifyTenantDatabase(client, {
+          tenantId,
+          user: tenantAppUser(tenantId),
+          requiredSchemaVersion,
+        }),
     });
     const pool: AppPool = {
       async connect() {
@@ -139,21 +154,8 @@ export function createTenantConnections(options: TenantConnectionsOptions): Tena
         (await entry.pool.connect()).release();
         entry.verified = true;
       }
-      const tenantRef = Object.freeze({ id: tenantId, code: tenant.code, name: tenant.name });
-      const objects = scopeObjects(objectStore, tenantId);
-      bindTenant(tenantRef, entry.db, objects);
-      // base は展開しない。PublicContext に項目を足すときは、ここにも足す
-      // TenantContext を作る cast は、ここだけに置く
-      // userId は log に自動で付けない。無記名アンケートの回答者が、アプリケーションログから
-      // 分からないようにするためである
-      return Object.freeze({
-        now: base.now,
-        request: base.request,
-        log: base.log.child({ tenantId }),
-        tenant: tenantRef,
-        db: entry.db,
-        objects,
-      }) as TenantContext;
+      const ref = { id: tenantId, code: tenant.code, name: tenant.name };
+      return buildTenantContext(base, ref, entry.db, objectStore);
     },
 
     async close() {

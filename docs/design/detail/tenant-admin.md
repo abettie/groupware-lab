@@ -1,6 +1,6 @@
 # システム管理（システム管理者、テナントの管理）
 
-- 対象: T-16（Issue #45、#46、#47、#48）。`platform/auth/system`、`platform/ops`、`control/tenants`、`packages/contract/src/system-auth.ts`、`packages/contract/src/tenant.ts`、`apps/web/src/features/system`
+- 対象: T-16（Issue #45、#46、#47、#48）。`platform/auth/system`、`platform/ops`、`control/tenants`、`control/audit-logs`、`packages/contract/src/system-auth.ts`、`packages/contract/src/tenant.ts`、`apps/web/src/features/system`
 - 方式の理由は[認証・認可](../auth-and-permissions.md) 4 章と[基本設計書](../basic-design.md) 4.5 による
 
 ## 1. 結論
@@ -10,6 +10,7 @@
 | テナントの利用者との分離 | table、cookie、session、API の path、context の型を分ける。互いの session は使えない |
 | 最初のシステム管理者 | 運用者が ops で作る。設定用のリンクをメールで送り、パスワードはどこにも表示しない |
 | アプリの権限 | API と worker は、システム管理者の追加、メールアドレスの変更、無効化とその取り消しができない（DB の権限で拒否する）。既存の管理者の認証の情報は書ける（3.1） |
+| テナントの作成 | API は「作成待ち」を記録するだけ。DB の作成と最初の管理者の登録は、強い権限を持つ ops が行う |
 
 ## 2. 運用者の手順
 
@@ -118,3 +119,90 @@ sequenceDiagram
 |---|---|
 | `system_admin.created`、`system_admin.password_link_requested`、`system_admin.disabled` | システム管理者の作成、再設定、無効化 |
 | `ops.migrated`、`ops.jobs_redriven` | migration、job の戻し |
+| `tenant.created`、`tenant.suspended`、`tenant.resumed` | テナントの作成、停止、再開（`actor` はシステム管理者） |
+| `tenant.provisioned`、`tenant.admin_link_requested` | 利用の開始、招待の再送。テナントのユーザーの ID は残さない |
+
+## 5. テナントの API
+
+| 操作 | API | 成功 | 主な失敗 |
+|---|---|---|---|
+| 一覧 | `GET /api/system/tenants` | 200。全件 | - |
+| 作成 | `POST /api/system/tenants` | 201。作成待ちになる | 409 `tenant_code_taken` |
+| 停止 | `POST /api/system/tenants/{tenantId}/suspend` | 200 | 409 `invalid_state`、`version_conflict` |
+| 再開 | `POST /api/system/tenants/{tenantId}/resume` | 200 | 同じ |
+| 監査ログ | `GET /api/system/audit-logs?limit=&cursor=` | 200。新しい順 | - |
+
+- 返すのは、ID、コード、名前、状態、作成日、`version` だけである。最初の管理者の情報は、登録した後は返さない。
+- 作成の入力は、コード、名前、最初の管理者の氏名、ログイン ID、メールアドレス。コードは後から変えられず、停止しても再利用できない。
+- テナントを消す操作と、状態を直接指定する操作は作らない。
+- 監査ログは、操作した人のログイン ID と、対象の表示名（テナントのコードか、システム管理者のログイン ID）を付けて返す。`limit` は既定 50、最大 100 で、`cursor` は `(occurred_at, id)` を base64url にしたもの（`platform/http` の `encodeCursor`、`decodeCursor`）。
+- 作成、停止、再開のたびに、アプリケーションログに `system_tenant_created`、`system_tenant_suspended`、`system_tenant_resumed`（warn）を出す。運用者への通知は T-45 が使う。
+
+## 6. テナントの作成
+
+```mermaid
+sequenceDiagram
+    participant A as システム管理者
+    participant API as API
+    participant C as 共通 DB
+    participant P as ops（provision）
+    participant T as テナントの DB
+    participant W as worker
+    A->>API: コード、名前、最初の管理者
+    API->>C: tenants（作成待ち、initial_admin）、監査ログ
+    P->>C: advisory lock、作成待ちの行を読む
+    P->>T: DB の user、DB、migration、権限、検査
+    P->>T: 管理者、ロール、監査ログ、招待の job（1 つの transaction）
+    P->>C: 利用中にする、initial_admin を消す、監査ログ（1 つの transaction）
+    W->>T: 利用中になったので、job を取り出す
+    Note over W: 最初の管理者に招待のメールを送る（リンク、ログイン ID）
+```
+
+| 失敗した場所 | 状態 | 再実行したとき |
+|---|---|---|
+| DB の作成と migration の途中 | 作成待ち。使えない | 済んだ分を飛ばして続ける |
+| 管理者の登録の途中 | 同じ。登録は取り消される | 登録からやり直す |
+| 登録の後、利用中にする前 | 同じ | ログイン ID が既にあるので登録を飛ばし、利用中にする |
+| 使われているテナントを作成待ちに戻した（`initial_admin` のログイン ID の人がいず、ほかのユーザーがいる） | 作成待ちのまま。何も変えない | 同じく失敗する。管理者を足さないためである |
+| 招待のメールの送信 | 利用中 | job の再試行。届かなければ 7 章の再送 |
+
+- API は「作成待ち」を記録するだけで、DB を作る権限を持たない。
+- DB と user の名前は、共通 DB が作った tenant ID だけから決める。コードと名前は SQL の識別子に使わない。
+- `initial_admin` は API が書いた値なので、ops は形式を検証し直してから使う。利用中にするときに消し、共通 DB に個人情報を残さない。
+- `provision` が成功しない間は、`initial_admin`（個人情報）が共通 DB に残る。
+- 同じコードの二重の作成は一意制約で、同時の `provision` は advisory lock で防ぐ。
+
+## 7. 招待の再送
+
+```bash
+npm run ops -- tenant-admin-invite <テナントコード> <ログイン ID> [新しいメールアドレス]
+```
+
+- 利用中のテナントの、有効なテナント管理者にだけ送れる。まだパスワードがない人には初回の設定、ある人には再設定のメールが届く。
+- 実行と同時に停止された場合、登録した job は再開するまで実行されない。停止中のテナントからは送らない。
+- 共通 DB とテナントの DB の両方の監査ログに残す。先に共通 DB に残すので、途中で失敗すると共通 DB の記録だけが残る。もう一度実行すればよい。
+- 招待先のメールアドレスの誤りは、そのテナントでパスワードを設定した人が 1 人もいない間だけ、3 つ目の引数で直せる。前のリンクはすぐに使えなくなり、まだ送っていない招待も新しい宛先に届く。訂正は、テナントの監査ログ `user.email_corrected` に残す。共通 DB の監査ログ、アプリケーションログ、error には、メールアドレスを出さない。
+- だれかがパスワードを設定した後は直せない。誤った宛先の人が先に設定してしまった場合は、テナントを停止して、別のコードで作り直す。
+
+## 8. 停止と再開
+
+```mermaid
+stateDiagram-v2
+    [*] --> 作成待ち: 作成（システム管理者）
+    作成待ち --> 利用中: provision（ops）
+    利用中 --> 停止中: 停止（システム管理者）
+    停止中 --> 利用中: 再開（システム管理者）
+```
+
+| 対象 | 停止中 | 再開した後 |
+|---|---|---|
+| ログイン | 401。存在しないテナントと同じ | できる |
+| 既存の session | 次の request から 401。行は残す | 期限内なら使える |
+| 初回の設定、再設定のリンク | 使えない | 期限内なら使える |
+| job、定期実行、メール | 取り出さない | 続きから実行する |
+| ファイルの送信と取得 | URL を発行しない。発行済みの URL は、期限（取得 5 分、送信 15 分）まで S3 が受け付ける | 続きから使える |
+| DB と S3 のデータ | 残す | そのまま使える |
+
+発行済みの署名付き URL は、S3 が利用者の状態を知らないので、すぐには止められない。期限を短くすることで抑える。
+
+停止の時点で実行中の request と job は最後まで進み、メールが 1 通送られることがある。詳しくは[非同期処理とメール送信](async-mail.md) 3.3 と[テナントの分離](tenant-isolation.md) 3 章による。

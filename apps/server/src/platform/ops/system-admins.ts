@@ -1,8 +1,8 @@
 // システム管理者の作成、再設定、無効化(docs/design/detail/tenant-admin.md 2 章)
 import { randomUUID } from 'node:crypto';
 import { LoginId } from '@groupware-lab/contract/auth';
+import { Email } from '@groupware-lab/contract/common/email';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { recordControlAudit } from '../audit/index.ts';
 import {
   systemAdminCredentials,
@@ -14,15 +14,7 @@ import { requestSystemPasswordLink } from '../auth/index.ts';
 import type { ControlTx } from '../db/control.ts';
 import { withOpsControl } from './context.ts';
 import type { OpsEnvironment } from './environment.ts';
-
-/** error の message には、入力の値を入れない */
-function parse<T>(schema: z.ZodType<T>, value: unknown, name: string): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new Error(`${name}の形式が正しくありません`);
-  return result.data;
-}
-
-const Email = z.email().max(254);
+import { parse } from './parse.ts';
 
 async function findAdmin(tx: ControlTx, loginId: string) {
   const [admin] = await tx

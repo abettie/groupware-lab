@@ -4,7 +4,7 @@ const tenantParts = new WeakMap<object, { db: object; objects: object }>();
 const userTenants = new WeakMap<object, object>();
 const adminControls = new WeakMap<object, object>();
 
-/** open が作った tenant、db、objects の組 */
+/** buildTenantContext が作った tenant、db、objects の組 */
 export function bindTenant(tenant: object, db: object, objects: object): void {
   tenantParts.set(tenant, { db, objects });
 }

@@ -1,10 +1,21 @@
-// アプリと同じ共通 DB の context。監査ログの記録と job の登録に使う
+// アプリと同じ context。監査ログの記録と job の登録に使う
 import type { controlAuditActions } from '@groupware-lab/contract/audit';
 import type { AuditEntry } from '@groupware-lab/contract/common/audit';
 import { recordControlAudit } from '../audit/index.ts';
 import { systemClock } from '../clock/index.ts';
-import { createAppPool, createControlDb } from '../db/internal.ts';
-import { createPublicContext, type ControlContext } from '../tenant/index.ts';
+import {
+  createAppPool,
+  createControlDb,
+  createTenantDb,
+  tenantDatabaseName,
+} from '../db/internal.ts';
+import {
+  buildTenantContext,
+  createPublicContext,
+  verifyTenantDatabase,
+  type ControlContext,
+  type TenantContext,
+} from '../tenant/index.ts';
 import { opsPassword } from './connect.ts';
 import type { OpsEnvironment } from './environment.ts';
 
@@ -24,6 +35,35 @@ export async function withOpsControl<T>(
   try {
     const base = createPublicContext({ now: systemClock(), log: env.log });
     return await run(Object.freeze({ ...base, control: createControlDb(pool) }));
+  } finally {
+    await pool.end();
+  }
+}
+
+/** ops 用の user の接続で、1 つのテナントの処理を実行する。ファイルは使えない */
+export async function withOpsTenant<T>(
+  env: OpsEnvironment,
+  tenant: { id: string; code: string; name: string },
+  run: (ctx: TenantContext) => Promise<T>,
+): Promise<T> {
+  const password = await opsPassword(env);
+  const user = env.names.opsUser;
+  const pool = createAppPool({
+    server: env.server,
+    user,
+    database: tenantDatabaseName(tenant.id),
+    password: () => Promise.resolve(password),
+    max: 1,
+    verify: (client) =>
+      verifyTenantDatabase(client, {
+        tenantId: tenant.id,
+        user,
+        requiredSchemaVersion: env.migrations.tenant.latest,
+      }),
+  });
+  try {
+    const base = createPublicContext({ now: systemClock(), log: env.log });
+    return await run(buildTenantContext(base, tenant, createTenantDb(pool, tenant.id)));
   } finally {
     await pool.end();
   }

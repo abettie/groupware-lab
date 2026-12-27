@@ -17,8 +17,6 @@ const HOUR = 60 * 60 * 1000;
 /** リンクの期限。初回は、週末をまたいでも使えるようにする */
 export const linkLifetimeMs = { initial: 72 * HOUR, reset: HOUR };
 
-const templates = { initial: passwordInitialMail, reset: passwordResetMail };
-
 /** 招待と、管理者による送信。業務の変更と同じ transaction で呼ぶ */
 export async function requestPasswordLink(
   ctx: TenantContext,
@@ -40,7 +38,12 @@ export async function issuePasswordLink(
   target: SQL,
 ): Promise<Mail | null> {
   const [user] = await tx
-    .select({ id: users.id, email: users.email, disabledAt: users.disabledAt })
+    .select({
+      id: users.id,
+      loginId: users.loginId,
+      email: users.email,
+      disabledAt: users.disabledAt,
+    })
     .from(users)
     .where(target)
     .for('no key update');
@@ -67,10 +70,10 @@ export async function issuePasswordLink(
     actor: 'system',
   });
   // # より後ろは server に送られず、access log に残らない
-  return mail(templates[purpose], user.email, {
-    url: `/password/set#tenant=${ctx.tenant.code}&token=${token}`,
-    expiresAt,
-  });
+  const link = { url: `/password/set#tenant=${ctx.tenant.code}&token=${token}`, expiresAt };
+  return purpose === 'initial'
+    ? mail(passwordInitialMail, user.email, { ...link, loginId: user.loginId })
+    : mail(passwordResetMail, user.email, link);
 }
 
 const usable = (tokenHash: Buffer, now: Date) =>
