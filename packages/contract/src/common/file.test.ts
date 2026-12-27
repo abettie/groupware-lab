@@ -22,6 +22,13 @@ describe('isBlockedFileName', () => {
     '.exe',
     'a.Lnk',
     'a.ps1',
+    // 表示されない書式の文字(Cf)
+    'a.exe\u180E',
+    'a.exe\u200B',
+    'a.exe\u00AD',
+    'a.exe\u200B.',
+    'a.exe.\u00AD ',
+    'a.exe \u180E. \u200B',
   ])('%j を拒否する', (name) => {
     expect(isBlockedFileName(name)).toBe(true);
   });

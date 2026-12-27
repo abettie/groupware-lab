@@ -16,6 +16,7 @@ import type { TenantContext, UserContext } from '../tenant/index.ts';
 import { storageLimits } from './limits.ts';
 import { partCountOf, partSizeOf } from './parts.ts';
 import { files, notPurged } from './schema.ts';
+import { uploadWaitSeconds } from './upload-wait.ts';
 
 const summary = { id: files.id, name: files.name, size: files.sizeBytes };
 
@@ -30,8 +31,9 @@ async function reserve(
   if (size > filePurposes[purpose].maxBytes) throw new AppError('payload_too_large');
 
   const { unattachedTtlMs, maxUnattachedUploads, tenantMaxBytes } = storageLimits;
+  // 数の上限より多くは作れないので、この件数で大きさの合計も足りる
   const recent = await tx
-    .select({ createdAt: files.createdAt })
+    .select({ createdAt: files.createdAt, sizeBytes: files.sizeBytes })
     .from(files)
     .where(
       and(
@@ -42,10 +44,9 @@ async function reserve(
     )
     .orderBy(asc(files.createdAt))
     .limit(maxUnattachedUploads);
-  const [oldest] = recent;
-  if (oldest && recent.length >= maxUnattachedUploads) {
-    const waitMs = oldest.createdAt.getTime() + unattachedTtlMs - ctx.now.getTime();
-    throw new AppError('rate_limited', { retryAfterSeconds: Math.ceil(waitMs / 1000) });
+  const retryAfterSeconds = uploadWaitSeconds(recent, size, ctx.now);
+  if (retryAfterSeconds !== undefined) {
+    throw new AppError('rate_limited', { retryAfterSeconds });
   }
 
   const [used] = await tx
@@ -215,7 +216,10 @@ export async function attachFiles(
   return inOrder(ids, rows);
 }
 
-/** 添付先の削除と同じ tx で呼ぶ。実体は 30 日後に掃除の job が消す */
+/**
+ * 添付先の削除と同じ tx で呼ぶ。実体は 30 日後に掃除の job が消す。
+ * fileIds は機能の対応表から引いた値だけを渡す(画面から受け取った値を、確かめずに渡さない)
+ */
 export async function deleteFiles(
   ctx: TenantContext & { readonly user?: UserContext['user'] },
   tx: TenantTx,

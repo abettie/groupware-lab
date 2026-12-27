@@ -469,6 +469,30 @@ describe('上限', () => {
     await expect(start(await actor(a))).resolves.toHaveProperty('fileId');
   });
 
+  it('1 人の添付していない送信の大きさは、合わせて 20 GiB', async () => {
+    const tenant = await cluster.addTenant();
+    const ctx = await actor(tenant);
+    const size = filePurposes.file.maxBytes;
+    const big = (who: UserContext) => start(who, { size, purpose: 'file' });
+    const fileIds: string[] = [];
+    for (let i = 0; i < 10; i++) fileIds.push((await big(at(ctx, later(i * HOUR)))).fileId);
+    const [first = '', second = ''] = fileIds;
+    const eleventh = at(ctx, later(10 * HOUR));
+    // 一番古い送信が 24 時間を過ぎるまで
+    const limited = { code: 'rate_limited', retryAfterSeconds: 14 * 60 * 60 };
+    await expect(big(eleventh)).rejects.toMatchObject(limited);
+
+    await cancelUpload(ctx, first);
+    await expect(big(eleventh)).rejects.toMatchObject(limited);
+    await expect(big(await actor(tenant))).resolves.toHaveProperty('fileId');
+
+    await send(ctx, second, size / uploadPartSize);
+    await completeUpload(ctx, second);
+    await attach(ctx, [second], 'file');
+    await expect(big(eleventh)).resolves.toHaveProperty('fileId');
+    await expect(big(eleventh)).rejects.toMatchObject(limited);
+  });
+
   it('テナントの合計は 2.5 TB で、同時に始めても超えない', async () => {
     const tenant = await cluster.addTenant();
     const ctx = await actor(tenant);

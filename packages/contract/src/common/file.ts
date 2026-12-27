@@ -46,7 +46,7 @@ export const blockedExtensions = [
 
 export function isBlockedFileName(name: string): boolean {
   // Windows やブラウザーが保存のときに落とす末尾の文字で、拡張子の確認を避けられないようにする
-  const saved = name.replace(/[\s.<>:"|?*]+$/u, '');
+  const saved = name.replace(/[\s\p{Cf}.<>:"|?*]+$/u, '');
   const dot = saved.lastIndexOf('.');
   if (dot < 0) return false;
   const extension = saved.slice(dot + 1).toLowerCase();
