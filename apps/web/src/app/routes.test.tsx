@@ -22,13 +22,21 @@ const features: FeatureDefinition[] = [
 ];
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', () =>
+  vi.stubGlobal('fetch', (url: string) =>
     Promise.resolve(
-      Response.json({
-        user: { id: '00000000-0000-4000-8000-000000000001', loginId: 'taro', displayName: '太郎' },
-        tenant: { code: 'alpha', name: 'テナント甲' },
-        permissions: [],
-      }),
+      Response.json(
+        url === '/api/system/me'
+          ? { loginId: 'operator' }
+          : {
+              user: {
+                id: '00000000-0000-4000-8000-000000000001',
+                loginId: 'taro',
+                displayName: '太郎',
+              },
+              tenant: { code: 'alpha', name: 'テナント甲' },
+              permissions: [],
+            },
+      ),
     ),
   );
 });

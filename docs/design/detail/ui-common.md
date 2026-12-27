@@ -64,6 +64,7 @@ export const bbs: FeatureDefinition = {
 - `app/features.ts` の配列に `bbs` を足すと、メニューと route に入る。メニューの分類と順序は `shared/layout/types.ts` の `menuSections` で決まる。`permission` の権限がない人には表示しない（[認可](authorization.md) 2.2）。
 - 通知と自分のメニューは、`app/tenant-layout.tsx` から `AppLayout` の `notifications` と `userMenu` に渡す（通知は T-20）。`shared` は `features` を参照できないためである。
 - ログイン前の画面は `layout: 'public'`、システム管理の画面は `layout: 'system'` を `FeatureDefinition` に付ける。省くとテナントの枠に入る。枠の部品（`AppLayout`、`PublicLayout`）を機能から使わない。
+- システム管理の query の key は `'system'` で始める（`shared/api/query-client.ts` の `SYSTEM_KEY`）。テナントの画面の key は、それ以外にする。ログアウトなどで、片方の cache だけを消すためである。
 - 存在しない URL の表示と、描画中の例外の表示は `app/routes.tsx` にあり、機能では作らない。
 
 ## 3. 一覧の画面
@@ -104,7 +105,7 @@ export function PostListPage() {
 
 - `QueryContent` の children は、データがあるときだけ呼ばれる。loading や error の分岐を画面に書かない。
 - `title` は行を見分ける列で、カードの見出しになる。行の中の操作は `rowActions` に渡す。
-- `more` は続きのある一覧（cursor）だけに渡す。全件を返す一覧では省く。
+- `more` は続きのある一覧（cursor）だけに渡す。全件を返す一覧では省く。ボタンの文は `moreLabel` で変えられる（既定は「もっと見る」）。
 - 404 は「見つかりません」と表示され、再試行は出ない。401 と 403 では、取得済みのデータも表示しない。
 
 詳細の画面:
@@ -170,6 +171,8 @@ export function PostNewPage() {
 | 項目をまたぐ検査（開始 < 終了）は、`refine` に日本語の文と `path` を付ける | 文がその欄の下に出る |
 
 `AppForm` が行うこと: 項目の下へのエラーの表示と最初の誤りへの focus、API の `fields` の対応付け、二重送信の防止、失敗の表示、変更を残して離れるときの確認（画面の移動、戻る操作、tab を閉じる操作、`Dialog` を閉じる操作）。確認が要らない form（ログインなど）は `confirmLeave={false}` を渡す。
+
+送る前に利用者へ確かめるときは `beforeSubmit`（`ConfirmDialog` の答えを返す Promise。`false` なら送らず、入力は残る）、入力欄を指さない code の失敗を欄の下に出すときは `errorFields={{ {code}: '{項目}' }}` を使う。
 
 form の中の欄が「今は送れない」ことを伝えるには `useSubmitBlock(message)` を使う（例: ファイルの送信中）。message がある間は、送信せずにその文を表示する。
 

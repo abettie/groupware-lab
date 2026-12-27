@@ -2,11 +2,12 @@ import { TenantCode } from '@groupware-lab/contract/auth';
 import { passwordErrorMessages, SetPasswordInput } from '@groupware-lab/contract/password';
 import { Anchor, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { clearCache } from '../../shared/api/query-client.ts';
+import { newPasswordProps, PasswordField } from '../../shared/auth/password-field.tsx';
+import { useLinkHash } from '../../shared/auth/use-link-hash.ts';
 import { AppForm, notifySuccess, Page, useAppForm } from '../../shared/ui/index.ts';
 import { setPassword } from './api.ts';
-import { newPasswordProps, PasswordField } from './password-field.tsx';
 
 const linkSchema = SetPasswordInput.pick({ tenantCode: true, token: true });
 const formSchema = SetPasswordInput.pick({ newPassword: true });
@@ -35,7 +36,7 @@ function SetPasswordForm({ link }: { link: PasswordLink }) {
       errorMessages={passwordErrorMessages}
       onSubmit={({ newPassword }) => setPassword({ ...link, newPassword })}
       onSuccess={() => {
-        client.clear();
+        clearCache(client, 'tenant');
         notifySuccess('パスワードを設定しました。ログインしてください');
         void navigate(`/login/${link.tenantCode}`, { replace: true });
       }}
@@ -46,15 +47,7 @@ function SetPasswordForm({ link }: { link: PasswordLink }) {
 }
 
 export function SetPasswordPage() {
-  const { hash, pathname } = useLocation();
-  const navigate = useNavigate();
-  // リンクの値は memory だけに持つ。同じ tab で別のリンクを開くと、入れ替わる
-  const [received, setReceived] = useState(hash);
-  if (hash !== '' && hash !== received) setReceived(hash);
-  useEffect(() => {
-    // URL と履歴に残さない
-    if (hash !== '') void navigate(pathname, { replace: true });
-  }, [hash, pathname, navigate]);
+  const received = useLinkHash();
   const link = parseLink(received);
 
   return (

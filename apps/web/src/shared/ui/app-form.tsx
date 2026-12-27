@@ -22,6 +22,8 @@ import type { AppFormHandle } from './use-app-form.ts';
 export interface AppFormProps<Input, Output, Result> {
   form: AppFormHandle<Input, Output>;
   onSubmit: (values: Output) => Promise<Result>;
+  /** 検証の後、送る前に利用者に確かめる。false なら送らず、入力はそのまま残る */
+  beforeSubmit?: (values: Output) => Promise<boolean>;
   /** 画面の移動はここで行う。onSubmit の中で移ると、未保存の確認が出る */
   onSuccess?: (result: Result) => void;
   successMessage?: string;
@@ -30,6 +32,8 @@ export interface AppFormProps<Input, Output, Result> {
   /** false なら、入力が残っていても離れるときの確認を出さない */
   confirmLeave?: boolean;
   errorMessages?: Readonly<Record<string, string>>;
+  /** この code の失敗は、指定した項目の下に出す */
+  errorFields?: Readonly<Record<string, string>>;
   children: ReactNode;
 }
 
@@ -66,12 +70,14 @@ function assign(root: HTMLElement, problems: readonly FieldProblem[]) {
 export function AppForm<Input, Output, Result>({
   form,
   onSubmit,
+  beforeSubmit,
   onSuccess,
   successMessage,
   submitLabel,
   onCancel,
   confirmLeave = true,
   errorMessages,
+  errorFields,
   children,
 }: AppFormProps<Input, Output, Result>) {
   const [pending, setPending] = useState(false);
@@ -150,6 +156,10 @@ export function AppForm<Input, Output, Result>({
       );
       if (others.length === 0) return;
     }
+    if (error instanceof ApiError && errorFields && Object.hasOwn(errorFields, error.code)) {
+      const path = errorFields[error.code] ?? '';
+      if (showFieldErrors([{ path, message }]).length === 0) return;
+    }
     setFailure({ message, requestId });
   };
 
@@ -179,6 +189,10 @@ export function AppForm<Input, Output, Result>({
     }
 
     locked.current = true;
+    if (beforeSubmit && !(await beforeSubmit(parsed.data))) {
+      locked.current = false;
+      return;
+    }
     sending.current = true;
     setPending(true);
     const sent = form.internal.getValues();

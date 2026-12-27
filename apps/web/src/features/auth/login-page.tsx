@@ -1,14 +1,14 @@
 import { LoginInput, TenantCode } from '@groupware-lab/contract/auth';
-import { Anchor, PasswordInput, Text, TextInput } from '@mantine/core';
+import { Anchor, Text, TextInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { clearCache } from '../../shared/api/query-client.ts';
+import { LoginFields, plainInput } from '../../shared/auth/login-fields.tsx';
 import { AppForm, Page, useAppForm } from '../../shared/ui/index.ts';
 import { login } from './api.ts';
 import { returnPath } from './return-path.ts';
 import { loadTenantCode, saveTenantCode } from './tenant-code-storage.ts';
-
-const plainInput = { autoCapitalize: 'none', spellCheck: false } as const;
 
 function LoginForm({ urlTenantCode }: { urlTenantCode: string | null }) {
   const navigate = useNavigate();
@@ -33,7 +33,7 @@ function LoginForm({ urlTenantCode }: { urlTenantCode: string | null }) {
           throw error;
         }
         saveTenantCode(values.tenantCode);
-        client.clear();
+        clearCache(client, 'tenant');
       }}
       onSuccess={() => {
         const from = typeof state === 'object' && state && 'from' in state ? state.from : null;
@@ -63,21 +63,7 @@ function LoginForm({ urlTenantCode }: { urlTenantCode: string | null }) {
           </Anchor>
         </div>
       )}
-      <TextInput
-        label="ログイン ID"
-        withAsterisk
-        autoComplete="username"
-        {...plainInput}
-        {...form.field('loginId')}
-      />
-      <PasswordInput
-        label="パスワード"
-        withAsterisk
-        autoComplete="current-password"
-        visibilityToggleFocusable
-        {...plainInput}
-        {...form.field('password')}
-      />
+      <LoginFields loginId={form.field('loginId')} password={form.field('password')} />
     </AppForm>
   );
 }
