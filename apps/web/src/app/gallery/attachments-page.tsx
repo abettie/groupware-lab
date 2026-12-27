@@ -41,7 +41,7 @@ const upload: UploadFile = (file, { signal, onProgress }) =>
     });
   });
 
-// 同じ画面の中の移動にして、見本から離れないようにする
+// 本物と違ってファイルではないため、見本の画面が新しい tab に開く
 const succeed = () =>
   Promise.resolve({ url: new URL('#/attachments?downloaded', window.location.href).href });
 const fail = () =>

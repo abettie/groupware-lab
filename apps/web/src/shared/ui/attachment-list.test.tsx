@@ -2,13 +2,13 @@ import { act, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/error.ts';
 import { renderPage } from '../test/render.tsx';
-import { assignLocation } from './assign-location.ts';
 import { AttachmentList } from './attachment-list.tsx';
+import { openDownload } from './open-download.ts';
 
-vi.mock('./assign-location.ts', () => ({ assignLocation: vi.fn() }));
+vi.mock('./open-download.ts', () => ({ openDownload: vi.fn() }));
 
 beforeEach(() => {
-  vi.mocked(assignLocation).mockClear();
+  vi.mocked(openDownload).mockReset().mockReturnValue(true);
 });
 
 const files = [{ id: 'f1', name: '<script>alert(1)</script>', size: 1536 }];
@@ -38,7 +38,7 @@ describe('AttachmentList', () => {
       await Promise.resolve();
     });
 
-    expect(assignLocation).toHaveBeenCalledWith('https://s3.example/o?sig=1');
+    expect(openDownload).toHaveBeenCalledWith('https://s3.example/o?sig=1');
     expect(container.querySelector('a')).toBeNull();
   });
 
@@ -49,7 +49,21 @@ describe('AttachmentList', () => {
     await user.click(button());
 
     expect((await screen.findByRole('alert')).textContent).toBe('エラーが発生しました');
-    expect(assignLocation).not.toHaveBeenCalled();
+    expect(openDownload).not.toHaveBeenCalled();
+  });
+
+  it('開けなかったら、もう一度押すように出す', async () => {
+    vi.mocked(openDownload).mockReturnValue(false);
+    const { user } = renderPage(
+      <AttachmentList
+        label="添付"
+        files={files}
+        download={() => Promise.resolve({ url: 'https://s3.example/o' })}
+      />,
+    );
+    await user.click(button());
+
+    expect((await screen.findByRole('alert')).textContent).toContain('もう一度押してください');
   });
 
   it('失敗を表示する', async () => {
