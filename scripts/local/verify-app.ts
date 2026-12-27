@@ -177,10 +177,19 @@ async function verifyCredentials(
   });
 }
 
-/** ops を起動する event を送る。source を変えると、権限の条件に合わない */
-function putEvents(aws: AwsClient, env: Record<string, string>, source = 'groupware-lab') {
-  const entry = { Source: source, DetailType: 'tenant.provisioning_requested', Detail: '{}' };
-  return aws.try(['events', 'put-events', '--entries', JSON.stringify([entry])], env);
+const PROVISIONING_EVENT = {
+  Source: 'groupware-lab',
+  DetailType: 'tenant.provisioning_requested',
+  Detail: '{}',
+};
+
+/** 指定がなければ、ops を起動する event を 1 件送る */
+function putEvents(
+  aws: AwsClient,
+  env: Record<string, string>,
+  entries: object[] = [PROVISIONING_EVENT],
+) {
+  return aws.try(['events', 'put-events', '--entries', JSON.stringify(entries)], env);
 }
 
 async function verifyProvisioningPermissions(
@@ -194,9 +203,17 @@ async function verifyProvisioningPermissions(
     const sent = await putEvents(aws, env);
     return (
       sent.code === 0 &&
-      (JSON.parse(sent.stdout) as { FailedEntryCount: number }).FailedEntryCount === 0 &&
-      denied(await putEvents(aws, env, 'other'))
+      (JSON.parse(sent.stdout) as { FailedEntryCount: number }).FailedEntryCount === 0
     );
+  });
+  await check('worker の task role は、ほかの event を混ぜても送れない', async () => {
+    const env = await taskRoleEnv(worker);
+    const otherSource = { ...PROVISIONING_EVENT, Source: 'other' };
+    const otherType = { ...PROVISIONING_EVENT, DetailType: 'other' };
+    for (const entries of [[otherSource], [otherType], [PROVISIONING_EVENT, otherSource]]) {
+      if (!denied(await putEvents(aws, env, entries))) return false;
+    }
+    return true;
   });
   await check('worker の task role は ops の task を起動できない', async () => {
     const run = [

@@ -105,4 +105,30 @@ run "ops_is_started_only_by_the_fixed_event" {
     )
     error_message = "rule の role の権限が広い"
   }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.this.ecs_target[0].network_configuration[0].subnets == toset(var.subnet_ids) &&
+      aws_cloudwatch_event_target.this.ecs_target[0].network_configuration[0].security_groups == toset(var.security_group_ids) &&
+      aws_cloudwatch_event_target.this.ecs_target[0].network_configuration[0].assign_public_ip == var.assign_public_ip
+    )
+    error_message = "task の network が、渡した値と違う"
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy_attachment.task.role == aws_iam_role.task.name &&
+      aws_iam_role_policy_attachment.task.policy_arn == var.task_policy_arn &&
+      aws_ecs_task_definition.this.task_role_arn == aws_iam_role.task.arn
+    )
+    error_message = "task role の policy が違う"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment == [{ name = "DB_HOST", value = "db.example" }] &&
+      !can(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].secrets)
+    )
+    error_message = "コンテナに、渡した値のほかの環境変数がある"
+  }
 }

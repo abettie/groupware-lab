@@ -21,5 +21,5 @@ export {
   type ClusterNames,
 } from './names.ts';
 export { assertTenantDb, createControlDb, createTenantDb } from './scoped-db.ts';
-export { clientConfig } from './server.ts';
+export { APP_LIMITS, clientConfig } from './server.ts';
 export { classificationOf, privileges, type Placement, type TableClass } from './tables.ts';

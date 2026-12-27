@@ -310,7 +310,7 @@ standard、FIFO（順序と重複排除）、可視性 timeout、DLQ への移�
 - metrics と alarm: 値に応じて ALARM と OK に変わった。alarm からの通知は未検証。
 - Scheduler: at、rate、cron（`Asia/Tokyo`）が SQS に届き、ECS RunTask も起動した。
 - EventBridge の rule（T-16）: default の bus の rule（`source` と `detail-type`）から、ECS の task（FARGATE、awsvpc）が起動した。
-- `events:PutEvents` は IAM で評価される。権限のない role、違う `source`、`detail-type`、bus は拒否された。
+- `events:PutEvents` は IAM で評価される。権限のない role、違う `source`、`detail-type`、bus は拒否された。`ForAllValues:StringEquals` と `Null` の条件も評価され、正しい entry と違う `source` の entry を混ぜた request は拒否された（local 用の緩和はしていない）。
 - **rule の target の role は評価されない。** 信頼 policy の `aws:SourceArn` や principal を違う値にしても、権限の policy を消しても、task は起動した。local では role の定義の誤りに気づけないので、terraform のテストと AWS（T-52）で確認する。AWS の定義は弱めていない。
 
 ### 6.10 ElastiCache

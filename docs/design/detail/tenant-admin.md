@@ -224,7 +224,10 @@ flowchart LR
 - rule の role にできるのは、この task definition の起動と、その 2 つの role の引き渡しだけである。信頼するのは EventBridge のこの rule だけである。Floci はこの role を評価しないので、`infra/envs/dev/tests/ops.tftest.hcl` で定義を確かめ、実際の動作は T-52 で確認する。
 - 作成の API は job の queue がないと失敗する。反映する前の環境では、先に `ops migrate` を実行する。
 - 登録の直後に 1 回送り、作成待ちが残っている間は 10 分ごとに送り直す。event の消失や、ops の途中の失敗は、これで再実行される。
-- 続けて起動した場合は、advisory lock で待ち、済んだテナントを飛ばす。
-- 失敗し続けるテナントは、ops の log の `ops_tenant_failed`（error）で分かる。監視は T-45 が作る。
+- 同時に動く `provision` は 1 つにする。専用の advisory lock を取れない task は、log `provision_skipped` を出して正常に終わる。取れた task は、作成待ちがなくなるまで一覧を読み直す（失敗したテナントは、その回では再び試さない）。終了の直前に登録された分は、10 分ごとの送り直しで処理する。
+- ops 用の DB user の接続は 20 までにする（`bootstrap` が設定する）。
+- `provision` は 10 分を超えると、log `ops_timeout` を出して失敗で終わる。続きは次の起動が処理する。
+- 起動できない場合は、EventBridge の `FailedInvocations`、ops の log の `ops_failed`、`ops_timeout`、`ops_tenant_failed`、作成待ちが長く残っていることで分かる。監視は T-45 が作る。
+- 失敗し続けて起動を止めるときは、rule を無効にする。その間は、ほかのテナントの作成も止まる。手順は T-47 で決める。
 - `npm run local -- app` の構成では、作成すると自動で利用中になる。`npm run local -- exec` で API と worker を動かす普段の開発では、event を受ける rule がないので、`npm run local -- exec -- npm run ops -- provision` を手で実行する。
 - `migrate`、`system-admin-create` などのほかの command は、運用者が実行する。起動の手順は T-47 で決める。

@@ -75,10 +75,16 @@ run "permissions" {
     condition = (
       jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Action == ["events:PutEvents"] &&
       jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Resource == "arn:aws:events:ap-northeast-1:000000000000:event-bus/default" &&
-      jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Condition == { StringEquals = {
-        "events:source"      = "groupware-lab"
-        "events:detail-type" = "tenant.provisioning_requested"
-      } }
+      jsondecode(aws_iam_policy.this["worker"].policy).Statement[3].Condition == {
+        "ForAllValues:StringEquals" = {
+          "events:source"      = "groupware-lab"
+          "events:detail-type" = "tenant.provisioning_requested"
+        }
+        Null = {
+          "events:source"      = "false"
+          "events:detail-type" = "false"
+        }
+      }
     )
     error_message = "worker が、ops の起動のほかの event を送れる"
   }

@@ -30,6 +30,21 @@ export function exitAfterLog(code: number): void {
 }
 
 /**
+ * 時間内に取り消されなければ、log を残して失敗で終了する。
+ * timer は、ほかに動くものがなくなった process の終了を妨げない
+ */
+export function startDeadline(log: Logger, ms: number, exit = exitAfterLog): () => void {
+  const timer = setTimeout(() => {
+    log.error('ops_timeout', new Error('時間内に終わりません'), { timeoutMs: ms });
+    exit(1);
+  }, ms);
+  timer.unref();
+  return () => {
+    clearTimeout(timer);
+  };
+}
+
+/**
  * 捕まえていない例外を、掃除した log にして終了する。
  * 既定の表示は、drizzle の error の message に入った値がそのまま出る
  */

@@ -90,10 +90,17 @@ locals {
         Effect   = "Allow"
         Action   = ["events:PutEvents"]
         Resource = "arn:aws:events:${local.arn_suffix}:event-bus/default"
-        Condition = { StringEquals = {
-          "events:source"      = "groupware-lab"
-          "events:detail-type" = "tenant.provisioning_requested"
-        } }
+        # 1 回の request の全 entry の値が渡る。値のない request は Null で拒否する
+        Condition = {
+          "ForAllValues:StringEquals" = {
+            "events:source"      = "groupware-lab"
+            "events:detail-type" = "tenant.provisioning_requested"
+          }
+          Null = {
+            "events:source"      = "false"
+            "events:detail-type" = "false"
+          }
+        }
       },
     ]
     ops = [

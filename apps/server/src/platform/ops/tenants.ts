@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { recordControlAudit } from '../audit/index.ts';
 import { registerTenantAdmin, requestTenantAdminLink } from '../auth/ops.ts';
 import { tenants } from '../tenant/control-schema.ts';
-import { withLock, withOps } from './connect.ts';
+import { tryWithProvisionLock, withLock, withOps } from './connect.ts';
 import { recordFinished, withOpsControl, withOpsTenant, type Recorded } from './context.ts';
 import { createTenantDatabase, setUpControlDatabase, setUpTenantDatabase } from './databases.ts';
 import type { OpsEnvironment } from './environment.ts';
@@ -149,25 +149,39 @@ export async function inviteTenantAdmin(
   return { tenantId: tenant.id, userId };
 }
 
-/** 作成待ちのすべてのテナントを作る。失敗しても、ほかのテナントは続ける */
+/**
+ * 作成待ちのテナントがなくなるまで作る。失敗しても、ほかのテナントは続ける。
+ * ほかの provision が実行中なら、何もせず busy を返す
+ */
 export async function provisionPendingTenants(
   env: OpsEnvironment,
-): Promise<{ provisioned: string[]; failed: Failure[] }> {
-  const pending = await withOps(env, env.names.controlDatabase, (client) =>
-    client.query<{ id: string }>(
-      `SELECT id FROM public.tenants WHERE status = 'provisioning' ORDER BY created_at, id`,
-    ),
-  );
+): Promise<{ busy: boolean; provisioned: string[]; failed: Failure[] }> {
   const provisioned: string[] = [];
   const failed: Failure[] = [];
-  for (const { id } of pending.rows) {
-    try {
-      if ((await provisionTenant(env, id)) === 'provisioned') provisioned.push(id);
-    } catch (error) {
-      failed.push({ tenantId: id, error });
-    }
-  }
-  return { provisioned, failed };
+  const locked = await withOps(env, env.names.controlDatabase, (client) =>
+    tryWithProvisionLock(client, async () => {
+      // 1 つのテナントは 1 回だけ試すので、失敗が続いても終わる
+      const attempted: string[] = [];
+      // 実行中に登録された分は、ほかの provision が終了するので、読み直して処理する
+      for (;;) {
+        const pending = await client.query<{ id: string }>(
+          `SELECT id FROM public.tenants WHERE status = 'provisioning' AND id <> ALL ($1::uuid[])
+           ORDER BY created_at, id`,
+          [attempted],
+        );
+        if (pending.rows.length === 0) return;
+        for (const { id } of pending.rows) {
+          attempted.push(id);
+          try {
+            if ((await provisionTenant(env, id)) === 'provisioned') provisioned.push(id);
+          } catch (error) {
+            failed.push({ tenantId: id, error });
+          }
+        }
+      }
+    }),
+  );
+  return { busy: locked === undefined, provisioned, failed };
 }
 
 /**

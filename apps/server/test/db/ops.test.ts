@@ -136,6 +136,23 @@ describe('bootstrap の再実行', () => {
     expect(await cluster.env.secrets.get(tenantPasswordName(id))).toMatch(/^[\w-]{43}$/);
   });
 
+  it('既にいる ops 用の user にも、接続の数の上限を付ける', async () => {
+    const { opsUser } = cluster.env.names;
+    const master = await cluster.connect({ ...cluster.master, database: 'postgres' });
+    const limit = async () => {
+      const result = await master.query<{ limit: number }>(
+        'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = $1',
+        [opsUser],
+      );
+      return result.rows[0]?.limit;
+    };
+    await master.query(`ALTER ROLE ${opsUser} CONNECTION LIMIT -1`);
+
+    await bootstrap(cluster.env, cluster.master);
+
+    expect(await limit()).toBe(20);
+  });
+
   it('ops 用の user と、接続を閉じたままの共通 DB だけがある状態から完了する', async () => {
     const name = `${cluster.env.names.opsUser.replace(/_ops$/, '')}x`;
     const names = {

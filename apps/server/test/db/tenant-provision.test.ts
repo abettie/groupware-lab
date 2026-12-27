@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { controlJobs } from '../../src/entry/jobs.ts';
 import { authTenantJobs } from '../../src/platform/auth/index.ts';
 import { tenantDatabaseName } from '../../src/platform/db/internal.ts';
+import { tryWithProvisionLock, withLock } from '../../src/platform/ops/connect.ts';
 import {
   inviteTenantAdmin,
   provisionPendingTenants,
@@ -537,5 +538,49 @@ describe('tenant-admin-invite の宛先の訂正', () => {
     expect(await inTenant(tenant.id, 'SELECT email FROM users')).toEqual([
       { email: tenant.initialAdmin.email },
     ]);
+  });
+});
+
+describe('provision の同時実行', () => {
+  const control = () => cluster.ops(cluster.env.names.controlDatabase);
+  /** 共通の接続とは別の session で lock を持つ */
+  const holder = async () =>
+    cluster.connect({
+      user: cluster.env.names.opsUser,
+      password: (await cluster.env.secrets.get(opsPasswordName)) ?? '',
+      database: cluster.env.names.controlDatabase,
+    });
+
+  it('実行中の provision があれば、何もせずに終わる', async () => {
+    const tenant = await create();
+
+    const second = await tryWithProvisionLock(await holder(), () =>
+      provisionPendingTenants(cluster.env),
+    );
+
+    expect(second?.value).toEqual({ busy: true, provisioned: [], failed: [] });
+    expect(await tenantRow(tenant.id)).toMatchObject({ status: 'provisioning' });
+    // lock が外れた後は処理する
+    const next = await provisionPendingTenants(cluster.env);
+    expect(next).toMatchObject({ busy: false, failed: [] });
+    expect(next.provisioned).toContain(tenant.id);
+  });
+
+  it('実行中に登録されたテナントも、同じ回で処理する', async () => {
+    const first = await create();
+    const client = await control();
+    const waiting = async () =>
+      (await client.query<{ count: number }>(waitingSessions)).rows[0]?.count;
+
+    // 1 件目の処理を lock で待たせる間に、2 件目を登録する
+    const { run, second } = await withLock(await holder(), async () => {
+      const running = provisionPendingTenants(cluster.env);
+      await expect.poll(waiting, { timeout: 4_000 }).toBe(1);
+      return { run: running, second: await create() };
+    });
+    const result = await run;
+
+    expect(result.failed).toEqual([]);
+    expect(result.provisioned).toEqual([first.id, second.id]);
   });
 });

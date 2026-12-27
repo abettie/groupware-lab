@@ -12,8 +12,10 @@ import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { TLSSocket } from 'node:tls';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../platform/clock/index.ts';
+import type { Logger } from '../platform/log/index.ts';
+import { startDeadline } from './lifecycle.ts';
 
 // 実際の process を起動し、stdout の読み手が消えても終了することを確かめる
 
@@ -333,4 +335,36 @@ describe('stdout の読み手がいない場合の終了', () => {
     },
     TEST_TIMEOUT_MS,
   );
+});
+
+describe('startDeadline', () => {
+  const start = () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    const log = { error: vi.fn() };
+    const exit = vi.fn();
+    const cancel = startDeadline(log as unknown as Logger, 1_000, exit);
+    return { log, exit, cancel };
+  };
+
+  it('時間を超えたら log を残して失敗で終了する', () => {
+    const { log, exit } = start();
+
+    vi.advanceTimersByTime(999);
+    expect(exit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(log.error).toHaveBeenCalledWith('ops_timeout', expect.any(Error), { timeoutMs: 1_000 });
+  });
+
+  it('取り消したら何もしない', () => {
+    const { log, exit, cancel } = start();
+
+    cancel();
+    vi.advanceTimersByTime(2_000);
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
+  });
 });
