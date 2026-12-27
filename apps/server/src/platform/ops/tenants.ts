@@ -4,7 +4,7 @@ import { InitialAdmin } from '@groupware-lab/contract/tenant';
 import { and, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { recordControlAudit } from '../audit/index.ts';
-import { registerTenantAdmin, requestTenantAdminLink } from '../auth/index.ts';
+import { registerTenantAdmin, requestTenantAdminLink } from '../auth/ops.ts';
 import { tenants } from '../tenant/control-schema.ts';
 import { withLock, withOps } from './connect.ts';
 import { recordFinished, withOpsControl, withOpsTenant, type Recorded } from './context.ts';

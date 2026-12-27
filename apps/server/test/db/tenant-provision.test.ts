@@ -257,6 +257,38 @@ describe('provision', () => {
     await expectProvisioned(tenant);
   });
 
+  it('ユーザーのいるテナントを作成待ちに戻しても、管理者を足さない', async () => {
+    const tenant = await create();
+    await provisionTenant(cluster.env, tenant.id);
+    const marker = `leak-${randomBytes(6).toString('hex')}`;
+    const other = { displayName: marker, loginId: marker, email: `${marker}@test.example` };
+    // 登録の後に、initial_admin のログイン ID が変わった場合も同じ
+    await controlRows(
+      cluster,
+      `UPDATE tenants SET status = 'provisioning', initial_admin = $2 WHERE id = $1`,
+      [tenant.id, other],
+    );
+    const state = async () => ({
+      row: await tenantRow(tenant.id),
+      tenant: await registered(tenant.id),
+      control: await controlLogs(tenant.id),
+    });
+    const before = await state();
+    const log = captureLog();
+
+    const result = await provisionPendingTenants({ ...cluster.env, log: log.log });
+
+    const failure = result.failed.find(({ tenantId }) => tenantId === tenant.id);
+    expect((failure?.error as Error).message).toBe(
+      'ユーザーのいるテナントには、最初の管理者を登録できません',
+    );
+    expect((failure?.error as Error).cause).toBeUndefined();
+    expect(log.lines.join()).not.toContain(marker);
+    expect(await state()).toEqual(before);
+    await controlRows(cluster, 'DELETE FROM control_audit_logs WHERE target_id = $1', [tenant.id]);
+    await controlRows(cluster, 'DELETE FROM tenants WHERE id = $1', [tenant.id]);
+  });
+
   it('不正な initial_admin は DB を作らずに失敗し、ほかは続ける。値は出さない', async () => {
     const bad = await create();
     const good = await create();

@@ -176,7 +176,7 @@ sequenceDiagram
 - 終わった transaction の `tx` を使うと error になる。
 - `ctx` と `tx` を受け取る共通部品（監査ログ、job の登録）は、最初に `assertSameTenant(ctx, tx)` を呼ぶ。
 - `open` は base の `now` と `request` を写し、`log` には tenant ID を付ける。`tenant` か `user` を持つ context は base にできない。
-- `open` が作った `tenant`、`db`、`objects` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
+- `buildTenantContext`（`open` と ops の `withOpsTenant` が呼ぶ）が作った `tenant`、`db`、`objects` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
 - SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。DB が応答しない場合も、20 秒で失敗して接続を捨てる。
 
 残る危険: すでに開いている接続には、`schema_version` の取り消しが届かない（最長 10 分で閉じる）。テナントの停止は、次の `open` から効く。

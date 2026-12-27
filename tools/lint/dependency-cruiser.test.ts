@@ -106,6 +106,7 @@ const cases: Record<string, string[]> = {
   'control-schema-from-entry': ['control-db-restricted'],
   'tenant-value-from-feature': ['tenant-connection-restricted'],
   'ops-from-api': ['ops-only-from-entry'],
+  'auth-ops-from-api': ['auth-ops-restricted'],
   'secrets-from-feature': ['secrets-restricted'],
   'object-store-from-feature': ['object-store-restricted'],
   'entry-to-internal': ['entry-imports'],

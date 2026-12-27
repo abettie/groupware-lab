@@ -1,4 +1,5 @@
-// テナント管理者の登録と招待の再送。操作する人がいないので、ops だけが呼ぶ
+// テナント管理者の登録と招待の再送。操作する人がいないので、認可を確かめない。
+// platform/ops だけが参照できる(tools/lint/dependency-cruiser.js)
 import type { InitialAdmin } from '@groupware-lab/contract/tenant';
 import { and, eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/index.ts';
@@ -15,6 +16,11 @@ export async function registerTenantAdmin(
   tx: TenantTx,
   { loginId, displayName, email }: InitialAdmin,
 ): Promise<void> {
+  const [same] = await tx.select({ id: users.id }).from(users).where(eq(users.loginId, loginId));
+  if (same) return;
+  // すでに使われているテナントが作成待ちに戻されても、管理者を足さない
+  const [other] = await tx.select({ id: users.id }).from(users).limit(1);
+  if (other) throw new Error('ユーザーのいるテナントには、最初の管理者を登録できません');
   const [user] = await tx
     .insert(users)
     .values({ loginId, displayName, email, createdAt: ctx.now, updatedAt: ctx.now })

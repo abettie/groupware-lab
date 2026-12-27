@@ -1,5 +1,5 @@
 // TenantContext の組み立て。接続を用意した側(接続管理、ops)が呼ぶ
-import { bindTenant } from '../db/internal.ts';
+import { assertTenantDb, bindTenant } from '../db/internal.ts';
 import type { TenantDb } from '../db/index.ts';
 import { scopeObjects, type ObjectStore } from '../object-store/index.ts';
 import type { PublicContext, TenantContext } from './context.ts';
@@ -19,13 +19,14 @@ const noObjectStore: ObjectStore = {
   signDownload: unavailable,
 };
 
-/** db は、tenant の ID で作ったもの */
+/** db は、tenant の ID で作ったもの。違えば throw する */
 export function buildTenantContext(
   base: PublicContext,
   tenant: { id: string; code: string; name: string },
   db: TenantDb,
   objectStore: ObjectStore = noObjectStore,
 ): TenantContext {
+  assertTenantDb(db, tenant.id);
   const tenantRef = Object.freeze({ id: tenant.id, code: tenant.code, name: tenant.name });
   const objects = scopeObjects(objectStore, tenant.id);
   bindTenant(tenantRef, db, objects);
