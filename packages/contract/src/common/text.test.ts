@@ -40,6 +40,19 @@ describe('HttpUrl', () => {
     expect(HttpUrl.safeParse(value).success).toBe(false);
   });
 
+  const ofLength = (length: number) => 'https://example.com/'.padEnd(length, 'a');
+
+  it('2000 文字まで通し、前後の空白は除く', () => {
+    expect(HttpUrl.parse(ofLength(2000))).toBe(ofLength(2000));
+    expect(HttpUrl.parse(`  ${ofLength(2000)}  `)).toBe(ofLength(2000));
+  });
+
+  it.each([2001, 1_000_000])('%d 文字は長いとして拒む', (length) => {
+    const { error } = HttpUrl.safeParse(ofLength(length), { reportInput: true });
+
+    expect(error?.issues.map(toFieldErrorCode)).toEqual(['too_long']);
+  });
+
   it('nullIfEmpty と組み合わせて、任意の欄にする', () => {
     const optional = nullIfEmpty(HttpUrl);
 

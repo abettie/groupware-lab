@@ -40,4 +40,10 @@ describe('apiRoutes', () => {
 
     expect(actual).toEqual(expected);
   });
+
+  it('ログイン中のパスワードの変更は、body を小さくする', () => {
+    const route = apiRoutes.find(({ path }) => path === '/api/me/password');
+
+    expect(route).toHaveProperty('smallBody', true);
+  });
 });

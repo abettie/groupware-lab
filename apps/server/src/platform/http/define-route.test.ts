@@ -1,6 +1,7 @@
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
+import { FileName } from '@groupware-lab/contract/common/file';
 import { HttpUrl, nullIfEmpty } from '@groupware-lab/contract/common/text';
 import { DateString, InstantString, MonthString } from '@groupware-lab/contract/common/datetime';
 import type { PublicContext, SystemContext, UserContext } from '../tenant/index.ts';
@@ -119,6 +120,38 @@ describe('defineRoute の検査', () => {
     const json = z.strictObject({ a });
 
     expect(() => defineRoute({ ...base, path: '/api/a', request: { json } })).toThrow(/長さの上限/);
+  });
+
+  const limited = z.string().max(9, { abort: true });
+  const lateLimit: [name: string, schema: z.ZodType][] = [
+    ['上限なし', z.string().normalize('NFC')],
+    ['後ろだけの上限', z.string().normalize('NFC').max(9, { abort: true })],
+    ['abort のない前の上限', z.string().max(9).normalize('NFC')],
+    ['nullable の中', z.string().normalize('NFD').max(9).nullable()],
+    ['配列の中', z.array(z.string().normalize('NFKC').max(9)).max(1)],
+    ['z.url()', z.url().max(9, { abort: true })],
+    ['後ろだけの上限と URL の検査', z.string().max(9).check(z.url())],
+  ];
+
+  it.each(lateLimit)('正規化や URL の検査の前に上限がない(%s)と throw する', (_name, a) => {
+    const json = z.strictObject({ a });
+
+    expect(() => defineRoute({ ...base, path: '/api/a', request: { json } })).toThrow(
+      /正規化や URL の検査の前に、長さの上限/,
+    );
+  });
+
+  it('正規化の前に上限があるか、正規化しない文字列は通る', () => {
+    const json = z.strictObject({
+      a: limited.normalize('NFC'),
+      b: z.string().length(9, { abort: true }).normalize('NFC'),
+      c: z.string().trim().toLowerCase().max(9),
+      name: FileName,
+      url: HttpUrl,
+      optional: nullIfEmpty(HttpUrl),
+    });
+
+    expect(() => defineRoute({ ...base, path: '/api/a', request: { json } })).not.toThrow();
   });
 
   it('contract の部品は通る', () => {

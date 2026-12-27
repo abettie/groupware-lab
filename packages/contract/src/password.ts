@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LoginId, PasswordInput, TenantCode } from './auth.ts';
+import { LoginId, PasswordInput, RawPassword, TenantCode } from './auth.ts';
 
 const MIN_LENGTH = 15;
 const MAX_LENGTH = 128;
@@ -8,20 +8,16 @@ const MAX_LENGTH = 128;
  * 新しく設定するパスワード。空白は除かず、表し方の違いだけをそろえる。
  * 文字数は code point で数える。max は defineRoute の検査のためで、128 文字の絵文字も通る大きさ
  */
-export const NewPassword = z
-  .string()
-  .normalize('NFC')
-  .superRefine((value, ctx) => {
-    const { length } = Array.from(value);
-    const common = { origin: 'string', inclusive: true, input: value } as const;
-    if (length < MIN_LENGTH) {
-      ctx.addIssue({ code: 'too_small', minimum: MIN_LENGTH, ...common });
-    }
-    if (length > MAX_LENGTH) {
-      ctx.addIssue({ code: 'too_big', maximum: MAX_LENGTH, ...common });
-    }
-  })
-  .max(256);
+export const NewPassword = RawPassword.superRefine((value, ctx) => {
+  const { length } = Array.from(value);
+  const common = { origin: 'string', inclusive: true, input: value } as const;
+  if (length < MIN_LENGTH) {
+    ctx.addIssue({ code: 'too_small', minimum: MIN_LENGTH, ...common });
+  }
+  if (length > MAX_LENGTH) {
+    ctx.addIssue({ code: 'too_big', maximum: MAX_LENGTH, ...common });
+  }
+}).max(256);
 
 export const RequestPasswordResetInput = z.strictObject({
   tenantCode: TenantCode,
