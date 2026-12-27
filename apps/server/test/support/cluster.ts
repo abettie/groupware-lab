@@ -13,6 +13,7 @@ import {
   type OpsEnvironment,
 } from '../../src/platform/ops/index.ts';
 import { controlPasswordName, opsPasswordName } from '../../src/platform/secrets/index.ts';
+import type { ObjectStore } from '../../src/platform/object-store/index.ts';
 import {
   createTenantConnections,
   type TenantConnections,
@@ -20,6 +21,7 @@ import {
 } from '../../src/platform/tenant/index.ts';
 import { createMemorySecretStore, type MemorySecretStore } from './secrets.ts';
 import { testContext } from './context.ts';
+import { testObjectStore } from './object-store.ts';
 
 const appDirectory = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -68,7 +70,10 @@ export interface TestJobs {
 }
 
 /** user と DB の名前はほかの file と重ならない。消すのは global-setup の後片付け */
-export async function createTestCluster(jobs: TestJobs = {}): Promise<TestCluster> {
+export async function createTestCluster(
+  jobs: TestJobs = {},
+  objectStore: ObjectStore = testObjectStore,
+): Promise<TestCluster> {
   const { server, master, prefix } = inject('database');
   const name = `${prefix}_${randomBytes(4).toString('hex')}`;
   const secrets = createMemorySecretStore();
@@ -113,6 +118,7 @@ export async function createTestCluster(jobs: TestJobs = {}): Promise<TestCluste
       control,
       server,
       secrets,
+      objectStore,
       poolMax: options.poolMax ?? 2,
       requiredSchemaVersion: options.requiredSchemaVersion ?? env.migrations.tenant.latest,
     });
@@ -174,8 +180,9 @@ export async function createTestCluster(jobs: TestJobs = {}): Promise<TestCluste
 export async function createTestTenants(
   count: number,
   jobs: TestJobs = {},
+  objectStore?: ObjectStore,
 ): Promise<TestCluster & { tenants: TestTenant[] }> {
-  const cluster = await createTestCluster(jobs);
+  const cluster = await createTestCluster(jobs, objectStore);
   const tenants: TestTenant[] = [];
   for (let i = 0; i < count; i++) tenants.push(await cluster.addTenant());
   return { ...cluster, tenants };

@@ -350,7 +350,7 @@ T-43 で単価と構成を見直し、**月額は変わらない**。DB の log 
 
 | 項目 | 額 |
 |---|---|
-| Intelligent-Tiering への移行 | 1,000 個ごとに 0.01 USD（1 回だけ）。T-15 が送信時に指定すれば 0（[データの設計](aws-data.md) 3 章） |
+| Intelligent-Tiering への移行 | 1,000 個ごとに 0.01 USD（1 回だけ）。アプリが送信時に指定するので 0（[データの設計](aws-data.md) 3 章） |
 | ECR の image | 約 0.07 GB × 0.10 USD × 残す世代の数。10 世代で月約 0.07 USD |
 | 削除したファイルの旧版（7 日） | 削除 100 GB ごとに約 0.58 USD |
 | prod の API から、別の AZ の DB への通信 | 少量の見込み。実測は T-53 |
@@ -425,7 +425,6 @@ Floci と mock では確かめられない。DB、ファイル、メール、秘
 | タスク | 内容 |
 |---|---|
 | T-44、T-47 | アプリの SSM parameter は `/groupware-lab/` に置き、role に `parameter/gwlab/*` を許可しない。広い範囲に書き込める role には、`parameter/gwlab/environment` の変更と削除の Deny を付ける |
-| T-15 | CORS を `infra/modules/storage` に足す（origin は `https://{domain}`、local は画面の origin）。送信時に `x-amz-storage-class: INTELLIGENT_TIERING` と `If-None-Match: *` を署名に含める（後者がないと policy が拒否する。分割送信では `CompleteMultipartUpload` に付ける）。Floci は分割送信の開始の条件（`s3:ObjectCreationOperation`）を評価できず拒否するので、local の API の権限だけは条件を外せるようにする（T-14 と同じ扱い）。S3 の操作が増えたら `infra/modules/permissions` に足す。一覧の権限（`s3:ListBucket`）がないので、存在しない object の確認は 404 ではなく 403 になる |
 | T-44 | `module.permissions.policy_arns` を role に付ける。master の secret（`module.database.master_user_secret_arn`）を読む role は、`ops bootstrap` 専用に分ける。`DB_CA` には東京の CA を渡す（[データの設計](aws-data.md) 2 章）。証明書と DNS を作る。DNS を Route 53 に委任する場合は、`module.mail.dns_records` も terraform で登録する。worker は `infra/modules/worker`（cluster は `module.api` の `cluster_arn`、権限は `policy_arns["worker"]`）。環境変数の `MAIL_FROM` は `module.mail.sender_address`、`APP_ORIGIN` は `https://{domain}` |
 | T-44 | `alb` の受信を足す（VPC origin を作ると AWS が作る `CloudFront-VPCOrigins-Service-SG` を許可する）。task の subnet は `public_subnet_ids`、`assign_public_ip = true`。CloudFront の証明書用に `us-east-1` の provider を足すときも `allowed_account_ids` を付け（ないとテストが失敗する）、`*.tftest.hcl` にその alias の `mock_provider` も足す。ECR は残す世代の数を決める。task の数を `settings.tf` で 0 にできるようにする |
 | T-45 | 予算アラートは `infra/bootstrap/` に置く。dev を消しても残り、消し忘れに気づけるためである。bootstrap に足す資源は `depends_on = [module.state]` で印に依存させる（ないと単体テストが失敗する）。`db.t4g` の CPU credit は、使い切り続けると月 90〜100 USD になりうる（dev の予算は約 4 日で超える）。`CPUSurplusCreditsCharged` の alarm を dev にも置き、予算には予測の通知も付ける。DB の log group（`/aws/rds/instance/gwlab/postgresql`）を読める人を運用者に限る。DB の空き容量の alarm は、自動拡張（空き 10%）より前に鳴らす。metric の分類に user ID や path を使わない。VPC flow log の要否を決める（保存先を S3 にすると、CloudWatch の半額になる） |

@@ -118,7 +118,8 @@ wait_health() { # <URL>
 
 # 起動に必要な設定。ダミーの値と、届かない接続先を渡す(health check は DB を使わない)
 api_env=(-e AWS_REGION=ap-northeast-1 -e AWS_ENDPOINT_URL=http://127.0.0.1:1
-  -e DB_HOST=127.0.0.1 -e DB_PORT=1 -e DB_CA=dummy)
+  -e DB_HOST=127.0.0.1 -e DB_PORT=1 -e DB_CA=dummy
+  -e FILES_BUCKET=image-check -e S3_PUBLIC_ENDPOINT_URL=http://127.0.0.1:1)
 
 check_api() { # <名前> <scheme> <docker run の引数...>
   local name=$1 scheme=$2 url problem=""
@@ -192,6 +193,7 @@ unreachable=(
   -e AWS_REGION=ap-northeast-1 -e AWS_ENDPOINT_URL=http://127.0.0.1:1
   -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test
   -e MAIL_FROM=no-reply@example.com -e APP_ORIGIN=http://127.0.0.1:1
+  -e FILES_BUCKET=image-check
 )
 start worker "${hardened[@]}" "${unreachable[@]}" "$image" node apps/server/src/entry/worker.ts
 for ((i = 0; i < 60; i++)); do

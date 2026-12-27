@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { loadConnectionConfig, type ConnectionConfig } from './connection-config.ts';
 import { parseEnv, type Env } from './parse-env.ts';
-import { origin, poolMax } from './values.ts';
+import { bucketName, origin, poolMax } from './values.ts';
 
 export interface WorkerConfig extends ConnectionConfig {
   mail: { from: string };
@@ -9,6 +9,7 @@ export interface WorkerConfig extends ConnectionConfig {
   appOrigin: string;
   dbControlPoolMax: number;
   dbTenantPoolMax: number;
+  files: { bucket: string };
 }
 
 const EnvSchema = z.object({
@@ -16,6 +17,7 @@ const EnvSchema = z.object({
   APP_ORIGIN: origin,
   DB_CONTROL_POOL_MAX: poolMax.default(2),
   DB_TENANT_POOL_MAX: poolMax.default(4),
+  FILES_BUCKET: bucketName,
 });
 
 export function loadWorkerConfig(env: Env, readFile?: (path: string) => string): WorkerConfig {
@@ -30,6 +32,7 @@ export function loadWorkerConfig(env: Env, readFile?: (path: string) => string):
     appOrigin: data.APP_ORIGIN,
     dbControlPoolMax: data.DB_CONTROL_POOL_MAX,
     dbTenantPoolMax: data.DB_TENANT_POOL_MAX,
+    files: { bucket: data.FILES_BUCKET },
   };
 }
 

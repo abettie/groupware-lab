@@ -47,6 +47,17 @@ resource "aws_s3_bucket_ownership_controls" "this" {
   }
 }
 
+# ブラウザーが署名付き URL に送るための設定。取得は画面の移動で行うので、CORS は要らない
+resource "aws_s3_bucket_cors_configuration" "this" {
+  bucket = aws_s3_bucket.this.id
+
+  cors_rule {
+    allowed_methods = ["PUT"]
+    allowed_origins = var.cors_allowed_origins
+    max_age_seconds = 3600
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 

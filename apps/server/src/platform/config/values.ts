@@ -13,3 +13,5 @@ export const origin = z.string().refine((value) => {
 
 // DB の user の接続の上限(40)を超えない
 export const poolMax = integer(1, 40);
+
+export const bucketName = z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);

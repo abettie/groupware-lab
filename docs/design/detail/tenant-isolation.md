@@ -136,7 +136,7 @@ npm run local -- exec --ops -- npm run test:db -- test/isolation  # 分離テス
 - `setup` は、テナントごとに違う値を返す。返さないと漏えいを調べられないので、失敗にする。`setup` は 1 つの case で 4 回ずつ呼ばれるので、一意な項目の値は毎回変える。
 - `apiRoutes` のすべての API に case があり、UUID のすべての項目に値が入っている。公開とシステム管理の API は、`test/isolation/exempt.ts` に理由を書いて対象外にする。
 
-確かめないこと: 同じテナントの中の権限、ID を使わない経路（ファイル）、一覧の cursor の改変。機能ごとのテストに書く。worker の job は、`test/isolation/jobs/` の case で同じように確かめる（[非同期処理とメール送信](async-mail.md) 2.4）。
+確かめないこと: 同じテナントの中の権限、S3 の中身、一覧の cursor の改変。ファイルの保存先は偽の部品（`test/support/object-store.ts`）で、URL に入る key は応答として調べる。機能ごとのテストに書く。worker の job は、`test/isolation/jobs/` の case で同じように確かめる（[非同期処理とメール送信](async-mail.md) 2.4）。
 
 DB を使うほかのテストは、`test/` に `*.test.ts` を置き、`createTestTenants(2)` でテナントを作る。
 
@@ -170,12 +170,13 @@ sequenceDiagram
 | 接続できない | `connection_failed` | 503 |
 
 - `ctx.db` は問い合わせだけを公開し、pool は取り出せない。
+- `ctx.objects` は、このテナントのファイルだけを扱う部品である。`platform/storage` だけが中身を使える（[ファイルの保存](file-storage.md)）。
 - transaction の外に戻っていない接続と、失敗した接続は、使い回さずに捨てる。
 - transaction の中の query の失敗を握りつぶした場合、commit は error になる。
 - 終わった transaction の `tx` を使うと error になる。
 - `ctx` と `tx` を受け取る共通部品（監査ログ、job の登録）は、最初に `assertSameTenant(ctx, tx)` を呼ぶ。
 - `open` は base の `now` と `request` を写し、`log` には tenant ID を付ける。`tenant` か `user` を持つ context は base にできない。
-- `open` が作った `tenant` と `db` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
+- `open` が作った `tenant`、`db`、`objects` の組、`withUser` が作った `user` と `tenant` の組を覚えておき、認可（`authorize`）と `assertSameTenant` で照合する。値を差し替えた context は拒否する。`{ ...ctx, now }` は使える。`tenant` と `user` は、作り直すと型の error にもなる。
 - SQL は 15 秒、lock 待ちは 5 秒、transaction の中の放置は 30 秒で打ち切る。DB が応答しない場合も、20 秒で失敗して接続を捨てる。
 
 残る危険: すでに開いている接続には、`schema_version` の取り消しが届かない（最長 10 分で閉じる）。テナントの停止は、次の `open` から効く。
@@ -240,7 +241,7 @@ flowchart TD
 | `platform-public-only` | `platform` の各部品は `index.ts` からだけ使う。外部キーのための参照は `schema.ts` の 1 file だけ |
 | `control-db-restricted` | 共通 DB は `control`、`entry`、一部の `platform` だけが使う |
 | `tenant-connection-restricted` | テナントの接続を開けるのは `entry` と、認証、job などの `platform` だけ |
-| `ops-only-from-entry`、`secrets-restricted` | 強い権限と秘密情報の参照元を限る |
+| `ops-only-from-entry`、`secrets-restricted`、`object-store-restricted` | 強い権限、秘密情報、S3 の操作の参照元を限る |
 | `entry-imports` | `entry` は機能の `routes.ts`、`jobs.ts`、`index.ts` だけを使う |
 | `no-unsafe-sql` | `sql` は tag、`sql.join`、`sql.identifier`（文字列を直接書く）、`sql.empty` だけ。`execute` への文字列、SQL の `now()`、`begin`、接続に残る設定と lock を禁止する |
 | `no-module-state` | `features` と `control` の module 直下に変わる値を置くこと、module 直下の値を書き換えることを禁止する |

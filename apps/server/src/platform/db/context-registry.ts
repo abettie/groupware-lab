@@ -1,12 +1,12 @@
 // TenantContext と SystemContext の値の組を覚えて、差し替えを見つける。登録するのは platform/tenant だけ。
 // assertSameTenant からも使い、db は tenant を参照できないので、ここに置く
-const tenantDbs = new WeakMap<object, object>();
+const tenantParts = new WeakMap<object, { db: object; objects: object }>();
 const userTenants = new WeakMap<object, object>();
 const adminControls = new WeakMap<object, object>();
 
-/** open が作った tenant と db の組 */
-export function bindTenant(tenant: object, db: object): void {
-  tenantDbs.set(tenant, db);
+/** open が作った tenant、db、objects の組 */
+export function bindTenant(tenant: object, db: object, objects: object): void {
+  tenantParts.set(tenant, { db, objects });
 }
 
 /** withUser が作った user と tenant の組 */
@@ -29,13 +29,19 @@ export function assertSystemContext(ctx: object): void {
   if (!bound) throw new Error('context の systemAdmin と control の組が一致しません');
 }
 
-/** ctx の tenant、db、user が、作ったときの組でなければ throw */
+/** ctx の tenant、db、objects、user が、作ったときの組でなければ throw */
 export function assertContext(ctx: object): void {
-  const { tenant, db, user } = ctx as { tenant?: object; db?: object; user?: object };
+  const { tenant, db, objects, user } = ctx as {
+    tenant?: object;
+    db?: object;
+    objects?: object;
+    user?: object;
+  };
+  const parts = tenant === undefined ? undefined : tenantParts.get(tenant);
   const bound =
-    tenant !== undefined &&
-    db !== undefined &&
-    tenantDbs.get(tenant) === db &&
+    parts !== undefined &&
+    parts.db === db &&
+    parts.objects === objects &&
     (!('user' in ctx) || (user !== undefined && userTenants.get(user) === tenant));
-  if (!bound) throw new Error('context の tenant、db、user の組が一致しません');
+  if (!bound) throw new Error('context の tenant、db、objects、user の組が一致しません');
 }

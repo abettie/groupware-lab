@@ -49,6 +49,8 @@ module "storage" {
   deletion_protection = local.protect_data
   force_destroy       = !local.protect_data
 
+  cors_allowed_origins = ["https://${var.domain}"]
+
   depends_on = [data.aws_ssm_parameter.environment]
 }
 

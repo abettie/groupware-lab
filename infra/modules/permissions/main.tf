@@ -46,14 +46,18 @@ locals {
         Resource  = local.tenant_files
         Condition = { Null = { "s3:if-none-match" = "false" } }
       },
-      {
-        # 分割送信の開始と part には、header を付けられない
-        Sid       = "UploadParts"
-        Effect    = "Allow"
-        Action    = ["s3:PutObject"]
-        Resource  = local.tenant_files
-        Condition = { Bool = { "s3:ObjectCreationOperation" = "false" } }
-      },
+      # 分割送信の開始と part には、header を付けられない
+      merge(
+        {
+          Sid      = "UploadParts"
+          Effect   = "Allow"
+          Action   = ["s3:PutObject"]
+          Resource = local.tenant_files
+        },
+        { for key, value in { Condition = { Bool = { "s3:ObjectCreationOperation" = "false" } } } :
+          key => value if var.restrict_multipart_upload
+        },
+      ),
     ]
     worker = [
       local.read_app_parameters,

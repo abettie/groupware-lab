@@ -194,6 +194,8 @@ async function startEntry(name: 'api' | 'worker', env: Record<string, string> = 
     DB_CA: db.ca,
     MAIL_FROM: 'noreply@example.com',
     APP_ORIGIN: ORIGIN,
+    FILES_BUCKET: 'gwlab-files',
+    S3_PUBLIC_ENDPOINT_URL: ssm.url,
     ...env,
   });
   return { ...entry, ssm };

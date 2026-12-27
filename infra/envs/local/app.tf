@@ -18,7 +18,7 @@ variable "db_ca" {
 }
 
 variable "app_origin" {
-  description = "worker がメールに書く URL の origin。画面の開発 server は slot ごとに port が違う。"
+  description = "画面の開発 server の origin。worker のメールの URL と、bucket の CORS に使う。slot ごとに port が違う。"
   type        = string
   default     = "http://127.0.0.1:5173"
 }
@@ -93,11 +93,12 @@ module "worker" {
   image = var.app_image
   environment = merge(
     {
-      DB_HOST    = module.database.address
-      DB_PORT    = tostring(module.database.port)
-      AWS_REGION = "ap-northeast-1"
-      MAIL_FROM  = aws_sesv2_email_identity.sender.email_identity
-      APP_ORIGIN = var.app_origin
+      DB_HOST      = module.database.address
+      DB_PORT      = tostring(module.database.port)
+      AWS_REGION   = "ap-northeast-1"
+      MAIL_FROM    = aws_sesv2_email_identity.sender.email_identity
+      APP_ORIGIN   = var.app_origin
+      FILES_BUCKET = module.storage.name
     },
     var.db_ca == null ? {} : { DB_CA = var.db_ca },
   )

@@ -7,6 +7,8 @@ const local = {
   DB_CA: 'ca',
   AWS_REGION: 'ap-northeast-1',
   AWS_ENDPOINT_URL: 'http://127.0.0.1:4566',
+  S3_PUBLIC_ENDPOINT_URL: 'http://127.0.0.1:4566',
+  FILES_BUCKET: 'gwlab-files',
 };
 const aws = {
   DB_HOST: 'db.internal.example',
@@ -16,6 +18,7 @@ const aws = {
   AWS_TARGET: 'aws',
   APP_ORIGIN: 'https://app.example',
   TRUSTED_PROXY_HOPS: '2',
+  FILES_BUCKET: 'gwlab-files-dev-000000000000',
 };
 
 describe('loadApiConfig', () => {
@@ -69,5 +72,46 @@ describe('loadApiConfig', () => {
     ['DB_LOGIN_POOL_MAX', '41'],
   ])('%s の %j は起動しない', (name, value) => {
     expect(() => loadApiConfig({ ...aws, [name]: value })).toThrow(name);
+  });
+
+  it('bucket と、local の公開の endpoint', () => {
+    expect(loadApiConfig(local).files).toEqual({
+      bucket: 'gwlab-files',
+      publicEndpoint: 'http://127.0.0.1:4566',
+    });
+    expect(loadApiConfig(aws).files).toEqual({
+      bucket: 'gwlab-files-dev-000000000000',
+      publicEndpoint: undefined,
+    });
+  });
+
+  it.each([undefined, '', 'ab', 'Files', 'a.b.c', 'files-', 'a/b', 'a'.repeat(64)])(
+    'FILES_BUCKET=%j は起動しない',
+    (value) => {
+      expect(() => loadApiConfig({ ...local, FILES_BUCKET: value })).toThrow('FILES_BUCKET');
+    },
+  );
+
+  it.each([
+    undefined,
+    '',
+    'http://127.0.0.1',
+    'http://127.0.0.1:4566/',
+    'https://127.0.0.1:4566',
+    'http://localhost:4566',
+    'http://gwlab-0-floci:4566',
+    'http://s3.example.com:4566',
+    'http://127.0.0.1:4566@example.com',
+  ])('local の S3_PUBLIC_ENDPOINT_URL=%j は起動しない', (value) => {
+    const load = () => loadApiConfig({ ...local, S3_PUBLIC_ENDPOINT_URL: value });
+    expect(load).toThrow('S3_PUBLIC_ENDPOINT_URL');
+    // 値は message に出さない
+    if (value?.includes('example.com')) expect(load).not.toThrow('example.com');
+  });
+
+  it('aws では、S3_PUBLIC_ENDPOINT_URL を指定できない', () => {
+    expect(() =>
+      loadApiConfig({ ...aws, S3_PUBLIC_ENDPOINT_URL: 'http://127.0.0.1:4566' }),
+    ).toThrow('S3_PUBLIC_ENDPOINT_URL');
   });
 });

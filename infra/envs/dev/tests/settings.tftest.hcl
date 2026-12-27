@@ -161,3 +161,28 @@ run "mail_sender_restricted" {
     error_message = "worker の送信先の resource を絞っていない"
   }
 }
+
+run "multipart_upload_restricted" {
+  command = plan
+
+  # policy を plan の時点で読めるように、ARN を先に決める
+  override_resource {
+    target          = module.storage.aws_s3_bucket.this
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::gwlab-files-test" }
+  }
+
+  override_resource {
+    target          = module.mail.aws_sesv2_configuration_set.this
+    override_during = plan
+    values          = { arn = "arn:aws:ses:ap-northeast-1:000000000000:configuration-set/gwlab" }
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(module.permissions.policy_documents["api"]).Statement : s
+      if s.Sid == "UploadParts"
+    ]).Condition == { Bool = { "s3:ObjectCreationOperation" = "false" } }
+    error_message = "api の分割送信の許可を条件で絞っていない"
+  }
+}

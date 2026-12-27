@@ -84,7 +84,7 @@ DB の log を CloudWatch Logs（`/aws/rds/instance/gwlab/postgresql`）に送�
 | 旧版の期限 | **7 日** |
 | 途中で止まった分割送信 | 7 日で消す |
 | 保存の種類 | Intelligent-Tiering。128 KB 未満のファイルは Standard のまま |
-| CORS | **設定していない**（ブラウザーからは送れない）。T-15 が必要な分だけ許可する |
+| CORS | 画面の origin からの `PUT` だけを許可（[ファイルの保存](file-storage.md) 7 章） |
 
 ```mermaid
 flowchart LR
@@ -94,7 +94,7 @@ flowchart LR
 
 - 旧版を 7 日にした理由: 利用者の誤削除は 30 日の間に戻せる。旧版は worker の誤りに気づくための期間で、長くすると消したはずのファイルの保存料が続く。prod はバックアップの bucket にも残る（T-46）。
 - 旧版の期限は、削除した後の後始末であり、保存期限による自動削除（NFR-9）ではない。使用中のファイルは消えない。
-- 保存の種類の変更には、1,000 個ごとに 0.01 USD かかる（100 万個で 10 USD、1 回だけ）。**T-15 が送信時に `x-amz-storage-class: INTELLIGENT_TIERING` を署名に含めれば、この費用はかからない。** lifecycle は指定漏れの備えとして残す。
+- 保存の種類の変更には、1,000 個ごとに 0.01 USD かかる（100 万個で 10 USD、1 回だけ）。**アプリは分割送信の開始で `INTELLIGENT_TIERING` を指定するので、この費用はかからない。** lifecycle は指定漏れの備えとして残す。
 
 ## 4. 秘密情報と権限
 
@@ -125,6 +125,7 @@ flowchart LR
 - `/gwlab/` は terraform が使う印、`/groupware-lab/` はアプリの値で、path を分けている。
 - SES の宛先を policy で絞らないのは、sandbox では確認済みの宛先に対する権限も必要になるためである。代わりに、送信元の address を条件で固定する。
 - local だけは、Floci が resource と条件を評価できないので、`restrict_mail_sender = false` で resource を `*` にして条件を外す。dev と prod でこの変数を使うと、テストが失敗する。
+- 同じ理由で、local だけは `restrict_multipart_upload = false` にし、分割送信の開始と part の条件（`s3:ObjectCreationOperation`）を外す。
 - S3 への書き込みは、`If-None-Match` のない request を拒む。上書きされると、元の中身は旧版になり 7 日で消えるためである。分割送信では、最後の `CompleteMultipartUpload` に付ける。
 - password を変える処理を作るときは、ops の上書きの拒否を見直す。
 - **受け入れる危険:** API と worker は 1 つの process で全テナントを扱うため、乗っ取られると全テナントの DB の password とファイルに及ぶ。
@@ -140,7 +141,7 @@ flowchart LR
 | 認証や認可の誤りで、別テナントの `TenantContext` を作る | 防げない。認証情報も同じ値から作るため |
 | API が乗っ取られる | 防げない。どのテナントの認証情報も作れるため |
 
-防げるのは 1 つ目だけで、これは key を作る部品を 1 つに限ることと、使う直前の照合（基本設計書 5.1）で防ぎ、T-15 と T-50 でテストする。一方で、認証情報の更新、テナントごとの保持、期限切れの処理が増える。費用は変わらない。
+防げるのは 1 つ目だけで、これは key を作る部品を 1 つに限ること（[ファイルの保存](file-storage.md)）で防ぐ。T-15 でテストし、T-50 でも確かめる。一方で、認証情報の更新、テナントごとの保持、期限切れの処理が増える。費用は変わらない。
 
 次のどれかに当てはまったら見直す: key を作る部品が 2 つ以上になる、T-50 で取り違えが見つかる、テナントごとに分離の証明を求められる。
 

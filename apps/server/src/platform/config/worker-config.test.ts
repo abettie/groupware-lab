@@ -9,6 +9,7 @@ const local = {
   AWS_ENDPOINT_URL: 'http://127.0.0.1:4666',
   MAIL_FROM: 'no-reply@groupware.example.com',
   APP_ORIGIN: 'http://127.0.0.1:5173',
+  FILES_BUCKET: 'gwlab-files',
 };
 const aws = {
   ...local,
@@ -30,6 +31,7 @@ describe('loadWorkerConfig', () => {
       appOrigin: 'http://127.0.0.1:5173',
       dbControlPoolMax: 2,
       dbTenantPoolMax: 4,
+      files: { bucket: 'gwlab-files' },
     });
     expect(load(aws).appOrigin).toBe('https://app.example.com');
   });
@@ -74,6 +76,10 @@ describe('loadWorkerConfig', () => {
     'javascript:alert(1)',
   ])('APP_ORIGIN=%j を拒否する', (value) => {
     expect(() => load({ ...local, APP_ORIGIN: value })).toThrow('APP_ORIGIN');
+  });
+
+  it.each([undefined, '', 'Files', 'a/b'])('FILES_BUCKET=%j を拒否する', (value) => {
+    expect(() => load({ ...local, FILES_BUCKET: value })).toThrow('FILES_BUCKET');
   });
 
   it('aws では、APP_ORIGIN は https だけ', () => {

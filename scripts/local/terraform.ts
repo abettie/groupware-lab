@@ -52,6 +52,12 @@ export function runTerraform(
   });
 }
 
+/** slot で変わる値。up と app が同じ値を渡し、交互に実行しても差分が出ないようにする */
+export const terraformVars = (config: SlotConfig): Record<string, string> => ({
+  alb_http_port: String(config.albHttpPort),
+  app_origin: `http://127.0.0.1:${String(config.webPort)}`,
+});
+
 export async function applyTerraform(
   context: Context,
   config: SlotConfig,

@@ -218,6 +218,12 @@ function platformRules() {
       [src('entry/ops\\.ts$'), src('platform/ops/')],
     ),
     only(
+      'object-store-restricted',
+      'S3 の client は platform/storage、platform/tenant、entry だけが使います。機能は platform/storage を使ってください。',
+      `${platform}object-store/`,
+      [src('platform/(object-store|storage|tenant)/'), src('entry/')],
+    ),
+    only(
       'secrets-restricted',
       '秘密情報を読めるのは platform/tenant、platform/ops、entry だけです。',
       `${platform}secrets/`,

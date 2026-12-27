@@ -5,6 +5,7 @@ import { loadApiConfigFromProcess } from '../platform/config/index.ts';
 import { openControlDb } from '../platform/db/control.ts';
 import { createApp, startServer } from '../platform/http/index.ts';
 import { createLogger } from '../platform/log/index.ts';
+import { createS3ObjectStore } from '../platform/object-store/index.ts';
 import { controlPasswordName, createSsmSecretStore } from '../platform/secrets/index.ts';
 import { createTenantConnections, loadTenantSchemaVersion } from '../platform/tenant/index.ts';
 import { exitAfterLog, logUncaughtExceptions, waitForStopSignal } from './lifecycle.ts';
@@ -28,10 +29,17 @@ const openControl = (max: number) =>
 const control = openControl(config.dbControlPoolMax);
 // ログインが混んでも、ログイン済みの request が接続を待たないように分ける
 const loginControl = openControl(config.dbLoginPoolMax);
+const objectStore = createS3ObjectStore({
+  region: config.aws.region,
+  endpoint: config.aws.endpoint,
+  publicEndpoint: config.files.publicEndpoint,
+  bucket: config.files.bucket,
+});
 const connections = createTenantConnections({
   control: control.db,
   server: config.db,
   secrets,
+  objectStore,
   poolMax: config.dbTenantPoolMax,
   requiredSchemaVersion: loadTenantSchemaVersion(fileURLToPath(new URL('../..', import.meta.url))),
 });
@@ -44,6 +52,7 @@ const app = createApp({
   appOrigin: config.appOrigin,
   trustedProxyHops: config.trustedProxyHops,
   webDistDir: config.webDistDir,
+  uploadOrigin: objectStore.uploadOrigin,
 });
 const server = await startServer({ app, host: config.host, port: config.port, tls: config.tls });
 log.info('api_started', {

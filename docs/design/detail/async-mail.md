@@ -176,7 +176,7 @@ sequenceDiagram
 | 定期実行 | 動かない。再開すると、逃した分を 1 回だけ実行する |
 | 実行中に停止された job | 始めた処理は最後まで進む。メールと外部の通信は完了を記録できず、再開した後にもう一度実行される |
 
-必ず行う処理（S3 の object の削除など）は、1 件ずつの job だけに頼らず、定期実行で対象を探す形にする。
+必ず行う処理（S3 の object の削除など）は、1 件ずつの job だけに頼らず、定期実行で対象を探す形にする。実例は `platform/storage/jobs.ts`。
 
 ## 4. メールを「少なくとも 1 回」にした理由
 
@@ -279,7 +279,6 @@ pg-boss は起動時に schema の版を比べる。migration の後に古い版
 
 | タスク | 内容 |
 |---|---|
-| T-15 | S3 の object の削除は、定期実行で対象を探し、`handleExternalJob` で消す |
 | T-16 | `redrive-jobs` を監査ログに記録する |
 | T-20、T-21 | メールは 1 人に 1 job とし、`enqueueMany` で登録する。一斉の通知を繰り返せないように、回数を制限する |
 | T-44 | `infra/modules/worker` を dev と prod に配線する。`MAIL_FROM` に `module.mail` の `sender_address`、`APP_ORIGIN` に `https://{domain}` を渡す。configuration set は identity の既定が使われるので、渡さなくてよい。`restrict_mail_sender` は既定（true）のままにする |

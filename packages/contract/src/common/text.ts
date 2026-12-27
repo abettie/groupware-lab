@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** 制御文字、改行、単独の surrogate、表示の向きを変える文字を含まない 1 行 */
+export const plainLine = /^[^\p{Cc}\p{Cs}\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u;
+
 /**
  * 任意で、形式の決まった文字の欄(URL など)に使う。
  * 空と空白だけは null にし、ほかは中の schema で検証する。

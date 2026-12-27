@@ -88,6 +88,7 @@ npm run local -- down                        # 停止（データは残る）。
 | `npm run typecheck` | 型チェック |
 | `npm test` / `npm run test:watch` | 単体テスト（DB は不要） |
 | `npm run local -- exec --ops -- npm run test:db` | DB を使うテスト（テナントの分離を含む） |
+| `npm run local -- exec --ops -- npm run test:s3` | S3（Floci）への送受信のテスト。CI では動かない |
 | `npm run build` | 画面の build |
 | `npm run gallery -w @groupware-lab/web` | 共通部品の見本を build して表示（本番の build には含まれない） |
 

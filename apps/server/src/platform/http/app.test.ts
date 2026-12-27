@@ -4,7 +4,7 @@ import { testOptions } from './test-options.ts';
 
 const securityHeaders = {
   'content-security-policy':
-    "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+    "default-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
   'strict-transport-security': 'max-age=15552000; includeSubDomains',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
@@ -50,5 +50,14 @@ describe('createApp', () => {
 
     expect(res.headers.get('cache-control')).toBeNull();
     expectSecurityHeaders(res.headers);
+  });
+
+  it('connect-src は、自分とファイルを送る origin だけ', async () => {
+    const uploadOrigin = 'https://files.s3.ap-northeast-1.amazonaws.com';
+    const res = await createApp({ ...testOptions, uploadOrigin }).request('/');
+
+    expect(directives(res.headers.get('content-security-policy'))).toContain(
+      `connect-src 'self' ${uploadOrigin}`,
+    );
   });
 });
