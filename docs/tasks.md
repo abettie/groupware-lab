@@ -548,7 +548,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（最初のテナント管理者のロールと監査ログ）。
   - T-13 からの引き継ぎ: [auth.md](design/detail/auth.md) 12.5（招待には `requestPasswordLink` を使う）。
   - T-56 からの引き継ぎ: `query` を使う最初の API を作る前に、query を読み取る共通の部品を見直す（司令塔が担当に直接伝える）。
-  - 進み具合（2026-12-27 15:56。ユーザーの指示で新しい割り当てを止めている）: #44（PR #49）と #45（PR #50）はマージ済み。#46（テナントの API）は worktree `issue-46-tenant-api` で実装中（未 commit）。#47（ops の起動。worktree `issue-47-ops-event` は変更なし）と #48（画面）は未着手。再開の資料は司令塔の手元の `tmp/t16-handover/`（git 管理外）。
+  - 進み具合（2026-12-27 16:45 に再開。ユーザーの指示で、T-16 が終わったら次の割り当てを止める）: #44（PR #49）と #45（PR #50）はマージ済み。#46（テナントの API）は worktree `issue-46-tenant-api` で実装済み（未 commit。確認とレビューから再開）。#47（ops の起動。worktree `issue-47-ops-event` は変更なし）と #48（画面）は未着手。再開の資料は司令塔の手元の `tmp/t16-handover/`（git 管理外）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
