@@ -220,6 +220,25 @@ describe('route の実行', () => {
     expect((await app.request('/api/posts?tag=a&tag=b&__proto__=1')).status).toBe(400);
   });
 
+  it('query の項目は 100 個まで受け付け、順を保つ', async () => {
+    const route = defineRoute({
+      method: 'get',
+      path: '/api/posts',
+      access: 'public',
+      request: { query: z.strictObject({ tag: z.array(Text).max(200), name: Text }) },
+      response: z.object({ tag: z.array(z.string()), name: z.string() }),
+      handler: (_ctx, { query }) => query,
+    });
+    const { app } = setup([route]);
+    const tags = Array.from({ length: 99 }, (_, i) => String(i));
+    const url = `/api/posts?name=a&${tags.map((tag) => `tag=${tag}`).join('&')}`;
+
+    expect(await (await app.request(url)).json()).toEqual({ tag: tags, name: 'a' });
+    const res = await app.request(`${url}&tag=99`);
+    expect(res.status).toBe(400);
+    expect((await errorBody(res)).fields).toEqual([{ path: '', code: 'too_many' }]);
+  });
+
   it('query の配列の項目は、値が 1 つでも配列にする', async () => {
     const Query = z.strictObject({
       ids: z.array(Text).max(3),

@@ -60,6 +60,8 @@ const maxSmallBodyBytes = 16 * 1024;
 /** 認証の前の request に、接続を長く持たせない */
 const defaultPublicBodyTimeoutMs = 10_000;
 const maxFieldErrors = 100;
+/** 名前と値の組の数 */
+const maxQueryEntries = 100;
 
 function createContext({ clock, log, trustedProxyHops }: ServeOptions, c?: Context): PublicContext {
   const ipAddress = c ? readClientAddress(c, trustedProxyHops) : null;
@@ -153,13 +155,21 @@ function arrayKeys(schema: z.ZodType): Set<string> {
 
 /** 同じ名前が複数ある項目と、schema が配列の項目は配列にする */
 function readQuery(url: string, arrays: ReadonlySet<string>): unknown {
-  const params = new URL(url).searchParams;
+  const entries = new Map<string, string[]>();
+  let count = 0;
+  for (const [key, value] of new URL(url).searchParams) {
+    count += 1;
+    if (count > maxQueryEntries) throw new InvalidInputError([{ path: '', code: 'too_many' }]);
+    const values = entries.get(key);
+    if (values) values.push(value);
+    else entries.set(key, [value]);
+  }
   // fromEntries は、__proto__ などの名前も自分の項目にする
   return Object.fromEntries(
-    [...new Set(params.keys())].map((key) => {
-      const values = params.getAll(key);
-      return [key, values.length > 1 || arrays.has(key) ? values : values[0]];
-    }),
+    [...entries].map(([key, values]) => [
+      key,
+      values.length > 1 || arrays.has(key) ? values : values[0],
+    ]),
   );
 }
 
