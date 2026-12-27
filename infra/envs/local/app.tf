@@ -1,4 +1,4 @@
-# AWS と同じ image を、API は ECS と ALB、worker は ECS で動かす。app_image がなければ作らない(npm run local -- app)
+# AWS と同じ image を、API は ECS と ALB、worker は ECS、ops は event から起動する ECS の task で動かす。app_image がなければ作らない(npm run local -- app)
 variable "app_image" {
   description = "ECS で動かす image。null なら ECS と ALB を作らない。"
   type        = string
@@ -112,5 +112,31 @@ module "worker" {
   cpu                = 256
   memory             = 512
   desired_count      = 1
+  log_retention_days = 7
+}
+
+module "ops" {
+  count  = var.app_image == null ? 0 : 1
+  source = "../../modules/ops"
+
+  name  = "gwlab"
+  image = var.app_image
+  environment = merge(
+    {
+      DB_HOST    = module.database.address
+      DB_PORT    = tostring(module.database.port)
+      AWS_REGION = "ap-northeast-1"
+    },
+    var.db_ca == null ? {} : { DB_CA = var.db_ca },
+  )
+
+  cluster_arn        = module.api[0].cluster_arn
+  task_policy_arn    = module.permissions.policy_arns["ops"]
+  subnet_ids         = data.aws_subnets.default[0].ids
+  security_group_ids = [data.aws_security_group.default[0].id]
+
+  cpu_architecture   = "X86_64"
+  cpu                = 256
+  memory             = 512
   log_retention_days = 7
 }

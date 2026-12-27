@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SystemAuditListOutput } from '@groupware-lab/contract/system-audit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authControlJobs } from '../../src/platform/auth/index.ts';
+import { controlJobs } from '../../src/entry/jobs.ts';
 import { createAuthFixture, fakeHasher, type AuthFixture } from '../support/auth.ts';
 import { createTestCluster, type TestCluster } from '../support/cluster.ts';
 import { errorCode } from '../support/password.ts';
@@ -14,7 +14,7 @@ let actor: Awaited<ReturnType<typeof systemActor>>;
 const { hasher } = fakeHasher();
 
 beforeAll(async () => {
-  cluster = await createTestCluster({ control: authControlJobs });
+  cluster = await createTestCluster({ control: controlJobs });
   fixture = createAuthFixture(cluster, { hasher });
   actor = await systemActor(cluster, fixture, hasher);
 });

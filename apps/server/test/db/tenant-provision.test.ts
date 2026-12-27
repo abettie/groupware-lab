@@ -2,7 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import type { CreateTenantInput } from '@groupware-lab/contract/tenant';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authControlJobs, authTenantJobs } from '../../src/platform/auth/index.ts';
+import { controlJobs } from '../../src/entry/jobs.ts';
+import { authTenantJobs } from '../../src/platform/auth/index.ts';
 import { tenantDatabaseName } from '../../src/platform/db/internal.ts';
 import {
   inviteTenantAdmin,
@@ -36,7 +37,7 @@ let cookie: string;
 const { hasher } = fakeHasher();
 
 beforeAll(async () => {
-  cluster = await createTestCluster({ tenant: authTenantJobs, control: authControlJobs });
+  cluster = await createTestCluster({ tenant: authTenantJobs, control: controlJobs });
   fixture = createAuthFixture(cluster, { hasher });
   ({ cookie } = await systemActor(cluster, fixture, hasher));
 });

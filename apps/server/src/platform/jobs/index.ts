@@ -21,11 +21,13 @@ export {
   type EnqueueOptions,
 } from './enqueue.ts';
 export {
+  handleControlExternalJob,
   handleControlJob,
   handleControlMailJob,
   handleExternalJob,
   handleJob,
   handleMailJob,
+  type ControlExternalJobContext,
   type ControlJobHandler,
   type ExternalJobContext,
   type TenantJobHandler,

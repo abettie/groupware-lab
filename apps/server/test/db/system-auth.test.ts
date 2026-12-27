@@ -22,7 +22,7 @@ import {
 import { createTestTenants, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { silentLog } from '../support/context.ts';
 import { codeOf } from '../support/errors.ts';
-import { createTestMailer } from '../support/jobs.ts';
+import { createTestEvents, createTestMailer } from '../support/jobs.ts';
 import { errorCode, NEW_PASSWORD } from '../support/password.ts';
 import {
   addSystemAdmin,
@@ -327,6 +327,7 @@ describe('session', () => {
       {},
       {
         mailer: createTestMailer().mailer,
+        events: createTestEvents().events,
         signal: new AbortController().signal,
       },
     );

@@ -7,6 +7,7 @@ import {
   type ControlJobHandler,
   type TenantJobHandler,
 } from '../../src/platform/jobs/index.ts';
+import type { EventSender } from '../../src/platform/events/index.ts';
 import { renderMail, type Mail, type Mailer } from '../../src/platform/mail/index.ts';
 import type { TestCluster, TestTenant } from './cluster.ts';
 import { captureLog } from './context.ts';
@@ -35,16 +36,34 @@ export function createTestMailer() {
   return { mailer, sent };
 }
 
+/** 送った回数を数える。error を渡すと、送信を失敗させる */
+export function createTestEvents(error?: Error) {
+  const sent: AbortSignal[] = [];
+  const events: EventSender = {
+    requestProvisioning: (signal) => {
+      sent.push(signal);
+      return error ? Promise.reject(error) : Promise.resolve();
+    },
+  };
+  return { events, sent };
+}
+
 export interface TestWorkerOptions {
   tenantJobs?: readonly TenantJobHandler[];
   controlJobs?: readonly ControlJobHandler[];
   mailer?: Mailer;
+  events?: EventSender;
 }
 
 /** 間隔を短くした worker。log は読める */
 export function startTestWorker(
   cluster: TestCluster,
-  { tenantJobs = [], controlJobs = [], mailer = createTestMailer().mailer }: TestWorkerOptions,
+  {
+    tenantJobs = [],
+    controlJobs = [],
+    mailer = createTestMailer().mailer,
+    events = createTestEvents().events,
+  }: TestWorkerOptions,
 ) {
   const captured = captureLog();
   const connections = cluster.createConnections({ poolMax: 4 });
@@ -54,6 +73,7 @@ export function startTestWorker(
     clock: systemClock,
     log: captured.log,
     mailer,
+    events,
     tenantJobs,
     controlJobs,
     intervals: { refresh: 0.2, status: 0.5, polling: 0.5, supervise: 1, cron: 1 },

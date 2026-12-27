@@ -329,7 +329,7 @@ stateDiagram-v2
     停止中 --> 利用中: 再開
 ```
 
-画面からの登録は「作成待ち」を記録するだけにし、DB の作成は ops が行う。API や worker に ECS task を起動する権限を与えると、起動時の command と環境変数を差し替えて［11］、ops の強い権限を使えてしまう。そのため、起動する内容を固定した EventBridge の rule を使い、worker にはイベントを送る権限だけを与える案を第一候補とする。Floci での動作は未検証なので T-16 で確認し、動かない場合は運用者が ops を起動する。
+画面からの登録は「作成待ち」を記録するだけにし、DB の作成は ops が行う。API や worker に ECS task を起動する権限を与えると、起動時の command と環境変数を差し替えて［11］、ops の強い権限を使えてしまう。そのため、起動する内容を固定した EventBridge の rule を使い、worker にはイベントを送る権限だけを与える（[システム管理](detail/tenant-admin.md) 9 章）。Floci で rule から ECS の task が起動することは確認した。rule の role の権限は AWS で確認する（T-52）。
 
 「作成待ち」の行は API が書くため、ops は中身を信用しない。tenant ID の形式を検証し、SQL の識別子は必ず quote し、同時の実行は advisory lock で防ぐ。イベントの内容は command にも環境変数にも渡さない。
 
@@ -730,7 +730,6 @@ DB を mock にしない。制約、権限、分離が結果に関わるため�
 
 | 内容 | 決める時期 |
 |---|---|
-| EventBridge の rule から ops を起動する方法が Floci で動くか | T-16 |
 | 個別の復元で、job の再実行、古いパスワードと session の復活、監査ログの欠落を防ぐ手順。バックアップから戻したファイルの、版の ID の更新 | T-46 |
 | 接続元の IP address は、`X-Forwarded-For` の右から 2 番目に決めた（[認証](detail/auth.md) 6 章）。実際の CloudFront と ALB での確認 | T-44、T-52 |
 | 繰り返し予定の一部が、設備の予約と重複したときの動作（展開の上限と取消済みの扱いは[データモデル](data-model.md) 2.3 で決定） | T-26 |

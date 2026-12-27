@@ -120,6 +120,8 @@ flowchart LR
 | SSM `/gwlab/environment`（環境の印） | - | - | 変更と削除を明示的に拒否 |
 | S3 `tenants/*` | 読む、新しく書く（上書きは不可）、分割送信の中止 | 消す、分割送信の中止 | - |
 | SES | - | `no-reply@{ドメイン}` から送る | - |
+| EventBridge（default の bus） | - | ops を起動する event だけを送る（`events:source` と `events:detail-type` で限る） | - |
+| ECS の task の起動、role の引き渡し | - | - | - |
 | S3 の一覧、旧版の削除、bucket の設定、Secrets Manager、DB の作成 | - | - | - |
 
 - `/gwlab/` は terraform が使う印、`/groupware-lab/` はアプリの値で、path を分けている。

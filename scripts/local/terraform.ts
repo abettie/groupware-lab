@@ -17,6 +17,7 @@ export interface TerraformOutputs {
   /** app を起動していなければ null */
   app?: { cluster_name: string; service_name: string; target_group_arn: string } | null;
   worker?: { cluster_name: string; service_name: string } | null;
+  ops?: { task_family: string; log_group_name: string } | null;
 }
 
 function needsInit({ paths }: Context): boolean {

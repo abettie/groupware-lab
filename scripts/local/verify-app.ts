@@ -11,6 +11,7 @@ import type { Context } from './context.ts';
 import { docker } from './docker.ts';
 import type { Result } from './run.ts';
 import { terraformOutputs } from './terraform.ts';
+import { verifyProvisioning } from './verify-provision.ts';
 import { publishedOnLoopbackOnly } from './verify.ts';
 
 type Outputs = Awaited<ReturnType<typeof terraformOutputs>>;
@@ -176,6 +177,39 @@ async function verifyCredentials(
   });
 }
 
+/** ops を起動する event を送る。source を変えると、権限の条件に合わない */
+function putEvents(aws: AwsClient, env: Record<string, string>, source = 'groupware-lab') {
+  const entry = { Source: source, DetailType: 'tenant.provisioning_requested', Detail: '{}' };
+  return aws.try(['events', 'put-events', '--entries', JSON.stringify([entry])], env);
+}
+
+async function verifyProvisioningPermissions(
+  aws: AwsClient,
+  { api, worker }: { api: string; worker: string },
+  { app, ops }: { app: App; ops: NonNullable<Outputs['ops']> },
+  check: Check,
+): Promise<void> {
+  await check('worker の task role は、ops を起動する event だけを送れる', async () => {
+    const env = await taskRoleEnv(worker);
+    const sent = await putEvents(aws, env);
+    return (
+      sent.code === 0 &&
+      (JSON.parse(sent.stdout) as { FailedEntryCount: number }).FailedEntryCount === 0 &&
+      denied(await putEvents(aws, env, 'other'))
+    );
+  });
+  await check('worker の task role は ops の task を起動できない', async () => {
+    const run = [
+      ...['ecs', 'run-task', '--cluster', app.cluster_name, '--task-definition', ops.task_family],
+      ...['--launch-type', 'FARGATE'],
+    ];
+    return denied(await aws.try(run, await taskRoleEnv(worker)));
+  });
+  await check('API の task role は event を送れない', async () => {
+    return denied(await putEvents(aws, await taskRoleEnv(api)));
+  });
+}
+
 async function verifyWorkerPermissions(
   aws: AwsClient,
   container: string,
@@ -269,8 +303,8 @@ async function replaced(
 
 export async function verifyApp(context: Context, config: SlotConfig): Promise<number> {
   const outputs = await terraformOutputs(context, config);
-  const { app, worker, files_bucket: bucket } = outputs;
-  if (!app || !worker) throw new Error('先に npm run local -- app を実行してください');
+  const { app, worker, ops, files_bucket: bucket } = outputs;
+  if (!app || !worker || !ops) throw new Error('先に npm run local -- app を実行してください');
   const aws = awsClient(context, config);
   const { check, exitCode } = createChecker();
   await verifyHttp(config, check);
@@ -286,6 +320,9 @@ export async function verifyApp(context: Context, config: SlotConfig): Promise<n
     rmSync(temporary, { recursive: true, force: true });
   }
   await verifyContainer('worker', workerTask.container, check);
+  const containers = { api: container, worker: workerTask.container };
+  await verifyProvisioningPermissions(aws, containers, { app, ops }, check);
+  await verifyProvisioning(context, config, check);
   await check('公開している port はすべて 127.0.0.1', () => publishedOnLoopbackOnly(config));
   await check('task を止めると作り直される', async () => {
     await aws.must(['ecs', 'stop-task', '--cluster', app.cluster_name, '--task', task]);

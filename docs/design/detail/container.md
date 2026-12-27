@@ -11,7 +11,7 @@ API（画面を含む）、worker、ops を 1 つの image にし、起動する
 |---|---|---|
 | API（既定） | `node apps/server/src/entry/api.ts` | API と画面の配信 |
 | worker | `node apps/server/src/entry/worker.ts` | job を処理する（[非同期処理とメール送信](async-mail.md)）。設定がないと起動しない |
-| ops | `node apps/server/src/entry/ops.ts <command>` | 1 回実行して終わる。command は[テナントの分離](tenant-isolation.md) 4 章 |
+| ops | `node apps/server/src/entry/ops.ts <command>` | 1 回実行して終わる。command は[テナントの分離](tenant-isolation.md) 4 章。ECS では `provision` に固定した task を、EventBridge の rule が起動する（`infra/modules/ops/`） |
 
 ```mermaid
 flowchart LR
@@ -99,8 +99,8 @@ stdout の読み手が消えていても終了する。log を書いた直後に
 
 ```bash
 npm run local -- up           # 先に環境を起動する
-npm run local -- app          # image を build して、API を ECS と ALB で、worker を ECS で起動する
-npm run local -- app verify   # ALB 経由の応答、API と worker の task の権限、停止後の作り直しを確認する
+npm run local -- app          # image を build して、API を ECS と ALB で、worker を ECS で起動する（ops は event で起動する）
+npm run local -- app verify   # ALB 経由の応答、API と worker の task の権限、ops の起動、停止後の作り直しを確認する
 npm run local -- up           # アプリの資源を消して、普段の構成に戻す
 ```
 

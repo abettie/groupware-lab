@@ -149,7 +149,8 @@ sequenceDiagram
     participant T as テナントの DB
     participant W as worker
     A->>API: コード、名前、最初の管理者
-    API->>C: tenants（作成待ち、initial_admin）、監査ログ
+    API->>C: tenants（作成待ち、initial_admin）、監査ログ、job
+    Note over C,P: worker が event を送り、rule が ops を起動する（9 章）
     P->>C: advisory lock、作成待ちの行を読む
     P->>T: DB の user、DB、migration、権限、検査
     P->>T: 管理者、ロール、監査ログ、招待の job（1 つの transaction）
@@ -206,3 +207,24 @@ stateDiagram-v2
 発行済みの署名付き URL は、S3 が利用者の状態を知らないので、すぐには止められない。期限を短くすることで抑える。
 
 停止の時点で実行中の request と job は最後まで進み、メールが 1 通送られることがある。詳しくは[非同期処理とメール送信](async-mail.md) 3.3 と[テナントの分離](tenant-isolation.md) 3 章による。
+
+## 9. ops の起動
+
+```mermaid
+flowchart LR
+    API["API<br/>テナントを作成待ちで登録"] -->|"同じ transaction"| J[("共通 DB の job")]
+    J --> W["worker"]
+    W -->|"PutEvents<br/>（内容は常に空）"| R["EventBridge の rule"]
+    R -->|"RunTask<br/>（rule の role）"| O["ops の task<br/>command は provision に固定"]
+    O --> D[("DB の作成")]
+```
+
+- API と worker には、ECS の task を起動する権限も、ops 用の password を読む権限も与えない。worker にできるのは、決まった種類の event を送ることだけである。
+- event にはテナントの情報を入れない。ops は、起動すると共通 DB の作成待ちの行を読む。rule の target の input は `{}` に固定し、event の内容を task に渡さない（ECS の target では input が task の上書きになる）。
+- rule の role にできるのは、この task definition の起動と、その 2 つの role の引き渡しだけである。信頼するのは EventBridge のこの rule だけである。Floci はこの role を評価しないので、`infra/envs/dev/tests/ops.tftest.hcl` で定義を確かめ、実際の動作は T-52 で確認する。
+- 作成の API は job の queue がないと失敗する。反映する前の環境では、先に `ops migrate` を実行する。
+- 登録の直後に 1 回送り、作成待ちが残っている間は 10 分ごとに送り直す。event の消失や、ops の途中の失敗は、これで再実行される。
+- 続けて起動した場合は、advisory lock で待ち、済んだテナントを飛ばす。
+- 失敗し続けるテナントは、ops の log の `ops_tenant_failed`（error）で分かる。監視は T-45 が作る。
+- `npm run local -- app` の構成では、作成すると自動で利用中になる。`npm run local -- exec` で API と worker を動かす普段の開発では、event を受ける rule がないので、`npm run local -- exec -- npm run ops -- provision` を手で実行する。
+- `migrate`、`system-admin-create` などのほかの command は、運用者が実行する。起動の手順は T-47 で決める。

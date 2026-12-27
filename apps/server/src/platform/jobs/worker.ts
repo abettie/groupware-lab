@@ -6,6 +6,7 @@ import type { Clock } from '../clock/index.ts';
 import type { ControlDb, ControlTx } from '../db/control.ts';
 import type { TenantTx } from '../db/index.ts';
 import { rawExecutor } from '../db/raw.ts';
+import type { EventSender } from '../events/index.ts';
 import { describeError } from '../log/describe-error.ts';
 import type { Logger } from '../log/index.ts';
 import type { Mailer } from '../mail/index.ts';
@@ -45,6 +46,7 @@ export interface JobWorkerOptions {
   clock: Clock;
   log: Logger;
   mailer: Mailer;
+  events: EventSender;
   tenantJobs: readonly TenantJobHandler[];
   controlJobs: readonly ControlJobHandler[];
   intervals?: Partial<WorkerIntervals>;
@@ -96,7 +98,7 @@ function createLimit(max: number) {
 }
 
 export function startJobWorker(options: JobWorkerOptions): { stop(): Promise<void> } {
-  const { connections, control, clock, log, mailer, tenantJobs, controlJobs } = options;
+  const { connections, control, clock, log, mailer, events, tenantJobs, controlJobs } = options;
   assertUniqueJobs([...tenantJobs, ...controlJobs].map((handler) => handler.job));
   const intervals = { ...INTERVALS, ...options.intervals };
   const instances = new Map<string, Instance>();
@@ -155,9 +157,14 @@ export function startJobWorker(options: JobWorkerOptions): { stop(): Promise<voi
     };
 
     try {
-      if (handler.kind === 'control' || handler.kind === 'control_mail') {
+      if (
+        handler.kind === 'control' ||
+        handler.kind === 'control_mail' ||
+        handler.kind === 'control_external'
+      ) {
         const ctx = Object.freeze({ ...base, control });
-        await runControlJob(handler, ctx, data, { mailer, signal: job.signal, complete });
+        const options = { mailer, events, signal: job.signal, complete };
+        await runControlJob(handler, ctx, data, options);
       } else {
         const ctx = await connections.open(target, base);
         contextLog = ctx.log;
