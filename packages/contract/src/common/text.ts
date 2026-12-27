@@ -17,7 +17,10 @@ export function nullIfEmpty<Output>(schema: z.ZodType<Output, string>) {
 
 /** 画面で link にする URL。javascript: などは拒む */
 export const HttpUrl = z
-  .url({ protocol: /^https?$/ })
+  .string()
+  .trim()
+  // URL の解析の前に、長さの上限を先に確かめる
+  .max(2000, { abort: true })
+  .check(z.url({ protocol: /^https?$/ }))
   // `http:example.com` は、ブラウザーが相対の path として読む
-  .regex(/^https?:\/\//i)
-  .max(2000);
+  .regex(/^https?:\/\//i);

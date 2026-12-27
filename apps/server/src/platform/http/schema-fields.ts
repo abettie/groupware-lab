@@ -25,12 +25,28 @@ const uuidFormats = new Set(['uuid', 'guid']);
 const fixedLengthFormats = new Set([...uuidFormats, 'date']);
 const lengthChecks = new Set(['max_length', 'length_equals']);
 
+/** 分解した文字と合成済みの文字。どの形式の正規化でも値が変わる */
+const normalizationProbe = '\u304B\u3099\u304C';
+
 type Def = z.core.$ZodTypes['_zod']['def'];
 
 const defOf = (schema: z.core.$ZodType): Def => (schema as z.core.$ZodTypes)._zod.def;
 
 const hasLengthLimit = (def: Def) =>
   (def.checks ?? []).some((check) => lengthChecks.has(check._zod.def.check));
+
+/** 値の正規化や URL の検査が、打ち切る長さの上限より前にある */
+function processesBeforeLimit(def: Def): boolean {
+  // z.url() の schema は、自身の検査が checks より先に動く
+  if ('format' in def && def.format === 'url') return true;
+  for (const check of def.checks ?? []) {
+    const d = (check as z.core.$ZodChecks)._zod.def;
+    if (lengthChecks.has(d.check) && d.abort) return false;
+    if (d.check === 'string_format' && d.format === 'url') return true;
+    if (d.check === 'overwrite' && d.tx(normalizationProbe) !== normalizationProbe) return true;
+  }
+  return false;
+}
 
 function formatsOf(def: Def): string[] {
   return [def, ...(def.checks ?? []).map((check) => check._zod.def)].flatMap((d) =>
@@ -50,7 +66,8 @@ function failure(subject: string, path: readonly string[], reason: string): Erro
 
 /**
  * request の schema の末端の項目を返す。同じ path が、union などで複数回現れることがある。
- * 未知の項目を通す object、上限のない配列、中身を判定できない schema は throw する。
+ * 未知の項目を通す object、上限のない配列、中身を判定できない schema、
+ * 正規化や URL の検査の前に長さの上限がない文字列は throw する。
  */
 export function schemaFields(schema: z.core.$ZodType): SchemaField[] {
   const ancestors = new Set<z.core.$ZodType>();
@@ -105,6 +122,9 @@ export function schemaFields(schema: z.core.$ZodType): SchemaField[] {
           return [...child(def.in).map((f) => (limited(f) ? { ...f, bounded: true } : f)), ...out];
         }
         case 'string': {
+          if (processesBeforeLimit(def)) {
+            reject('の正規化や URL の検査の前に、長さの上限(.max(n, { abort: true }))がありません');
+          }
           const formats = formatsOf(def);
           return leaf(
             formats.some((f) => uuidFormats.has(f)) ? 'uuid' : 'string',

@@ -55,8 +55,8 @@ export interface ServeOptions {
 }
 
 const maxBodyBytes = 1024 * 1024;
-/** 認証の前の body は小さくする */
-const maxPublicBodyBytes = 16 * 1024;
+/** 認証の前の body と、smallBody の route の body は小さくする */
+const maxSmallBodyBytes = 16 * 1024;
 /** 認証の前の request に、接続を長く持たせない */
 const defaultPublicBodyTimeoutMs = 10_000;
 const maxFieldErrors = 100;
@@ -184,10 +184,12 @@ async function readInput(
   if (params) await parse('params', params, c.req.param());
   if (query) await parse('query', query, readQuery(c.req.url, arrayKeys(query)));
   if (json) {
-    const body =
-      route.access === 'public'
-        ? readJson(c.req.raw, maxPublicBodyBytes, publicBodyTimeoutMs)
-        : readJson(c.req.raw, maxBodyBytes);
+    const isPublic = route.access === 'public';
+    const body = readJson(
+      c.req.raw,
+      isPublic || route.smallBody ? maxSmallBodyBytes : maxBodyBytes,
+      isPublic ? publicBodyTimeoutMs : undefined,
+    );
     await parse('json', json, await body);
   }
   if (fields.length > 0) throw new InvalidInputError(fields.slice(0, maxFieldErrors));

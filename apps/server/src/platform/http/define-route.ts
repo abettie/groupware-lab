@@ -65,6 +65,8 @@ export interface RouteDefinition<
   /** null は本文なし(204) */
   readonly response: Res;
   readonly status?: S;
+  /** body の上限を、公開 API と同じ 16 KiB にする */
+  readonly smallBody?: true;
   // method の書き方にすると引数の型の検査が緩くなり、公開 API で UserContext を受け取れる
   readonly handler: (
     ctx: ContextOf<A>,
@@ -87,6 +89,7 @@ export interface Route<
   readonly response: Res;
   readonly status: Res extends null ? 204 : S;
   readonly audit: RouteAudit;
+  readonly smallBody?: true;
   // こちらは method の書き方にして、どの route も AnyRoute に入るようにする
   handler(ctx: ContextOf<A>, input: ParsedInput<Req>): unknown;
 }
@@ -99,6 +102,7 @@ export interface AnyRoute {
   readonly response: z.ZodType | null;
   readonly status: SuccessStatus | 204;
   readonly audit: RouteAudit;
+  readonly smallBody?: true;
   handler(ctx: RouteContext, input: unknown): unknown;
 }
 
@@ -219,6 +223,7 @@ export function defineRoute<
     response,
     status: (response === null ? 204 : (status ?? 200)) as Res extends null ? 204 : S,
     audit: freezeAudit(audit ?? 'none'),
+    ...(definition.smallBody && { smallBody: true as const }),
     handler,
   });
   check(route, status, method === 'get' || 'audit' in definition);

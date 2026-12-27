@@ -17,10 +17,22 @@ export const LoginId = z
   .regex(/^[a-z0-9._-]{3,64}$/);
 
 /**
+ * 正規化する前の長さの上限。NFC の 1 文字(code point)は、分解した形で最大 4 文字なので、
+ * 正規化の後に 256 以下になる値は、必ず 1024 以下になる
+ */
+const MAX_RAW_PASSWORD_LENGTH = 1024;
+
+/** 空白は除かず、同じ文字の表し方の違いだけをそろえる。長さの上限を先に確かめる */
+export const RawPassword = z
+  .string()
+  .max(MAX_RAW_PASSWORD_LENGTH, { abort: true })
+  .normalize('NFC');
+
+/**
  * ログインで入力されたパスワード。空白は除かず、同じ文字の表し方の違いだけをそろえる。
  * 設定できる長さより広く受け付け、短い値も「一致しない」として扱う
  */
-export const PasswordInput = z.string().normalize('NFC').min(1).max(256);
+export const PasswordInput = RawPassword.min(1).max(256);
 
 export const LoginInput = z.strictObject({
   tenantCode: TenantCode,

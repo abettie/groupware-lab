@@ -528,6 +528,24 @@ describe('Origin', () => {
     expect((await app.request('/api/echo', body(16 * 1024))).status).toBe(204);
     expect((await app.request('/api/echo', body(16 * 1024 + 1))).status).toBe(413);
   });
+
+  it('smallBody の API の body は 16 KiB まで', async () => {
+    const echo = defineRoute({
+      method: 'post',
+      audit: 'none',
+      path: '/api/echo',
+      access: 'signed_in',
+      smallBody: true,
+      request: { json: z.strictObject({ title: z.string().max(100_000) }) },
+      response: null,
+      handler: () => undefined,
+    });
+    const { app } = setup([echo]);
+    const body = (bytes: number) => json(JSON.stringify({ title: 'a'.repeat(bytes - 12) }));
+
+    expect((await app.request('/api/echo', body(16 * 1024))).status).toBe(204);
+    expect((await app.request('/api/echo', body(16 * 1024 + 1))).status).toBe(413);
+  });
 });
 
 describe('AppError', () => {

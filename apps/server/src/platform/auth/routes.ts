@@ -88,6 +88,7 @@ const changePassword = defineRoute({
   path: '/api/me/password',
   access: 'signed_in',
   request: { json: ChangePasswordInput },
+  smallBody: true,
   response: null,
   audit: ['auth.password_changed'],
   handler: async (ctx, { json }) => {

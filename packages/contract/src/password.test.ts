@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { toFieldErrorCode } from './common/field-error.ts';
 import { NewPassword } from './password.ts';
 
@@ -29,5 +29,22 @@ describe('NewPassword', () => {
     expect(codes(decomposed)).toEqual(['too_short']);
     expect(NewPassword.parse(' '.repeat(15))).toBe(' '.repeat(15));
     expect(NewPassword.parse('か\u3099'.repeat(15))).toBe('が'.repeat(15));
+  });
+
+  it('正規化の後が 128 文字なら、分解した形でも使える', () => {
+    expect(NewPassword.parse('😀'.repeat(128))).toBe('😀'.repeat(128));
+    // 1 文字が 4 文字(code point)に分解される
+    expect(NewPassword.parse('\u1F82'.normalize('NFD').repeat(128))).toBe('\u1F82'.repeat(128));
+    expect(NewPassword.parse('か\u3099'.repeat(128))).toBe('が'.repeat(128));
+  });
+
+  it.each([1025, 1_000_000])('%d 文字(code point)は、長さの検査だけで拒否する', (length) => {
+    const normalize = vi.spyOn(String.prototype, 'normalize');
+    try {
+      expect(codes('a'.repeat(length))).toEqual(['too_long']);
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
   });
 });
