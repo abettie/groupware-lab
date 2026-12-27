@@ -64,9 +64,8 @@ const commands = new Map<string, Command>([
           log.info('provision_skipped', { reason: 'already_running' });
           return;
         }
-        for (const tenantId of provisioned) log.child({ tenantId }).info('tenant_provisioned');
         log.info('provision_finished', { provisioned: provisioned.length });
-        report(failed);
+        if (failed.length > 0) process.exitCode = 1;
       } finally {
         cancel();
       }

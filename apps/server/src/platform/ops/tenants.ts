@@ -9,6 +9,7 @@ import { tenants } from '../tenant/control-schema.ts';
 import { tryWithProvisionLock, withLock, withOps } from './connect.ts';
 import { recordFinished, withOpsControl, withOpsTenant, type Recorded } from './context.ts';
 import { createTenantDatabase, setUpControlDatabase, setUpTenantDatabase } from './databases.ts';
+import { describeOpsError } from './describe-error.ts';
 import type { OpsEnvironment } from './environment.ts';
 import { parse } from './parse.ts';
 
@@ -151,7 +152,8 @@ export async function inviteTenantAdmin(
 
 /**
  * 作成待ちのテナントがなくなるまで作る。失敗しても、ほかのテナントは続ける。
- * ほかの provision が実行中なら、何もせず busy を返す
+ * ほかの provision が実行中なら、何もせず busy を返す。
+ * 時間切れや途中の例外でも結果が残るように、1 件ごとに log を出す
  */
 export async function provisionPendingTenants(
   env: OpsEnvironment,
@@ -172,10 +174,15 @@ export async function provisionPendingTenants(
         if (pending.rows.length === 0) return;
         for (const { id } of pending.rows) {
           attempted.push(id);
+          const log = env.log.child({ tenantId: id });
           try {
-            if ((await provisionTenant(env, id)) === 'provisioned') provisioned.push(id);
+            if ((await provisionTenant(env, id)) === 'provisioned') {
+              provisioned.push(id);
+              log.info('tenant_provisioned');
+            }
           } catch (error) {
             failed.push({ tenantId: id, error });
+            log.error('ops_tenant_failed', error, { detail: describeOpsError(error) });
           }
         }
       }

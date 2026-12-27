@@ -11,7 +11,7 @@ import {
   provisionPendingTenants,
   provisionTenant,
 } from '../../src/platform/ops/index.ts';
-import { opsPasswordName } from '../../src/platform/secrets/index.ts';
+import { opsPasswordName, tenantPasswordName } from '../../src/platform/secrets/index.ts';
 import { addUser, createAuthFixture, fakeHasher, type AuthFixture } from '../support/auth.ts';
 import { createTestCluster, type TestCluster, type TestTenant } from '../support/cluster.ts';
 import { captureLog } from '../support/context.ts';
@@ -582,5 +582,37 @@ describe('provision の同時実行', () => {
 
     expect(result.failed).toEqual([]);
     expect(result.provisioned).toEqual([first.id, second.id]);
+  });
+
+  it('途中で例外になっても、それまでの結果は log に出ている', async () => {
+    const tenant = await create();
+    const client = await holder();
+    const log = captureLog();
+    const { secrets } = cluster.env;
+    // 作成の途中で、provision の lock を持つ接続を切る。次の一覧の読み直しが失敗する
+    const env = {
+      ...cluster.env,
+      log: log.log,
+      secrets: {
+        get: async (name: string) => {
+          if (name === tenantPasswordName(tenant.id)) {
+            await client.query(
+              `SELECT pg_terminate_backend(pid, 5000) FROM pg_locks
+               WHERE locktype = 'advisory' AND granted
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND objid = (hashtext('groupware-lab:ops:provision')::bigint & 4294967295)::oid`,
+            );
+          }
+          return secrets.get(name);
+        },
+        create: (name: string, value: string) => secrets.create(name, value),
+      },
+    };
+
+    await expect(provisionPendingTenants(env)).rejects.toThrow();
+
+    expect(log.entries()).toContainEqual(
+      expect.objectContaining({ event: 'tenant_provisioned', tenantId: tenant.id }),
+    );
   });
 });
