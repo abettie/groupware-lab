@@ -1,8 +1,9 @@
 // 認証のテストで使う、本物の DB と createApp + createAuth の組
 import { createHash, randomUUID } from 'node:crypto';
+import type { AssignableRole } from '@groupware-lab/contract/common/permission';
 import { createAuth, type AuthOptions } from '../../src/platform/auth/auth.ts';
 import { argon2Hasher, type PasswordHasher } from '../../src/platform/auth/password-hasher.ts';
-import { createApp, type App } from '../../src/platform/http/index.ts';
+import { createApp, type AnyRoute, type App } from '../../src/platform/http/index.ts';
 import { apiRoutes } from '../../src/entry/routes.ts';
 import type { TestCluster, TestTenant } from './cluster.ts';
 import { captureLog } from './context.ts';
@@ -46,6 +47,7 @@ export async function addUser(
     disabled?: boolean;
     /** 招待中は、パスワードがまだない */
     invited?: boolean;
+    roles?: readonly AssignableRole[];
   } = {},
 ): Promise<TestUser> {
   const {
@@ -55,6 +57,7 @@ export async function addUser(
     disabled = false,
     invited = false,
     id = randomUUID(),
+    roles = [],
   } = options;
   await tenant.ops.query(
     `INSERT INTO users (id, login_id, display_name, email, disabled_at)
@@ -66,6 +69,9 @@ export async function addUser(
       `INSERT INTO user_credentials (user_id, password_hash, session_stamp) VALUES ($1, $2, $3)`,
       [id, await hasher.hash(password), randomUUID()],
     );
+  }
+  for (const role of roles) {
+    await tenant.ops.query('INSERT INTO user_roles (user_id, role) VALUES ($1, $2)', [id, role]);
   }
   return { id, loginId, tenantCode: tenant.code, password };
 }
@@ -97,10 +103,15 @@ export const newAddress = () => {
 
 export function createAuthFixture(
   cluster: TestCluster,
-  options: Partial<AuthOptions> & { trustedProxyHops?: number } = {},
+  options: Partial<AuthOptions> & {
+    trustedProxyHops?: number;
+    /** テスト用の route を足す場合 */
+    routes?: readonly AnyRoute[];
+  } = {},
 ): AuthFixture {
   const {
     trustedProxyHops = 1,
+    routes = apiRoutes,
     connections = cluster.connections,
     control = cluster.control,
     loginControl = control,
@@ -114,7 +125,7 @@ export function createAuthFixture(
   };
   const log = captureLog();
   const app = createApp({
-    routes: apiRoutes,
+    routes,
     authenticator: createAuth({ control, loginControl, connections, ...auth }),
     clock: () => clock.now,
     log: log.log,

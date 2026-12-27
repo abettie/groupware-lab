@@ -1,7 +1,7 @@
 // 別のテナントのデータを参照、変更できないことを、API ごとの case から確かめる。
 // 機能は test/isolation/{機能}.ts に defineIsolationCases を default export する
 import { createHash, randomUUID } from 'node:crypto';
-import { permissions } from '@groupware-lab/contract/common/permission';
+import { permissionsOf } from '@groupware-lab/contract/common/permission';
 import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import type { z } from 'zod';
@@ -492,6 +492,10 @@ async function runCases(
       `INSERT INTO user_credentials (user_id, password_hash, session_stamp) VALUES ($1, $2, $3)`,
       [userId, passwordHash, randomUUID()],
     );
+    // すべての権限を持つロール。認証の結果は本物を使う
+    await tenant.ops.query(`INSERT INTO user_roles (user_id, role) VALUES ($1, 'tenant_admin')`, [
+      userId,
+    ]);
     const response = await loginApp.request('/api/auth/login', {
       method: 'POST',
       headers: { origin: appOrigin, 'content-type': 'application/json' },
@@ -508,7 +512,7 @@ async function runCases(
     if (!session) throw new Error(`ログインできません: ${String(response.status)}`);
     const ctx = withUser(await connections.open(tenant.id, testContext()), {
       id: userId,
-      permissions: new Set(permissions),
+      permissions: permissionsOf(['tenant_admin']),
     });
     return {
       tenant,
@@ -522,11 +526,11 @@ async function runCases(
   const gate = createGate();
   const app = serve(routes, {
     ...auth,
-    // 認証は本物で、権限だけを全部与え直す(ロールは T-12)
+    // 認証は本物で、同時に送る request を重ねるための待ちだけを足す
     authenticateUser: async (credentials) => {
       const ctx = await auth.authenticateUser(credentials);
       await gate.pass();
-      return ctx && withUser(ctx, { id: ctx.user.id, permissions: new Set(permissions) });
+      return ctx;
     },
   });
 

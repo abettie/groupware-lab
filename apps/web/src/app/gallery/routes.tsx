@@ -8,13 +8,13 @@ import type { MenuItem } from '../../shared/layout/types.ts';
 import { Page } from '../../shared/ui/index.ts';
 
 const menu: MenuItem[] = [
-  { section: 'schedule', label: '一覧', to: '/' },
-  { section: 'schedule', label: '日時', to: '/datetime' },
-  { section: 'communication', label: '詳細', to: '/detail' },
-  { section: 'sharing', label: '入力', to: '/form' },
-  { section: 'sharing', label: 'dialog', to: '/dialog' },
-  { section: 'system', label: 'システム管理の枠', to: '/system' },
-  { section: 'me', label: 'ログインの前の枠', to: '/public' },
+  { section: 'schedule', label: '一覧', to: '/', permission: null },
+  { section: 'schedule', label: '日時', to: '/datetime', permission: null },
+  { section: 'communication', label: '詳細', to: '/detail', permission: null },
+  { section: 'sharing', label: '入力', to: '/form', permission: null },
+  { section: 'sharing', label: 'dialog', to: '/dialog', permission: null },
+  { section: 'system', label: 'システム管理の枠', to: '/system', permission: null },
+  { section: 'me', label: 'ログインの前の枠', to: '/public', permission: null },
 ];
 
 const tenantName = '架空商事株式会社 とても長い名前のテナント(表示の確認用)';

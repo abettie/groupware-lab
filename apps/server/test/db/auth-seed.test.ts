@@ -61,6 +61,11 @@ describe('seed', () => {
       { email: 'admin@alpha.example', disabled: false },
       { email: 'member@alpha.example', disabled: true },
     ]);
+    // 2 回実行しても、ロールは admin の 1 行だけ
+    const assigned = await alpha.query(
+      `SELECT login_id, role FROM user_roles r JOIN users u ON u.id = r.user_id`,
+    );
+    expect(assigned.rows).toEqual([{ login_id: 'admin', role: 'tenant_admin' }]);
     const stored = users.rows.map((row) => row.text).join();
     for (const { password } of [...first, ...second]) expect(stored).not.toContain(password);
   });

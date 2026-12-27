@@ -1,6 +1,9 @@
 import { LoginInput, MeOutput } from '@groupware-lab/contract/auth';
+import { ReplaceRolesInput, RolesOutput } from '@groupware-lab/contract/user-role';
+import { z } from 'zod';
 import { defineRoute, type AnyRoute } from '../http/index.ts';
 import { boundTo } from './request-binding.ts';
+import { replaceUserRoles } from './user-roles.ts';
 
 const login = defineRoute({
   method: 'post',
@@ -37,4 +40,14 @@ const me = defineRoute({
   handler: (ctx) => boundTo(ctx).service.me(ctx),
 });
 
-export const authRoutes = [login, logout, me] as const satisfies readonly AnyRoute[];
+const replaceRoles = defineRoute({
+  method: 'put',
+  path: '/api/users/:userId/roles',
+  access: { permission: 'user.manage' },
+  request: { params: z.strictObject({ userId: z.uuid() }), json: ReplaceRolesInput },
+  response: RolesOutput,
+  audit: { when: 'ロールが変わった場合', actions: ['user.role_changed'] },
+  handler: (ctx, { params, json }) => replaceUserRoles(ctx, params.userId, json),
+});
+
+export const authRoutes = [login, logout, me, replaceRoles] as const satisfies readonly AnyRoute[];

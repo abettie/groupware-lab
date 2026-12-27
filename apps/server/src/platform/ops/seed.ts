@@ -1,5 +1,6 @@
 // local の確認用のユーザーを作る。パスワードは実行のたびに作り直し、どこにも保存しない
 import { randomBytes, randomUUID } from 'node:crypto';
+import type { AssignableRole } from '@groupware-lab/contract/common/permission';
 import { hashPassword } from '../auth/index.ts';
 import { systemClock } from '../clock/index.ts';
 import { tenantDatabaseName } from '../db/internal.ts';
@@ -11,9 +12,9 @@ const SEED_TENANTS = [
   { code: 'alpha', name: 'Alpha' },
   { code: 'beta', name: 'Beta' },
 ];
-const SEED_USERS = [
-  { loginId: 'admin', role: '管理者' },
-  { loginId: 'member', role: 'メンバー' },
+const SEED_USERS: { loginId: string; title: string; roles: AssignableRole[] }[] = [
+  { loginId: 'admin', title: '管理者', roles: ['tenant_admin'] },
+  { loginId: 'member', title: 'メンバー', roles: [] },
 ];
 
 export interface SeededUser {
@@ -30,7 +31,7 @@ async function seedUsers(
 ): Promise<SeededUser[]> {
   return withOps(env, tenantDatabaseName(tenantId), async (client) => {
     const seeded: SeededUser[] = [];
-    for (const { loginId, role } of SEED_USERS) {
+    for (const { loginId, title, roles } of SEED_USERS) {
       const password = randomBytes(18).toString('base64url');
       const passwordHash = await hashPassword(password);
       const now = systemClock();
@@ -38,7 +39,7 @@ async function seedUsers(
       await client.query(
         `INSERT INTO public.users (login_id, display_name, email)
          VALUES ($1, $2, $3) ON CONFLICT (login_id) DO NOTHING`,
-        [loginId, `${name} ${role}`, `${loginId}@${code}.example`],
+        [loginId, `${name} ${title}`, `${loginId}@${code}.example`],
       );
       // session_stamp を変えて、前の session を切る
       await client.query(
@@ -48,6 +49,14 @@ async function seedUsers(
            session_stamp = excluded.session_stamp, updated_at = $4`,
         [loginId, passwordHash, randomUUID(), now],
       );
+      for (const role of roles) {
+        await client.query(
+          `INSERT INTO public.user_roles (user_id, role)
+           SELECT id, $2 FROM public.users WHERE login_id = $1
+           ON CONFLICT DO NOTHING`,
+          [loginId, role],
+        );
+      }
       seeded.push({ tenantCode: code, loginId, password });
     }
     return seeded;

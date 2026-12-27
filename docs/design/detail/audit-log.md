@@ -41,7 +41,7 @@ export const userActions = defineAuditActions({
   'user.role_changed': {
     label: 'ロールの変更', // 閲覧の画面に出す名前
     target: 'user', // 対象の種類。targetId に ID を渡す
-    fields: { roles: auditField.change(auditField.listOf(roles)) }, // 変更の前後
+    fields: { roles: auditField.change(auditField.listOf(assignableRoles)) }, // 変更の前後
   },
 });
 ```
@@ -67,7 +67,7 @@ export const updateRolesRoute = defineRoute({
   method: 'put',
   path: '/api/users/:userId/roles',
   access: { permission: 'user.manage' },
-  audit: ['user.role_changed'],
+  audit: { when: 'ロールが変わった場合', actions: ['user.role_changed'] },
   // …
 });
 
@@ -190,7 +190,6 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 | タスク | 内容 |
 |---|---|
 | 認証に関わるタスク | 認証の処理（`authenticateUser`）の中で監査ログを記録しない（呼ばれた API の `audit` の宣言と合わず 500 になる）。context を request をまたいで使い回さない（500 になる）。`SystemContext` は `withSystemAdmin` で作る |
-| T-12 | ロールの名前は `contract/src/audit/user.ts` に仮で置いた。ロールの定義に合わせて 1 か所にする |
 | T-16 | テナントの操作と、ops の操作（`provision`、`migrate` など）を共通 DB に記録する。ops は `pg` の接続を直接使うので、`openControlDb` で別に記録するか、経路を足すかを決める。`bootstrap` は table を作る前なので対象にできない |
 | T-17 | 一覧の API と画面。操作の名前は `label` を使う。項目の表示名の対応表を足す。絞り込みに必要な index を足す |
 | CSV を返すタスク | 応答を stream で返すと、途中の error を Hono の server が `console` に出し、値が漏れうる。stream の error は自分で捕まえて `ctx.log` に出す |

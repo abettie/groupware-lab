@@ -36,5 +36,5 @@ export function renderPage(
       </UiProvider>
     </QueryClientProvider>,
   );
-  return { user, router, ...result };
+  return { user, router, client, ...result };
 }

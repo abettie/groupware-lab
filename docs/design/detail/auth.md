@@ -20,7 +20,7 @@
 
 - API の `access` に `signed_in` か権限を書くと、ログイン済みの `UserContext` が渡る。session や cookie を機能で扱わない。
 - ログイン中の人は `ctx.user.id`、テナントは `ctx.tenant`（`id`、`code`、`name`）で分かる。
-- 権限はまだ誰にも与えていない。`access: { permission: … }` の API は、T-12 まで 403 になる。
+- 権限は、認証と同じ問い合わせでロールから決まる。使い方は[認可](authorization.md) 2 章による。
 - 外部キーで参照してよいのは `platform/auth/schema.ts` の `users` だけである。パスワードの table は、機能から参照できない場所に置いた。
 - 分離テストの `setup` に渡る `ctx.user` は、DB に存在する人である。`created_by` にそのまま使える。
 - 画面で API が 401 を返すと、`toApiError` を通ったときに、自動でログイン画面へ移る。機能の画面で 401 を分岐しない。
@@ -146,7 +146,7 @@ flowchart LR
 
 ## 9. 開発用のログイン情報
 
-`npm run local -- exec -- npm run ops -- seed` が、テナント `alpha` と `beta` に `admin` と `member` を作り、乱数のパスワードを画面に 1 回だけ表示する。固定のパスワードはどこにも置かない。もう一度実行すると、新しいパスワードに変わる。`AWS_TARGET=local` 以外では実行できない。
+`npm run local -- exec -- npm run ops -- seed` が、テナント `alpha` と `beta` に `admin` と `member` を作り、乱数のパスワードを画面に 1 回だけ表示する。`admin` はテナント管理者、`member` は一般ユーザーである。固定のパスワードはどこにも置かない。もう一度実行すると、新しいパスワードに変わる。`AWS_TARGET=local` 以外では実行できない。
 
 ## 10. 残る危険
 
@@ -166,7 +166,6 @@ flowchart LR
 
 | タスク | 内容 |
 |---|---|
-| T-12 | `platform/auth` の認証で、`user_roles` を同じ問い合わせで読み、`permissions` を決める。今は空 |
 | T-13 | 同じ hash の枠の中で `hasher.hash` を使い（`hashPassword` は枠を通らないので、ops とテストだけが使う）、`password_hash` と `session_stamp` を同じ UPDATE で変える。再設定のリンクは worker が作るので、`APP_ORIGIN` を worker にも渡し、検証を API と共通にする。新しいパスワードの規則（15〜128 文字、よく使われる値の拒否）を加える。変更での現在のパスワードの失敗は、ログインと同じ回数に数える |
 | T-16 | `authenticateSystem` と `withSystemAdmin` を使う。cookie は `HostCookies` に別の名前で足す。hash の枠は process に 1 つだけにし、テナントのログインと共有する。画面の 401 での移動先を、`/system` の下では `/system/login` に分ける |
 | T-44 | API の task に `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、`DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX`（[基本設計書](../basic-design.md) 4.4）を渡す。CloudFront と ALB は、`X-Forwarded-For` に追記する既定の設定のままにする。接続元ごとの rate 制限（WAF）の要否と費用を検討する。`infra/modules/api` の `task_policy_arn` に、`permissions` module の API 用の policy を渡す |

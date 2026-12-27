@@ -1,6 +1,7 @@
 // ログイン、session、ログアウトを、本物の DB と createApp + createAuth で確かめる
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { permissionsOf } from '@groupware-lab/contract/common/permission';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRoutes } from '../../src/entry/routes.ts';
 import { addUser, createAuthFixture, MINUTE, ORIGIN, PASSWORD } from '../support/auth.ts';
@@ -73,7 +74,8 @@ describe('ログイン、/api/me、ログアウト', () => {
     expect(await meResponse.json()).toEqual({
       user: { id: user.id, loginId: user.loginId, displayName: `name ${user.loginId}` },
       tenant: { code: a.code, name: `Test ${a.code}` },
-      permissions: [],
+      // ロールのない人は、一般ユーザーの権限
+      permissions: [...permissionsOf([])],
     });
 
     const loggedOut = await logout(cookie);
