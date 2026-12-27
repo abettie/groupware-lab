@@ -239,6 +239,7 @@ flowchart LR
 - タスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。
 - pg-boss の version を上げるときは、async-mail.md 8 章の手順（migration の先頭の検査 SQL）に必ず従う。
 - この PC（WSL）の時計は約 31 秒ごとに約 1.2 秒戻っていたが（T-14 で計測）、2026-12-27 に `systemd-timesyncd` を無効にした後は、105 秒の計測で一度も戻らなかった。作成順に頼るテストがまれに失敗する場合は、時計を測り直す。
+- API を足すタスクは、権限名を手で書いた一覧（`apps/server/src/entry/routes.test.ts`）に 1 行足す（[認可の設計](design/detail/authorization.md)、T-12）。
 - `apps/server/src/entry` では `process.exit` を直接呼ばず、`exitAfterLog` を使う（T-54）。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
@@ -261,8 +262,8 @@ flowchart LR
 | T-09 | 監査ログ、アプリケーションログ、エラー処理 | NFR-4, NFR-8, NFR-10, TNT-2 | T-08 | T-07, T-11 | 完了 | #25 | #26 |
 | T-10 | ログイン、ログアウト、session | AUT-1, TNT-3, TNT-5, NFR-1, NFR-4 | T-09, T-11 | T-14 | 完了 | #29 | #30 |
 | T-11 | 画面の枠と共通 UI 部品（レスポンシブ） | MOB-1, PTL-2, NFR-12 | T-04 | T-05〜T-09 | 完了 | #11 | #15 |
-| T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 進行中 | - | - |
-| T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 未着手 | - | - |
+| T-12 | ロールによる認可 | ADM-4, NFR-2, NFR-4 | T-10 | T-13, T-14 | 完了 | #34 | #35 |
+| T-13 | パスワードの再設定 | AUT-3, NFR-4 | T-10, T-14 | T-12, T-15 | 進行中 | - | - |
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 完了 | #28 | #31 |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 未着手 | - | - |
 | T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 未着手 | - | - |
@@ -540,6 +541,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: ops の操作の監査ログの経路を決める（今は未記録）。
   - T-10 からの引き継ぎ: [auth.md](design/detail/auth.md) 11 章。
   - T-14 からの引き継ぎ: [async-mail.md](design/detail/async-mail.md) 11 章。
+  - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（最初のテナント管理者のロールと監査ログ）。
 - やらないこと: テナントデータの物理削除（NFR-8 により残す）、テナントの業務データの閲覧。
 - 成果物: 管理機能、`docs/design/detail/tenant-admin.md`。
 - 完了条件: 作成が途中で失敗しても再実行できる。停止したテナントは、ログイン、既存の session、非同期処理のすべてで利用できない。
@@ -551,6 +553,7 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 - 目的: テナント管理者が自テナントのユーザーを管理できるようにする。
 - やること: 登録、変更、無効化、再有効化、一覧と検索、ロールの割り当て画面、招待メールによる初回パスワード設定、本人による連絡先の変更、テナント管理者が自テナントの監査ログを閲覧する API と画面。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 項目の表示名の対応表と、絞り込みの index。
+  - T-12 からの引き継ぎ: [authorization.md](design/detail/authorization.md) 9 章（無効化と再有効化は `lockUserChange` を通し、同時実行のテストを書く）。
 - やらないこと: ユーザーの物理削除、CSV での一括登録（要件にない）。
 - 成果物: 管理画面と API、`docs/design/detail/user-admin.md`。
 - 完了条件: 無効化したユーザーの session がすぐに使えなくなり、過去の投稿や勤怠は残る。
