@@ -1,4 +1,6 @@
 export { AppForm, type AppFormProps } from './app-form.tsx';
+export { AttachmentList, type AttachmentListProps } from './attachment-list.tsx';
+export { AttachmentsField, type AttachmentsFieldProps } from './attachments-field.tsx';
 export { ConfirmDialog, type ConfirmDialogProps } from './confirm-dialog.tsx';
 export { DataList, type DataListColumn, type DataListProps } from './data-list.tsx';
 export type { DateFieldProps } from './date-field-props.ts';
@@ -13,5 +15,6 @@ export { Page, type PageProps } from './page.tsx';
 export { PlainText } from './plain-text.tsx';
 export { QueryContent, type QueryContentProps, type QueryState } from './query-content.tsx';
 export { safePath, type AppPath } from './safe-path.ts';
+export { useSubmitBlock } from './submit-block.ts';
 export { useAppForm, type AppFormHandle, type FormValues } from './use-app-form.ts';
 export { useIsMobile } from './use-is-mobile.ts';

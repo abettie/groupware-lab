@@ -1,0 +1,60 @@
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--mantine-color-gray-5);
+  border-radius: var(--mantine-radius-default);
+}
+
+.drop[data-dragging] {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--mantine-color-gray-3);
+  border-radius: var(--mantine-radius-default);
+}
+
+/* 幅が足りないときは、button が次の行へ移る */
+.info {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* 長い名前を折り返せるように、button の高さを固定しない */
+.download {
+  height: auto;
+  padding-block: 0.5rem;
+  max-width: 100%;
+  align-self: flex-start;
+}
+
+.downloadLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  /* button の既定の行の高さでは、折り返した行が詰まり、字の下が欠ける */
+  line-height: 1.5;
+  height: auto;
+}
