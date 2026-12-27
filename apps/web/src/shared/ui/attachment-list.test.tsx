@@ -28,6 +28,7 @@ describe('AttachmentList', () => {
     );
     expect(button().textContent).toBe('<script>alert(1)</script>（1.5 KB）');
     expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('bdi')?.textContent).toBe('<script>alert(1)</script>');
 
     await user.click(button());
     await user.click(button());

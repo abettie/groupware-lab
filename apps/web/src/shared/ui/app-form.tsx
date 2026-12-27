@@ -108,7 +108,11 @@ export function AppForm<Input, Output, Result>({
     },
     [blocks],
   );
-  const blockScope = useMemo(() => ({ pending, register }), [pending, register]);
+  const { subscribe } = form.internal;
+  const blockScope = useMemo(
+    () => ({ pending, register, subscribe }),
+    [pending, register, subscribe],
+  );
 
   const scope = useUnsavedEntry({
     isDirty: () =>

@@ -1,5 +1,5 @@
 import { fileErrorMessages } from '@groupware-lab/contract/common/file';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, describeError } from '../api/error.ts';
 import { discardUpload } from '../upload/api.ts';
 import { PartUploadError } from '../upload/put-part.ts';
@@ -112,14 +112,6 @@ export function useUploadQueue({
     running.current.delete(key);
   };
 
-  // effect から呼ぶため、関数を変えない
-  const clear = useCallback(() => {
-    for (const controller of running.current.values()) controller.abort();
-    running.current.clear();
-    list.current = [];
-    setItems(list.current);
-  }, []);
-
   const waiting = { status: 'waiting', sent: 0, fileId: null, failure: null } as const;
 
   return {
@@ -133,11 +125,20 @@ export function useUploadQueue({
       patch(key, waiting);
       pump();
     },
+    /** 画面の描画より後に完了していることがあるので、最新の状態を返す */
     remove: (key: number) => {
+      const removed = list.current.find((item) => item.key === key);
       abort(key);
       commit((current) => current.filter((item) => item.key !== key));
       pump();
+      return removed;
     },
-    clear,
+    /** すべて中止して空にし、それまでの一覧を返す */
+    clear: () => {
+      const cleared = list.current;
+      for (const key of [...running.current.keys()]) abort(key);
+      commit(() => []);
+      return cleared;
+    },
   };
 }

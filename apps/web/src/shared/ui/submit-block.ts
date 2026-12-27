@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import type { FormEvent } from './use-app-form.ts';
 
 export interface SubmitBlock {
   message: string;
@@ -10,6 +11,7 @@ export interface SubmitBlockScope {
   /** form が送信している間 */
   pending: boolean;
   register: (read: () => SubmitBlock | null) => () => void;
+  subscribe: (listener: (event: FormEvent) => void) => () => void;
 }
 
 export const SubmitBlockContext = createContext<SubmitBlockScope | null>(null);
@@ -30,4 +32,20 @@ export function useSubmitBlock(message: string | null, { unsaved = false } = {})
 
 export function useFormPending(): boolean {
   return useContext(SubmitBlockContext)?.pending ?? false;
+}
+
+/** AppForm の送信の成功と reset を受け取る。form の外では何も起きない */
+export function useFormEvents(listener: (event: FormEvent) => void): void {
+  const subscribe = useContext(SubmitBlockContext)?.subscribe;
+  const latest = useRef(listener);
+  useLayoutEffect(() => {
+    latest.current = listener;
+  });
+  useLayoutEffect(
+    () =>
+      subscribe?.((event) => {
+        latest.current(event);
+      }),
+    [subscribe],
+  );
 }

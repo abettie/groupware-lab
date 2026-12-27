@@ -17,12 +17,12 @@ import {
   Text,
   VisuallyHidden,
 } from '@mantine/core';
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { discardUpload } from '../upload/api.ts';
 import { formatFileSize } from '../upload/format-file-size.ts';
 import type { UploadFile } from '../upload/uploader.ts';
 import classes from './attachments.module.css';
-import { useFormPending, useSubmitBlock } from './submit-block.ts';
+import { useFormEvents, useFormPending, useSubmitBlock } from './submit-block.ts';
 import { useIsMobile } from './use-is-mobile.ts';
 import { useUploadQueue, type UploadFailure, type UploadItem } from './use-upload-queue.ts';
 
@@ -43,6 +43,12 @@ export interface AttachmentsFieldProps {
   error?: ReactNode;
   withAsterisk?: boolean;
   'data-path'?: string;
+}
+
+interface Rejection {
+  key: number;
+  name: string;
+  reason: string;
 }
 
 interface Row {
@@ -90,7 +96,9 @@ function FileRow({
   return (
     <li className={classes.row}>
       <div className={classes.info}>
-        <Text className={classes.name}>{row.name}</Text>
+        <Text className={classes.name}>
+          <bdi>{row.name}</bdi>
+        </Text>
         <Text size="sm" c="dimmed">
           {row.size !== null && `${formatFileSize(row.size)}・`}
           {statusText[row.status]}
@@ -150,13 +158,12 @@ export function AttachmentsField({
   const pending = useFormPending();
   const ids = value ?? [];
   const { maxBytes } = filePurposes[purpose];
-  const [rejections, setRejections] = useState<readonly { key: number; text: string }[]>([]);
+  const [rejections, setRejections] = useState<readonly Rejection[]>([]);
   const [notices, setNotices] = useState<readonly { key: number; text: string }[]>([]);
   const [dragging, setDragging] = useState(false);
   const noticeKey = useRef(0);
   const addButton = useRef<HTMLButtonElement>(null);
   const resetInput = useRef<() => void>(null);
-  const removedByUser = useRef(false);
 
   const announce = (text: string) => {
     noticeKey.current += 1;
@@ -183,19 +190,20 @@ export function AttachmentsField({
     },
   });
 
-  // 利用者が外したのではなく値が空になったら(form の reset)、表示も空にする
-  const count = ids.length;
-  const { clear } = queue;
-  const previousCount = useRef(count);
-  useEffect(() => {
-    const reset = previousCount.current > 0 && count === 0 && !removedByUser.current;
-    previousCount.current = count;
-    removedByUser.current = false;
-    if (!reset) return;
-    clear();
+  // 保存で添付されたものは、取り消しを送らない
+  const savedIds = useRef(new Set<string>());
+  useFormEvents((event) => {
+    if (event === 'saved') {
+      for (const { fileId } of queue.items) if (fileId !== null) savedIds.current.add(fileId);
+      return;
+    }
+    for (const { fileId } of queue.clear()) {
+      // 保存している間の reset では、添付の途中かもしれないので、サーバーの掃除に任せる
+      if (fileId !== null && !pending && !savedIds.current.has(fileId)) discardUpload(fileId);
+    }
     setRejections([]);
     setNotices([]);
-  }, [count, clear]);
+  });
 
   const newItems = queue.items.filter((item) => item.fileId === null || ids.includes(item.fileId));
   const newIds = new Set(queue.items.map((item) => item.fileId));
@@ -242,7 +250,7 @@ export function AttachmentsField({
     resetInput.current?.();
     if (pending) return;
     const accepted: File[] = [];
-    const rejected: { key: number; text: string }[] = [];
+    const rejected: Rejection[] = [];
     for (const file of files) {
       const reason =
         rejectionOf(file, maxBytes) ??
@@ -252,7 +260,7 @@ export function AttachmentsField({
       if (reason === null) accepted.push(file);
       else {
         noticeKey.current += 1;
-        rejected.push({ key: noticeKey.current, text: `${file.name}: ${reason}` });
+        rejected.push({ key: noticeKey.current, name: file.name, reason });
       }
     }
     setRejections(rejected);
@@ -260,14 +268,14 @@ export function AttachmentsField({
   };
 
   const remove = (row: Row) => {
-    const { fileId, itemKey } = row;
+    const { itemKey } = row;
+    // row は描画した時点の内容で、その後に完了していることがある
+    const fileId = (itemKey === null ? null : queue.remove(itemKey)?.fileId) ?? row.fileId;
     if (fileId !== null) {
-      removedByUser.current = true;
       onChange?.((current) => (current ?? []).filter((other) => other !== fileId));
       // すでにある添付は、保存するまで消さない
       if (itemKey !== null) discardUpload(fileId);
     }
-    if (itemKey !== null) queue.remove(itemKey);
     // 押した button は消えるため、focus を移す
     addButton.current?.focus();
   };
@@ -327,7 +335,8 @@ export function AttachmentsField({
           <Alert color="red" role="alert">
             {rejections.map((rejection) => (
               <Text key={rejection.key} className={classes.name}>
-                {rejection.text}
+                {/* 右から左に書く文字が、まわりの文の並びを変えないようにする */}
+                <bdi>{rejection.name}</bdi>: {rejection.reason}
               </Text>
             ))}
           </Alert>

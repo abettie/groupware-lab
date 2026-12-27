@@ -64,6 +64,7 @@ interface Props {
   maxCount?: number;
   onSubmit?: (values: { fileIds: string[] }) => Promise<void>;
   confirmLeave?: boolean;
+  resetOnSave?: boolean;
 }
 
 function Form({
@@ -72,6 +73,7 @@ function Form({
   maxCount,
   onSubmit = () => Promise.resolve(),
   confirmLeave,
+  resetOnSave = false,
 }: Props) {
   const form = useAppForm({ schema, initialValues: { fileIds: initial } });
   return (
@@ -79,6 +81,7 @@ function Form({
       form={form}
       submitLabel="保存"
       onSubmit={onSubmit}
+      {...(resetOnSave && { onSuccess: form.reset })}
       {...(confirmLeave !== undefined && { confirmLeave })}
     >
       <AttachmentsField
@@ -262,7 +265,78 @@ describe('AttachmentsField', () => {
     expect(document.querySelector('script')).toBeNull();
   });
 
+  it('完了を描画する前に取り消しを押しても、値に残らず、取り消しを送る', async () => {
+    const requests = stubDelete();
+    const page = setup();
+    await page.choose(file('a.txt'));
+    const cancel = screen.getByRole('button', { name: '取り消し（a.txt）' });
+    await act(async () => {
+      page.at(0).resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      // まだ再描画されていない
+      expect(cancel.textContent).toBe('取り消し');
+      cancel.click();
+    });
+
+    expect(requests()).toEqual([`DELETE /api/uploads/${uuid(1)}`]);
+    await page.save();
+    expect(page.onSubmit).toHaveBeenCalledWith({ fileIds: [] });
+  });
+
+  it('完了したものがなくても、reset で送信を中止する', async () => {
+    const page = setup();
+    await page.choose(file('a.txt'));
+    await page.click('初期化');
+
+    expect(page.at(0).options.signal.aborted).toBe(true);
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('編集の reset は、送信中と送信済みの新しいものを取り消し、初期の添付に戻す', async () => {
+    const requests = stubDelete();
+    const page = setup({ initial: [existing.id] });
+    await page.choose(file('a.txt'), file('b.txt'));
+    await page.at(0).done();
+    await page.click('外す（既存.pdf）');
+    await page.click('初期化');
+
+    expect(page.at(1).options.signal.aborted).toBe(true);
+    expect(requests()).toEqual([`DELETE /api/uploads/${uuid(1)}`]);
+    // 中止した後に完了しても、値に入らない
+    await page.at(1).done();
+    expect(screen.getByText('既存.pdf')).toBeDefined();
+    expect(screen.queryByText('a.txt')).toBeNull();
+    expect(screen.queryByText('b.txt')).toBeNull();
+    await page.save();
+    expect(page.onSubmit).toHaveBeenCalledWith({ fileIds: [existing.id] });
+  });
+
+  it.each([true, false])(
+    '保存した添付には、reset で取り消しを送らない(%s)',
+    async (resetOnSave) => {
+      const requests = stubDelete();
+      const page = setup({ resetOnSave });
+      await page.choose(file('a.txt'));
+      await page.at(0).done();
+      await page.save();
+      if (!resetOnSave) await page.click('初期化');
+
+      expect(screen.queryByRole('list')).toBeNull();
+      expect(requests()).toEqual([]);
+    },
+  );
+
+  it('断った名前と一覧の名前は、bdi で囲む', async () => {
+    const page = setup({ initial: [existing.id] });
+    await page.choose(file('run.exe'));
+
+    expect(screen.getByText('run.exe').tagName).toBe('BDI');
+    expect(screen.getByText('既存.pdf').tagName).toBe('BDI');
+  });
+
   it('form の reset で、表示も空にして送信を中止する', async () => {
+    stubDelete();
     const page = setup();
     await page.choose(file('a.txt'), file('b.txt'));
     await page.at(0).done();

@@ -60,7 +60,7 @@ export function AttachmentList({ label, files, download }: AttachmentListProps) 
               loading={pending.has(file.id)}
               onClick={() => void open(file.id)}
             >
-              {file.name}（{formatFileSize(file.size)}）
+              <bdi>{file.name}</bdi>（{formatFileSize(file.size)}）
             </Button>
           </li>
         ))}
