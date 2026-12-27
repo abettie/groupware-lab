@@ -189,6 +189,7 @@ sequenceDiagram
 | `npm run ops -- migrate` | 共通 DB、全テナント（停止中を含む）の順に適用する | SSM の読み取り |
 | `npm run ops -- provision` | 作成待ちのテナントの DB と user を作る | SSM の読み書き |
 | `npm run ops -- jobs`、`npm run ops -- redrive-jobs` | 失敗した job の確認と戻し（[非同期処理とメール送信](async-mail.md) 5 章） | SSM の読み取り |
+| `npm run ops -- system-admin-create`、`system-admin-reset`、`system-admin-disable` | システム管理者の作成、再設定、無効化（[システム管理](tenant-admin.md) 2 章） | SSM の読み取り |
 | `npm run ops -- seed` | テナント `alpha` と `beta`、確認用のユーザーを作る（[認証](auth.md) 9 章）。local だけ | 同上 |
 
 local では次の順に実行する。どれも繰り返し実行できる。

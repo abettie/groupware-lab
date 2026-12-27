@@ -13,7 +13,6 @@ import { AppError, type HostCookies } from '../http/index.ts';
 import { enqueue } from '../jobs/index.ts';
 import { describeError } from '../log/describe-error.ts';
 import type { PublicContext, TenantContext, UserContext } from '../tenant/index.ts';
-import type { HashTicket } from './hash-limiter.ts';
 import { passwordChangedJob, passwordResetJob } from './job-types.ts';
 import { consumePasswordLink, findPasswordLink, revokePasswordLinks } from './password-links.ts';
 import type { PasswordPolicy } from './password-policy.ts';
@@ -50,18 +49,17 @@ async function lockActiveUser(tx: TenantTx, userId: string): Promise<boolean> {
 const notifyChanged = (ctx: TenantContext, tx: TenantTx, userId: string) =>
   enqueue(ctx, tx, passwordChangedJob, { userId, changedAt: ctx.now.toISOString() });
 
+export function rejectLink(ctx: PublicContext): never {
+  // 理由は返さず、記録もしない
+  ctx.log.info('password_link_rejected');
+  throw new AppError('password_link_invalid');
+}
+
 export function createPasswordService(
   runtime: AuthRuntime,
   policy: PasswordPolicy,
 ): PasswordService {
-  const { loginControl, limits, hasher, openTenant } = runtime;
-
-  async function computeHash(ticket: HashTicket, password: string): Promise<string> {
-    const passwordHash = await ticket.run(() => hasher.hash(password));
-    // 書き込みが遅くても枠が埋まらないように、計算が終わったら返す
-    ticket.release();
-    return passwordHash;
-  }
+  const { loginControl, limits, hasher, openTenant, computeHash } = runtime;
 
   /** 該当者は調べない。応答の時間から、ユーザーの有無が分からないようにする */
   async function registerResetRequest(
@@ -81,12 +79,6 @@ export function createPasswordService(
       });
       await enqueue(tenantCtx, tx, passwordResetJob, { loginId });
     });
-  }
-
-  function rejectLink(ctx: PublicContext): never {
-    // 理由は返さず、記録もしない
-    ctx.log.info('password_link_rejected');
-    throw new AppError('password_link_invalid');
   }
 
   async function savePassword(
@@ -238,7 +230,7 @@ export function createPasswordService(
         await settleSuccess(tx, keys, attempt.ipWindow);
         return created;
       });
-      setSessionCookie(cookies, token, limits);
+      setSessionCookie(cookies, token, limits.session);
     } finally {
       ticket.release();
     }

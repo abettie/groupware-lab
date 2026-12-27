@@ -291,8 +291,8 @@ describe('失敗', () => {
       expect(JSON.stringify(found)).not.toContain(id);
 
       broken = false;
-      expect(await redriveJobs(cluster.env, a.id, mark.name)).toBe(0);
-      expect(await redriveJobs(cluster.env, a.id, flaky.name)).toBe(1);
+      expect(await redriveJobs(cluster.env, a.id, mark.name)).toEqual({ count: 0 });
+      expect(await redriveJobs(cluster.env, a.id, flaky.name)).toEqual({ count: 1 });
       await waitFor('再実行', async () => (await count(a, id)) === 1);
       expect(await jobRows(a.ops, 'dead_letter')).toEqual([]);
     } finally {
@@ -303,7 +303,7 @@ describe('失敗', () => {
   it('redrive の対象は、control かある テナントだけ', async () => {
     await expect(redriveJobs(cluster.env, 'other')).rejects.toThrow('テナント ID');
     await expect(redriveJobs(cluster.env, randomUUID())).rejects.toThrow('テナントがありません');
-    await expect(redriveJobs(cluster.env, 'control')).resolves.toBe(0);
+    await expect(redriveJobs(cluster.env, 'control')).resolves.toEqual({ count: 0 });
   });
 });
 

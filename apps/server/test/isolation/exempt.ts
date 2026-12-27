@@ -8,6 +8,10 @@ const exempt: Record<string, string> = {
     '認証の前に、テナントコードで接続先を選ぶ。応答はテナントとユーザーの有無によらず同じで、データを返さない',
   'POST /api/auth/password/set':
     '認証の前に、テナントコードで接続先を選ぶ。そのテナントにない token は使えないことを test/db/password-set.test.ts で確かめる',
+  'POST /api/system/auth/login': '共通 DB だけを使う。テナントの DB に接続しない',
+  'POST /api/system/auth/logout': '共通 DB だけを使う。テナントの DB に接続しない',
+  'POST /api/system/auth/password/set': '共通 DB だけを使う。テナントの DB に接続しない',
+  'GET /api/system/me': '共通 DB だけを使う。テナントの DB に接続しない',
 };
 
 export default exempt;

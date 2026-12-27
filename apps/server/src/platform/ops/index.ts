@@ -3,6 +3,7 @@ export { describeOpsError } from './describe-error.ts';
 export { createOpsEnvironment, type OpsEnvironment } from './environment.ts';
 export { deadJobs, redriveJobs } from './jobs.ts';
 export { seed, type SeededUser } from './seed.ts';
+export { createSystemAdmin, disableSystemAdmin, resetSystemAdmin } from './system-admins.ts';
 export {
   migrateAll,
   provisionPendingTenants,

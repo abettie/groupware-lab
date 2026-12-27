@@ -20,6 +20,6 @@ export {
   tenantDatabaseName,
   type ClusterNames,
 } from './names.ts';
-export { createTenantDb } from './scoped-db.ts';
+export { createControlDb, createTenantDb } from './scoped-db.ts';
 export { clientConfig } from './server.ts';
 export { classificationOf, privileges, type Placement, type TableClass } from './tables.ts';

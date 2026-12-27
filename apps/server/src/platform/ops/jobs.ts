@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { isTenantId, tenantDatabaseName } from '../db/internal.ts';
 import { listDeadJobs, redriveDeadJobs, type DeadJob, type ExecuteSql } from '../jobs/index.ts';
 import { withOps } from './connect.ts';
+import { recordFinished, type Recorded } from './context.ts';
 import type { OpsEnvironment } from './environment.ts';
 
 export const sqlOf =
@@ -40,11 +41,19 @@ export async function redriveJobs(
   env: OpsEnvironment,
   target: string,
   jobName?: string,
-): Promise<number> {
+): Promise<{ count: number } & Recorded> {
   if (target !== CONTROL_TARGET && !isTenantId(target)) {
     throw new Error('対象には control かテナント ID を指定してください');
   }
   const found = (await jobTargets(env)).find((candidate) => candidate.target === target);
   if (!found) throw new Error('テナントがありません');
-  return withOps(env, found.database, (client) => redriveDeadJobs(sqlOf(client), jobName));
+  const count = await withOps(env, found.database, (client) =>
+    redriveDeadJobs(sqlOf(client), jobName),
+  );
+  const recorded = await recordFinished(env, {
+    action: 'ops.jobs_redriven',
+    targetId: target === CONTROL_TARGET ? null : target,
+    detail: { count },
+  });
+  return { count, ...recorded };
 }

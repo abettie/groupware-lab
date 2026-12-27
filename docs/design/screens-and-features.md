@@ -18,6 +18,7 @@ flowchart TD
     P --> G5["管理<br/>（テナント管理者だけ）"]
     P --> ME["自分の設定<br/>/me"]
     N(["通知（画面内、メール）"]) --> D["対象の詳細画面"]
+    SM(["メールのリンク"]) --> SP["システム管理者のパスワードの設定<br/>/system/password/set"] --> SL
     SL["システム管理者のログイン<br/>/system/login"] --> ST["テナント管理<br/>/system/tenants"]
 ```
 
@@ -54,6 +55,7 @@ flowchart TD
 | 管理 | 組織、所属、上長 | `/admin/organizations` | テナント管理者 | T-18 |
 | 管理 | 会議室・設備 | `/admin/facilities` | テナント管理者 | T-25 |
 | 管理 | 監査ログ | `/admin/audit-logs` | テナント管理者 | T-17 |
+| システム管理 | パスワードの設定（未ログイン） | `/system/password/set` | リンクを持つ人 | T-16 |
 | システム管理 | ログイン、テナント、監査ログ | `/system/login`、`/system/tenants`、`/system/audit-logs` | システム管理者 | T-16 |
 
 `/admin/` は画面の分類で、API は機能ごとの URL（`/api/users` など）のままとする。

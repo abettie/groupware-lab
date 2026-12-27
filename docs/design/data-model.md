@@ -21,7 +21,7 @@ flowchart LR
     subgraph C["共通 DB（control）"]
         C1["tenants"]
         C2["sessions"]
-        C3["system_admins<br/>system_admin_tokens<br/>system_sessions"]
+        C3["system_admins、system_admin_credentials<br/>system_admin_tokens、system_sessions"]
         C4["auth_throttles"]
         C5["control_audit_logs、job（pg-boss）"]
     end
@@ -42,8 +42,9 @@ flowchart LR
 ```mermaid
 erDiagram
     tenants ||--o{ sessions : "ログイン中"
+    system_admins ||--o| system_admin_credentials : "パスワード"
     system_admins ||--o{ system_sessions : "ログイン中"
-    system_admins ||--o{ system_admin_tokens : "初回設定、再設定"
+    system_admins ||--o| system_admin_tokens : "初回設定、再設定"
     tenants {
         uuid id PK "gen_random_uuid"
         text code UK "ログインに使う。変更不可"
@@ -63,9 +64,12 @@ erDiagram
         uuid id PK
         text login_id UK
         text email
+        timestamptz disabled_at
+    }
+    system_admin_credentials {
+        uuid system_admin_id PK, FK
         text password_hash
         uuid session_stamp
-        timestamptz disabled_at
     }
     system_sessions {
         bytea token_hash PK
@@ -83,6 +87,7 @@ erDiagram
 ```
 
 - テナントのユーザーとシステム管理者の session は、取り違えないように table を分ける。
+- システム管理者のパスワードは別の table に置く。table の区分と理由は[システム管理](detail/tenant-admin.md) 3.1 による。
 - `control_audit_logs` は、システム管理者と ops の操作を記録する（列はテナントの `audit_logs` と同じ形）。
 - `sessions` と `auth_throttles` の区分は `ephemeral` で、期限切れの行は後のログインのときに消す（[認証](detail/auth.md)）。
 - `initial_admin` は、最初のテナント管理者の氏名、ログイン ID、メールアドレスである。ops がテナント DB に登録したら `null` にし、共通 DB に個人情報を残さない。

@@ -8,18 +8,21 @@ export interface FixedWindow {
   readonly windowMs: number;
 }
 
+export interface SessionLimits {
+  /** 最長の期限 */
+  readonly maxAgeMs: number;
+  /** 操作がない場合の期限 */
+  readonly idleMs: number;
+  /** last_seen_at を更新する間隔 */
+  readonly touchIntervalMs: number;
+  /** 1 人が持てる数。超えたら古いものから消す */
+  readonly maxPerUser: number;
+}
+
 export interface AuthLimits {
-  readonly session: {
-    /** 最長の期限 */
-    readonly maxAgeMs: number;
-    /** 操作がない場合の期限 */
-    readonly idleMs: number;
-    /** last_seen_at を更新する間隔 */
-    readonly touchIntervalMs: number;
-    /** 1 人が持てる数。超えたら古いものから消す */
-    readonly maxPerUser: number;
-  };
-  /** テナントコードとログイン ID の組 */
+  readonly session: SessionLimits;
+  readonly systemSession: SessionLimits;
+  /** テナントコードとログイン ID の組。システム管理者はログイン ID だけ */
   readonly loginId: {
     /** この回数の試行から、次を受け付けない時間を置く */
     readonly threshold: number;
@@ -59,6 +62,12 @@ export interface AuthLimits {
 
 export const defaultAuthLimits: AuthLimits = {
   session: { maxAgeMs: 7 * DAY, idleMs: DAY, touchIntervalMs: 5 * MINUTE, maxPerUser: 20 },
+  systemSession: {
+    maxAgeMs: 8 * HOUR,
+    idleMs: 30 * MINUTE,
+    touchIntervalMs: MINUTE,
+    maxPerUser: 5,
+  },
   loginId: { threshold: 5, baseBlockMs: MINUTE, maxBlockMs: 15 * MINUTE, resetMs: DAY },
   ip: { maxAttempts: 100, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE },
   source: { maxConcurrent: 8, maxRemembered: 10_000 },

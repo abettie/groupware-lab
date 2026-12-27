@@ -28,16 +28,21 @@ export async function withClient<T>(
   }
 }
 
+export async function opsPassword(env: OpsEnvironment): Promise<string> {
+  const password = await env.secrets.get(opsPasswordName);
+  if (password === undefined) {
+    throw new Error('ops 用の password がありません。先に bootstrap を実行してください');
+  }
+  return password;
+}
+
 /** ops 用の user で接続する */
 export async function withOps<T>(
   env: OpsEnvironment,
   database: string,
   run: (client: pg.Client) => Promise<T>,
 ): Promise<T> {
-  const password = await env.secrets.get(opsPasswordName);
-  if (password === undefined) {
-    throw new Error('ops 用の password がありません。先に bootstrap を実行してください');
-  }
+  const password = await opsPassword(env);
   return withClient(env.server, { user: env.names.opsUser, password, database }, run);
 }
 

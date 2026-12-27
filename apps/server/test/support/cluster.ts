@@ -20,7 +20,7 @@ import {
   type TenantContext,
 } from '../../src/platform/tenant/index.ts';
 import { createMemorySecretStore, type MemorySecretStore } from './secrets.ts';
-import { testContext } from './context.ts';
+import { silentLog, testContext } from './context.ts';
 import { testObjectStore } from './object-store.ts';
 
 const appDirectory = fileURLToPath(new URL('../..', import.meta.url));
@@ -82,6 +82,7 @@ export async function createTestCluster(
       server,
       secrets,
       appDirectory,
+      log: silentLog,
       jobs: {
         tenant: jobs.tenant?.map(({ job }) => job) ?? [],
         control: jobs.control?.map(({ job }) => job) ?? [],

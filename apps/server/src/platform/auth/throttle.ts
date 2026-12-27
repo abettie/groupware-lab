@@ -103,8 +103,10 @@ export function ipBucket(ipAddress: string | null): string {
   return `${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
 }
 
-const keyOf = (kind: 'login_id' | 'ip' | 'reset_login_id' | 'reset_ip', value: string) =>
-  createHash('sha256').update(`${kind}\0${value}`).digest();
+const keyOf = (
+  kind: 'login_id' | 'system_login_id' | 'ip' | 'reset_login_id' | 'reset_ip',
+  value: string,
+) => createHash('sha256').update(`${kind}\0${value}`).digest();
 
 export interface ThrottleKeys {
   readonly loginId: Buffer;
@@ -124,6 +126,11 @@ export function throttleKeys(
     loginId: keyOf('login_id', `${tenantCode}\0${loginId}`),
     ip: ipThrottleKey(ipAddress),
   };
+}
+
+/** 接続元はテナントのログインと同じ回数に数え、ログイン ID は別に数える */
+export function systemThrottleKeys(loginId: string, ipAddress: string | null): ThrottleKeys {
+  return { loginId: keyOf('system_login_id', loginId), ip: ipThrottleKey(ipAddress) };
 }
 
 /** 再設定の申請は、ログインと別に数える */

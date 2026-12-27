@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { systemClock } from '../clock/index.ts';
 import { withLock, withOps } from './connect.ts';
+import { recordFinished, type Recorded } from './context.ts';
 import { createTenantDatabase, setUpControlDatabase, setUpTenantDatabase } from './databases.ts';
 import type { OpsEnvironment } from './environment.ts';
 
@@ -83,9 +84,26 @@ export async function provisionPendingTenants(
  * 共通 DB、続けてテナント DB を 1 つずつ migration する(停止中も含む)。
  * テナントで失敗したら止める。再実行すると続きから進む
  */
-export async function migrateAll(
-  env: OpsEnvironment,
-): Promise<{ migrated: string[]; failed?: Failure; pending: string[] }> {
+export async function migrateAll(env: OpsEnvironment): Promise<Migrated> {
+  const result = await migrateDatabases(env);
+  const recorded = await recordFinished(env, {
+    action: 'ops.migrated',
+    detail: {
+      migrated: result.migrated.length,
+      pending: result.pending.length,
+      failed: result.failed !== undefined,
+    },
+  });
+  return { ...result, ...recorded };
+}
+
+interface Migrated extends Recorded {
+  migrated: string[];
+  failed?: Failure;
+  pending: string[];
+}
+
+async function migrateDatabases(env: OpsEnvironment): Promise<Migrated> {
   return withControlLock(env, async (client) => {
     await setUpControlDatabase(env);
     const result = await client.query<{ id: string }>(

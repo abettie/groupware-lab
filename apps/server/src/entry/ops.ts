@@ -3,11 +3,14 @@ import { loadOpsConfigFromProcess, type OpsConfig } from '../platform/config/ind
 import {
   bootstrap,
   createOpsEnvironment,
+  createSystemAdmin,
   deadJobs,
   describeOpsError,
+  disableSystemAdmin,
   migrateAll,
   provisionPendingTenants,
   redriveJobs,
+  resetSystemAdmin,
   seed,
   type Failure,
   type OpsEnvironment,
@@ -41,8 +44,9 @@ const commands = new Map<string, Command>([
   [
     'migrate',
     async (env) => {
-      const { migrated, failed, pending } = await migrateAll(env);
+      const { migrated, failed, pending, unrecorded } = await migrateAll(env);
       log.info('migrate_finished', { migrated: migrated.length, pending: pending.length });
+      if (unrecorded) process.exitCode = 1;
       report(failed ? [failed] : []);
     },
   ],
@@ -71,8 +75,9 @@ const commands = new Map<string, Command>([
       if (target === undefined) {
         throw new Error('使い方: redrive-jobs <テナント ID | control> [job 名]');
       }
-      const count = await redriveJobs(env, target, jobName);
+      const { count, unrecorded } = await redriveJobs(env, target, jobName);
       log.info('jobs_redriven', { target, count });
+      if (unrecorded) process.exitCode = 1;
     },
   ],
   [
@@ -84,6 +89,33 @@ const commands = new Map<string, Command>([
       const rows = users.map((u) => [u.tenantCode, u.loginId, u.password]);
       const table = [['テナント', 'ログイン ID', 'パスワード'], ...rows];
       process.stdout.write(`${table.map((row) => row.join('\t')).join('\n')}\n`);
+    },
+  ],
+  // ログイン ID とメールアドレスは、log に出さない
+  [
+    'system-admin-create',
+    async (env, _config, [loginId, email]) => {
+      if (loginId === undefined || email === undefined) {
+        throw new Error('使い方: system-admin-create <ログイン ID> <メールアドレス>');
+      }
+      const systemAdminId = await createSystemAdmin(env, { loginId, email });
+      log.info('system_admin_created', { systemAdminId });
+    },
+  ],
+  [
+    'system-admin-reset',
+    async (env, _config, [loginId]) => {
+      if (loginId === undefined) throw new Error('使い方: system-admin-reset <ログイン ID>');
+      const systemAdminId = await resetSystemAdmin(env, loginId);
+      log.info('system_admin_link_requested', { systemAdminId });
+    },
+  ],
+  [
+    'system-admin-disable',
+    async (env, _config, [loginId]) => {
+      if (loginId === undefined) throw new Error('使い方: system-admin-disable <ログイン ID>');
+      const { systemAdminId, changed } = await disableSystemAdmin(env, loginId);
+      log.info('system_admin_disabled', { systemAdminId, changed });
     },
   ],
 ]);
@@ -101,6 +133,7 @@ if (!command) {
         server: config.db,
         secrets: createSsmSecretStore(config.aws),
         appDirectory: fileURLToPath(new URL('../..', import.meta.url)),
+        log,
         jobs: {
           tenant: tenantJobs.map(({ job }) => job),
           control: controlJobs.map(({ job }) => job),

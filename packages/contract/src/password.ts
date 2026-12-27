@@ -27,13 +27,15 @@ export type RequestPasswordResetInput = z.infer<typeof RequestPasswordResetInput
 
 export const RequestPasswordResetOutput = z.strictObject({});
 
+/** メールのリンクの値(256 bit の base64url) */
+export const PasswordLinkToken = z
+  .string()
+  .max(43)
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+
 export const SetPasswordInput = z.strictObject({
   tenantCode: TenantCode,
-  /** メールのリンクの値(256 bit の base64url) */
-  token: z
-    .string()
-    .max(43)
-    .regex(/^[A-Za-z0-9_-]{43}$/),
+  token: PasswordLinkToken,
   newPassword: NewPassword,
 });
 export type SetPasswordInput = z.infer<typeof SetPasswordInput>;

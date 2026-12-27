@@ -1,4 +1,5 @@
 // ログインとパスワードの処理が共有する部品。process に 1 つだけ作る(hash の枠を分けない)
+import { randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { ControlDb } from '../db/control.ts';
 import { AppError } from '../http/index.ts';
@@ -32,6 +33,14 @@ export interface AuthRuntime extends AuthRuntimeOptions {
   readonly rememberSource: (ctx: PublicContext, key: Buffer, retryAfterSeconds: number) => void;
   /** hash の計算の枠を予約する。満杯なら 503 */
   readonly reserveHash: () => HashTicket;
+  /** 枠を使って hash を計算し、枠を返す */
+  readonly computeHash: (ticket: HashTicket, password: string) => Promise<string>;
+  /** 必ず 1 回だけ検証する。hash がない(該当者がいないなど)場合は、見せかけの値と比べる */
+  readonly verifyPassword: (
+    ticket: HashTicket,
+    passwordHash: string | null | undefined,
+    password: string,
+  ) => Promise<boolean>;
   /** ログインと同じ回数に数える。制限中なら 429 */
   readonly countAttempt: (
     ctx: PublicContext,
@@ -45,7 +54,11 @@ const isInactive = (error: unknown) =>
   ['suspended', 'provisioning', 'not_found'].includes(error.reason);
 
 export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
-  const { loginControl, connections, limits } = options;
+  const { loginControl, connections, limits, hasher } = options;
+  // 該当者がいない場合にも同じ計算をするための hash
+  const dummy = hasher.hash(randomBytes(32).toString('base64url'));
+  // 失敗は、使うときに分かる
+  dummy.catch(() => undefined);
   const limiter = createHashLimiter(limits.hash);
   const sources = createSourceGate(limits.source);
   const rememberSource: AuthRuntime['rememberSource'] = (ctx, key, retryAfterSeconds) => {
@@ -88,6 +101,18 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       const ticket = limiter.reserve();
       if (!ticket) throw new AppError('unavailable', { retryAfterSeconds: 5 });
       return ticket;
+    },
+
+    async computeHash(ticket, password) {
+      const passwordHash = await ticket.run(() => hasher.hash(password));
+      // 書き込みが遅くても枠が埋まらないように、計算が終わったら返す
+      ticket.release();
+      return passwordHash;
+    },
+
+    async verifyPassword(ticket, passwordHash, password) {
+      const target = passwordHash ?? (await dummy);
+      return ticket.run(() => hasher.verify(target, password));
     },
 
     async countAttempt(ctx, keys) {

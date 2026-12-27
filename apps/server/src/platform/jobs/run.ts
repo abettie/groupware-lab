@@ -1,16 +1,34 @@
 // job の 1 回の実行。pg-boss に依存しない(分離テストからも呼ぶ)
 import type { ControlTx } from '../db/control.ts';
 import type { TenantTx } from '../db/index.ts';
-import type { Mailer } from '../mail/index.ts';
+import type { Mail, Mailer } from '../mail/index.ts';
 import type { ControlContext, TenantContext } from '../tenant/index.ts';
 import { parseJobData } from './define.ts';
 import type { ControlJobHandler, TenantJobHandler } from './handlers.ts';
 
-export interface TenantRunOptions {
+interface MailOptions {
   mailer: Mailer;
   signal: AbortSignal;
+}
+
+export interface TenantRunOptions extends MailOptions {
   /** 業務の変更と同じ transaction で、job の完了を記録する */
   complete?: (tx: TenantTx) => Promise<void>;
+}
+
+export interface ControlRunOptions extends MailOptions {
+  complete?: (tx: ControlTx) => Promise<void>;
+}
+
+/** tx を commit してから送る */
+async function sendAfterCommit(
+  build: Promise<Mail | null>,
+  { mailer, signal }: MailOptions,
+): Promise<void> {
+  const message = await build;
+  // 打ち切られた実行は送らない。再試行が送る
+  signal.throwIfAborted();
+  if (message) await mailer.send(message);
 }
 
 export async function runTenantJob(
@@ -27,13 +45,12 @@ export async function runTenantJob(
         await complete?.(tx);
       });
       return;
-    case 'mail': {
-      const message = await ctx.db.transaction((tx) => handler.run(ctx, tx, data));
-      // 打ち切られた実行は送らない。再試行が送る
-      signal.throwIfAborted();
-      if (message) await mailer.send(message);
+    case 'mail':
+      await sendAfterCommit(
+        ctx.db.transaction((tx) => handler.run(ctx, tx, data)),
+        { mailer, signal },
+      );
       return;
-    }
     case 'external':
       await handler.run(Object.freeze({ ...ctx, signal }), data);
   }
@@ -43,11 +60,20 @@ export async function runControlJob(
   handler: ControlJobHandler,
   ctx: ControlContext,
   payload: unknown,
-  { complete }: { complete?: (tx: ControlTx) => Promise<void> } = {},
+  { mailer, signal, complete }: ControlRunOptions,
 ): Promise<void> {
   const data = parseJobData(handler.job, payload);
-  await ctx.control.transaction(async (tx) => {
-    await handler.run(ctx, tx, data);
-    await complete?.(tx);
-  });
+  switch (handler.kind) {
+    case 'control':
+      await ctx.control.transaction(async (tx) => {
+        await handler.run(ctx, tx, data);
+        await complete?.(tx);
+      });
+      return;
+    case 'control_mail':
+      await sendAfterCommit(
+        ctx.control.transaction((tx) => handler.run(ctx, tx, data)),
+        { mailer, signal },
+      );
+  }
 }

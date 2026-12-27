@@ -14,11 +14,10 @@ import { createSecretToken } from './secret-token.ts';
 
 const HOUR = 60 * 60 * 1000;
 
-const purposes = {
-  // 週末をまたいでも使えるようにする
-  initial: { lifetimeMs: 72 * HOUR, template: passwordInitialMail },
-  reset: { lifetimeMs: HOUR, template: passwordResetMail },
-};
+/** リンクの期限。初回は、週末をまたいでも使えるようにする */
+export const linkLifetimeMs = { initial: 72 * HOUR, reset: HOUR };
+
+const templates = { initial: passwordInitialMail, reset: passwordResetMail };
 
 /** 招待と、管理者による送信。業務の変更と同じ transaction で呼ぶ */
 export async function requestPasswordLink(
@@ -51,9 +50,8 @@ export async function issuePasswordLink(
     .from(userCredentials)
     .where(eq(userCredentials.userId, user.id));
   const purpose = credential ? 'reset' : 'initial';
-  const { lifetimeMs, template } = purposes[purpose];
   const { token, tokenHash } = createSecretToken();
-  const expiresAt = new Date(ctx.now.getTime() + lifetimeMs);
+  const expiresAt = new Date(ctx.now.getTime() + linkLifetimeMs[purpose]);
   // 同じ用途の古いリンクは、使えなくなる
   await tx
     .insert(userTokens)
@@ -69,7 +67,7 @@ export async function issuePasswordLink(
     actor: 'system',
   });
   // # より後ろは server に送られず、access log に残らない
-  return mail(template, user.email, {
+  return mail(templates[purpose], user.email, {
     url: `/password/set#tenant=${ctx.tenant.code}&token=${token}`,
     expiresAt,
   });

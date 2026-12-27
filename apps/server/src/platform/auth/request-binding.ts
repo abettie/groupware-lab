@@ -3,10 +3,16 @@ import type { HostCookies } from '../http/index.ts';
 import type { PublicContext } from '../tenant/index.ts';
 import type { PasswordService } from './passwords.ts';
 import type { AuthService } from './service.ts';
+import type { SystemPasswordService } from './system/passwords.ts';
+import type { SystemAuthService } from './system/service.ts';
 
 interface Binding {
   readonly service: AuthService;
   readonly passwords: PasswordService;
+  readonly system: {
+    readonly service: SystemAuthService;
+    readonly passwords: SystemPasswordService;
+  };
   readonly cookies: HostCookies;
 }
 

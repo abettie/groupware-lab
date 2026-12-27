@@ -25,11 +25,17 @@ export type TenantJobHandler<F extends JobFields = JobFields> =
       run(ctx: ExternalJobContext, data: Record<string, unknown>): Promise<void>;
     };
 
-export interface ControlJobHandler<F extends JobFields = JobFields> {
-  readonly kind: 'control';
-  readonly job: JobDefinition<'control', F>;
-  run(ctx: ControlContext, tx: ControlTx, data: Record<string, unknown>): Promise<void>;
-}
+export type ControlJobHandler<F extends JobFields = JobFields> =
+  | {
+      readonly kind: 'control';
+      readonly job: JobDefinition<'control', F>;
+      run(ctx: ControlContext, tx: ControlTx, data: Record<string, unknown>): Promise<void>;
+    }
+  | {
+      readonly kind: 'control_mail';
+      readonly job: JobDefinition<'control', F>;
+      run(ctx: ControlContext, tx: ControlTx, data: Record<string, unknown>): Promise<Mail | null>;
+    };
 
 /** DB だけを変える job。渡された tx で変更する */
 export function handleJob<F extends JobFields>(
@@ -60,4 +66,12 @@ export function handleControlJob<F extends JobFields>(
   run: (ctx: ControlContext, tx: ControlTx, data: JobData<F>) => Promise<void>,
 ): ControlJobHandler<F> {
   return { kind: 'control', job, run };
+}
+
+/** 共通 DB の、1 通のメールを送る job。送らないときは null を返す */
+export function handleControlMailJob<F extends JobFields>(
+  job: JobDefinition<'control', F>,
+  run: (ctx: ControlContext, tx: ControlTx, data: JobData<F>) => Promise<Mail | null>,
+): ControlJobHandler<F> {
+  return { kind: 'control_mail', job, run };
 }

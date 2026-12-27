@@ -4,7 +4,7 @@ import { AppError } from '../http/index.ts';
 
 export interface PasswordPolicy {
   /** 一覧、ログイン ID、テナントコードのどれかと同じなら password_not_allowed */
-  assertAllowed(password: string, account: { tenantCode: string; loginId?: string }): void;
+  assertAllowed(password: string, account: { tenantCode?: string; loginId?: string }): void;
 }
 
 /** 起動時に 1 回だけ読む */

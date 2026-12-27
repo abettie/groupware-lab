@@ -193,7 +193,7 @@ await convertViolation({ reservations_period_ex: 'facility_already_reserved' }, 
 | タスク | 内容 |
 |---|---|
 | 認証に関わるタスク | 認証の処理（`authenticateUser`）の中で監査ログを記録しない（呼ばれた API の `audit` の宣言と合わず 500 になる）。context を request をまたいで使い回さない（500 になる）。`SystemContext` は `withSystemAdmin` で作る |
-| T-16 | テナントの操作と、ops の操作（`provision`、`migrate` など）を共通 DB に記録する。ops は `pg` の接続を直接使うので、`openControlDb` で別に記録するか、経路を足すかを決める。`bootstrap` は table を作る前なので対象にできない |
+| T-16 | テナントの操作と `ops -- provision` を共通 DB に記録する。ops は `platform/ops/context.ts` の `withOpsControl` で記録する（`migrate`、`redrive-jobs`、システム管理者の操作は記録している。[システム管理](tenant-admin.md) 4 章） |
 | T-17 | 一覧の API と画面。操作の名前は `label` を使う。項目の表示名の対応表を足す。絞り込みに必要な index を足す |
 | CSV を返すタスク | 応答を stream で返すと、途中の error を Hono の server が `console` に出し、値が漏れうる。stream の error は自分で捕まえて `ctx.log` に出す |
 | T-45 | `level` が `error` の行と、`request_failed` を通知の条件に使える |
