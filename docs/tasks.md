@@ -238,7 +238,7 @@ flowchart LR
 - この PC には別の目的の AWS profile が設定されている。local のアプリ、terraform、AWS CLI は、必ず `npm run local -- exec -- <command>` などの `npm run local` 経由で実行する（[local 環境](design/detail/local-floci.md)）。`infra/envs/local` の外で `aws` や `terraform` を直接実行すると守られない。
 - タスクは `.claude/worktrees/` の worktree で作業する（`.gitignore` 済み）。直下の作業 directory は `master` のまま司令塔が使う。
 - pg-boss の version を上げるときは、async-mail.md 8 章の手順（migration の先頭の検査 SQL）に必ず従う。
-- この PC（WSL）の時計は、約 31 秒ごとに約 1.2 秒戻ることがある（T-14 で計測）。作成順に頼るテストがまれに失敗する。
+- この PC（WSL）の時計は約 31 秒ごとに約 1.2 秒戻っていたが（T-14 で計測）、2026-12-27 に `systemd-timesyncd` を無効にした後は、105 秒の計測で一度も戻らなかった。作成順に頼るテストがまれに失敗する場合は、時計を測り直す。
 - `apps/server/src/entry` では `process.exit` を直接呼ばず、`exitAfterLog` を使う（T-54）。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
