@@ -242,6 +242,8 @@ flowchart LR
 - この PC（WSL）の時計は約 31 秒ごとに約 1.2 秒戻っていたが（T-14 で計測）、2026-12-27 に `systemd-timesyncd` を無効にした後は、105 秒の計測で一度も戻らなかった。作成順に頼るテストがまれに失敗する場合は、時計を測り直す。
 - API を足すタスクは、権限名を手で書いた一覧（`apps/server/src/entry/routes.test.ts`）に 1 行足す（[認可の設計](design/detail/authorization.md)、T-12）。
 - パスワードを受け取る API には `smallBody: true` を付ける（付け忘れは検査で見つからない）。URL の入力は `z.url()` を直接使わず、`HttpUrl` を使う（[API の規約](design/api-conventions.md) 3 章、T-56）。
+- Node.js は 24 系を使う（`.node-version`）。この PC の既定は 26 系なので、コマンドごとに PATH で 24 系を指定する。
+- Dependabot の PR（月 1 回）は、タスクの合間にレビューと CI を通してマージする（[CI の設計](design/detail/ci.md)）。未処理: #54（minor と patch、13 件）。T-17 の後に行う。
 - `apps/server/src/entry` では `process.exit` を直接呼ばず、`exitAfterLog` を使う（T-54）。
 - local 環境は worktree ごとに分かれるので、並行して起動できる（1 環境で約 180〜230 MiB）。worktree を消す前に `npm run local -- destroy` を実行する。
 - GitHub App の権限は足りている（T-05 で workflow の push と、Actions・Checks の読み取りを確認）。
@@ -269,7 +271,7 @@ flowchart LR
 | T-14 | 非同期処理とメール送信の基盤 | NTF-2, TNT-2 | T-09 | T-10, T-12 | 完了 | #28 | #31 |
 | T-15 | ファイル保存の基盤 | FIL-1, BBS-4, MSG-3, TNT-2, NFR-1, NFR-14 | T-12 | T-13, T-16, T-17 | 完了 | #38、#39 | #40、#41 |
 | T-16 | システム管理者によるテナント管理 | TNT-0, TNT-1, NFR-4, NFR-8 | T-12, T-13 | T-15, T-17 | 完了 | #44〜#48 | #49〜#53 |
-| T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 未着手 | - | - |
+| T-17 | ユーザー管理 | ADM-1, TNT-5, NFR-4 | T-12, T-13 | T-15, T-16, T-20 | 進行中 | - | - |
 | T-18 | 組織管理 | ADM-2, ADM-5, NFR-4 | T-17 | T-20 | 未着手 | - | - |
 | T-19 | グループ管理 | ADM-3 | T-17 | T-20 | 未着手 | - | - |
 | T-20 | 画面内の通知 | NTF-1, NTF-3 | T-12, T-14 | T-15〜T-19 | 未着手 | - | - |
@@ -556,7 +558,6 @@ P3 でもタスクは 1 つずつ進める。migration の番号、画面のメ�
 
 #### T-17 ユーザー管理
 
-- 状態: 2026-12-27 に、ユーザーの指示で T-16 の完了後に開発を中断した。年明けに、このタスクから再開する。
 - 目的: テナント管理者が自テナントのユーザーを管理できるようにする。
 - やること: 登録、変更、無効化、再有効化、一覧と検索、ロールの割り当て画面、招待メールによる初回パスワード設定、本人による連絡先の変更、テナント管理者が自テナントの監査ログを閲覧する API と画面。
   - T-09 からの引き継ぎ（[audit-log.md](design/detail/audit-log.md) 7 章）: 項目の表示名の対応表と、絞り込みの index。
