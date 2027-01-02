@@ -115,6 +115,7 @@ erDiagram
         text login_id UK "無効化後も再利用しない"
         text display_name
         text email "必須"
+        text phone_number "任意"
         timestamptz disabled_at
     }
     user_credentials {

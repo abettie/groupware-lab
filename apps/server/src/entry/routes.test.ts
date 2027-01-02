@@ -5,6 +5,13 @@ import { apiRoutes } from './routes.ts';
 /** 権限名を使う API と、その権限。選び間違い(全員が持つ権限を付けるなど)を見つける */
 const withPermission: Record<string, Permission> = {
   'PUT /api/users/:userId/roles': 'user.manage',
+  'GET /api/users': 'user.manage',
+  'GET /api/users/:userId': 'user.manage',
+  'POST /api/users': 'user.manage',
+  'PATCH /api/users/:userId': 'user.manage',
+  'POST /api/users/:userId/disable': 'user.manage',
+  'POST /api/users/:userId/enable': 'user.manage',
+  'POST /api/users/:userId/password-link': 'user.manage',
 };
 
 /** 権限名を使わない API。足すときは、権限が要らない理由を書く */

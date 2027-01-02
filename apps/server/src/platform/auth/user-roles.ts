@@ -10,11 +10,10 @@ import { userRoles } from './schema/roles.ts';
 import { users } from './schema.ts';
 
 /**
- * ロールの変更と無効化の前に呼ぶ。同じテナントの変更を 1 つずつにして、操作する人と対象を確かめる。
- * 操作する人は自分を対象にできず、lock の中で管理者であることを確かめ直すので、
- * 同時に互いを外しても、有効なテナント管理者(操作した人)が必ず 1 人は残る
+ * ユーザーを管理する変更の前に呼ぶ。同じテナントの変更を 1 つずつにして、操作する人を確かめる。
+ * 対象を調べないので、自分を対象にできる変更と登録だけが直接使う
  */
-export async function lockUserChange(ctx: UserContext, tx: TenantTx, userId: string) {
+export async function lockUserAdmin(ctx: UserContext, tx: TenantTx): Promise<void> {
   // 単独の文で取る。READ COMMITTED なので、次の文は先に終わった変更を読む
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('groupware-lab:user-change'))`);
   // 認証の時の権限は、待つ間に古くなるので使わない
@@ -26,7 +25,15 @@ export async function lockUserChange(ctx: UserContext, tx: TenantTx, userId: str
   if (!actor[0] || actor[0].disabledAt !== null) throw new AppError('unauthenticated');
   const assigned = actor.flatMap(({ role }) => (role === null ? [] : [role]));
   if (!permissionsOf(assigned).has('user.manage')) throw new AppError('forbidden');
+}
 
+/**
+ * ロールの変更と無効化の前に呼ぶ。操作する人と対象を確かめる。
+ * 操作する人は自分を対象にできず、lock の中で管理者であることを確かめ直すので、
+ * 同時に互いを外しても、有効なテナント管理者(操作した人)が必ず 1 人は残る
+ */
+export async function lockUserChange(ctx: UserContext, tx: TenantTx, userId: string) {
+  await lockUserAdmin(ctx, tx);
   const [target] = await tx
     .select({ id: users.id, version: users.version, disabledAt: users.disabledAt })
     .from(users)
@@ -39,7 +46,7 @@ export async function lockUserChange(ctx: UserContext, tx: TenantTx, userId: str
 }
 
 /** 重複を除き、正規の順に並べる */
-const normalize = (roles: readonly string[]) =>
+export const normalizeRoles = (roles: readonly string[]) =>
   assignableRoles.filter((role) => roles.includes(role));
 
 export function replaceUserRoles(
@@ -55,8 +62,8 @@ export function replaceUserRoles(
       .select({ role: userRoles.role })
       .from(userRoles)
       .where(eq(userRoles.userId, target.id));
-    const before = normalize(rows.map(({ role }) => role));
-    const after = normalize(input.roles);
+    const before = normalizeRoles(rows.map(({ role }) => role));
+    const after = normalizeRoles(input.roles);
     const removed = before.filter((role) => !after.includes(role));
     const added = after.filter((role) => !before.includes(role));
     if (removed.length === 0 && added.length === 0) {

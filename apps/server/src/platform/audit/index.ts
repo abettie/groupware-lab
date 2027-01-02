@@ -18,6 +18,8 @@ import type {
 import { controlAuditLogs } from './control-schema.ts';
 import { auditLogs } from './schema.ts';
 
+export { findAuditDetail, recentAuditTimes } from './query.ts';
+
 /** 認証した人がいない処理の、操作した人 */
 type Actor = 'system' | 'ops' | 'anonymous';
 const actors: ReadonlySet<unknown> = new Set<Actor>(['system', 'ops', 'anonymous']);
@@ -69,29 +71,35 @@ const requestColumns = ({ now, request }: PublicContext) => ({
   ipAddress: request.ipAddress,
 });
 
+/** 記録の ID を返す */
 export function recordAudit(
   ctx: UserContext,
   tx: TenantTx,
   entry: TenantEntry & { readonly actor?: never },
-): Promise<void>;
+): Promise<string>;
 export function recordAudit(
   ctx: TenantContext & { readonly user?: never },
   tx: TenantTx,
   entry: TenantEntry & { readonly actor: Actor },
-): Promise<void>;
+): Promise<string>;
 export async function recordAudit(
   ctx: TenantContext & { readonly user?: UserContext['user'] },
   tx: TenantTx,
   entry: TenantEntry & { readonly actor?: Actor },
-): Promise<void> {
+): Promise<string> {
   assertSameTenant(ctx, tx);
   const actor = actorOf('user' in ctx ? ctx.user : undefined, 'user', entry);
   const values = parseEntry(tenantAuditActions, entry);
-  await tx.insert(auditLogs).values({ ...values, ...actor, ...requestColumns(ctx) });
+  const [row] = await tx
+    .insert(auditLogs)
+    .values({ ...values, ...actor, ...requestColumns(ctx) })
+    .returning({ id: auditLogs.id });
+  if (!row) throw new Error('監査ログを記録できません');
   // rollback した記録は数えない
   afterCommit(tx, () => {
     remember(ctx.request, values.action);
   });
+  return row.id;
 }
 
 export function recordControlAudit(

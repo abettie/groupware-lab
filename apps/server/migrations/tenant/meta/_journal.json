@@ -50,6 +50,13 @@
       "when": 1798337011329,
       "tag": "20261227020331_add_files",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798892646675,
+      "tag": "20270102122406_add_user_phone_number",
+      "breakpoints": true
     }
   ]
 }

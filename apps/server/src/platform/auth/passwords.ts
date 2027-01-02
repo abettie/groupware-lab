@@ -6,7 +6,7 @@ import type {
   RequestPasswordResetInput,
   SetPasswordInput,
 } from '@groupware-lab/contract/password';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { recordAudit } from '../audit/index.ts';
 import type { TenantTx } from '../db/index.ts';
 import { AppError, type HostCookies } from '../http/index.ts';
@@ -92,6 +92,18 @@ export function createPasswordService(
       const used = await consumePasswordLink(tx, tokenHash, ctx.now);
       if (!used) rejectLink(ctx);
       await revokePasswordLinks(tx, userId);
+      // credentials を変える処理は users の行を先に lock するので、この後に行は増えない
+      const [existing] = await tx
+        .select({ userId: userCredentials.userId })
+        .from(userCredentials)
+        .where(eq(userCredentials.userId, userId));
+      // 招待中に読んだ version で宛先を直そうとした管理者に、設定があったことを気づかせる
+      if (!existing) {
+        await tx
+          .update(users)
+          .set({ version: sql`${users.version} + 1`, updatedAt: ctx.now })
+          .where(eq(users.id, userId));
+      }
       const values = { passwordHash, sessionStamp: randomUUID(), updatedAt: ctx.now };
       await tx
         .insert(userCredentials)
