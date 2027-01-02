@@ -409,7 +409,7 @@ describe('無効化と再有効化', () => {
     expect(enabled.status).toBe('invited');
     const set = await setRequest(fixture, a.code, token);
     expect(await errorCode(set)).toBe('password_link_invalid');
-    // 再有効化ではメールを送らない
+    // 再有効化では、新しい job を登録しない
     expect(await queued(a, 'auth.password_link', { userId: created.id })).toHaveLength(1);
   });
 

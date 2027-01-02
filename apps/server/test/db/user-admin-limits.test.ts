@@ -100,6 +100,18 @@ describe('1 人あたりの上限', () => {
   });
 });
 
+describe('上限に達した後の無効化', () => {
+  it('人とテナントの両方が上限でも、無効化できる', async () => {
+    const user = await active();
+    for (let i = 0; i < 5; i++) expect((await api.sendLink(user.id)).status).toBe(202);
+    await seed(95);
+    await rejected(await api.sendLink(user.id), 3600);
+    await rejected(await api.create(newUserInput()), 3600);
+
+    expect((await api.disable(user.id, 1)).status).toBe(200);
+  });
+});
+
 describe('テナント全体の上限', () => {
   it('100 回で、登録も送信も 429。別のテナントには影響しない', async () => {
     const user = await active();
