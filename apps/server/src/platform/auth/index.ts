@@ -5,4 +5,14 @@ export { requestPasswordLink, revokePasswordLinks } from './password-links.ts';
 export { authRoutes } from './routes.ts';
 export { requestSystemPasswordLink } from './system/password-links.ts';
 export { systemAuthRoutes } from './system/routes.ts';
-export { lockUserChange } from './user-roles.ts';
+export { lockUserAdmin, lockUserChange } from './user-roles.ts';
+export {
+  disableUser,
+  enableUser,
+  findUser,
+  insertUser,
+  listUsers,
+  lockUser,
+  updateUser,
+  type LockedUser,
+} from './users.ts';

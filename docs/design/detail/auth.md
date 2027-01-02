@@ -169,7 +169,7 @@ flowchart LR
 
 | タスク | 内容 |
 |---|---|
-| T-17 | 初回のパスワードの設定（招待）は、12.5 の部品を使う |
+| T-17 | 実装済み。招待と送信の回数の制限は[ユーザー管理](user-admin.md)による |
 | T-44 | API の task に `APP_ORIGIN`、`TRUSTED_PROXY_HOPS=2`、`DB_CONTROL_POOL_MAX`、`DB_LOGIN_POOL_MAX`、`DB_TENANT_POOL_MAX`（[基本設計書](../basic-design.md) 4.4）を渡す。CloudFront と ALB は、`X-Forwarded-For` に追記する既定の設定のままにする。接続元ごとの rate 制限（WAF）の要否と費用を検討する。`infra/modules/api` の `task_policy_arn` に、`permissions` module の API 用の policy を渡す |
 | T-52 | 実際の CloudFront と ALB で、記録される IP が利用者のものになることと、偽の `X-Forwarded-For` が効かないことを確認する。ARM での hash の速さを測る。本文を送り切らない接続と、応答の後の接続を多数保持したときの影響を確かめる |
 
@@ -267,13 +267,14 @@ await ctx.db.transaction(async (tx) => {
 
 | 場面 | 呼ぶもの |
 |---|---|
-| 招待、招待の再送、管理者による再設定のメールの送信 | `requestPasswordLink(ctx, tx, userId)`。用途と期限は自動で決まる。回数の制限はないので、呼ぶ側で権限と回数を守る |
+| 招待、招待の再送、管理者による再設定のメールの送信 | `requestPasswordLink(ctx, tx, userId)`。用途と期限は自動で決まる。回数の制限はないので、呼ぶ側で権限と回数を守る（管理者の操作は[ユーザー管理](user-admin.md) 6 章） |
 | メールアドレスの変更、無効化 | 同じ transaction で、`users` の更新の**後**に `revokePasswordLinks(tx, userId)`。無効化では `session_stamp` も変える |
 
 - lock は `users`、`user_tokens`、`user_credentials` の順に取る。逆にすると deadlock になる。
 - 登録した job は、実行のときに宛先と有効かどうかを読み直す。job を登録した後にメールアドレスを変えると、新しい方に届く。
 - job はテナントが利用中のときだけ動く。最初のテナント管理者の招待は、利用中になってから送られる。
 - 初回の設定のメールには、本人がまだ知らないログイン ID を書く。再設定のメールには書かない。
+- 初回の設定では、`users` の `version` を増やす（[ユーザー管理](user-admin.md) 3 章）。
 
 ### 12.6 残る危険
 

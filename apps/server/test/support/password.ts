@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { authTenantJobs } from '../../src/platform/auth/index.ts';
 import { defaultAuthLimits } from '../../src/platform/auth/limits.ts';
 import { argon2Hasher, type PasswordHasher } from '../../src/platform/auth/password-hasher.ts';
+import type { TenantJobHandler } from '../../src/platform/jobs/index.ts';
 import { runTenantJob } from '../../src/platform/jobs/run.ts';
 import { createPublicContext } from '../../src/platform/tenant/index.ts';
 import { createAuthFixture, type AuthFixture, type TestUser } from './auth.ts';
@@ -27,7 +28,7 @@ export const passwordHandlers = { resetHandler, linkHandler, changedHandler };
 export async function runPasswordJob(
   cluster: TestCluster,
   tenant: TestTenant,
-  handler: (typeof authTenantJobs)[number],
+  handler: TenantJobHandler,
   data: unknown,
   now: Date,
 ) {

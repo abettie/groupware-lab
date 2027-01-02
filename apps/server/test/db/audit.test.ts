@@ -553,7 +553,7 @@ describe('API', () => {
 
   const declared = (
     audit: Parameters<typeof defineRoute>[0]['audit'] & {},
-    run: (ctx: UserContext) => Promise<void>,
+    run: (ctx: UserContext) => Promise<unknown>,
   ) =>
     defineRoute({
       method: 'post',

@@ -70,7 +70,7 @@ return <>{can('announcement.publish') && <Button>掲載する</Button>}</>;
 
 ### 2.3 ユーザーを無効にする処理（T-17）
 
-ロールの変更と同じ `lockUserChange` を、transaction の最初に呼ぶ。別の lock や独自の判定を使うと、「管理者 A を無効にする」と「管理者 B のロールを外す」が同時に進み、管理者がいなくなる。
+ロールの変更と同じ `lockUserChange` を、transaction の最初に呼ぶ（実装は[ユーザー管理](user-admin.md) 4 章）。別の lock や独自の判定を使うと、「管理者 A を無効にする」と「管理者 B のロールを外す」が同時に進み、管理者がいなくなる。
 
 ```ts
 await ctx.db.transaction(async (tx) => {
@@ -118,7 +118,7 @@ erDiagram
 
 ## 5. ロールの変更
 
-`PUT /api/users/{userId}/roles`（`user.manage`）。画面は T-17 で作る。
+`PUT /api/users/{userId}/roles`（`user.manage`）。画面は T-17 の管理画面で作る。
 
 | | 内容 |
 |---|---|
@@ -191,5 +191,5 @@ sequenceDiagram
 | タスク | 内容 |
 |---|---|
 | T-16 | 最初のテナント管理者には、ops の `provision` が `users` と同じ transaction で `user_roles` に `tenant_admin` を入れ、監査ログに残す（`platform/auth/ops.ts`）。最初の 1 人には操作する人がいないので、API は使わない。`/api/system/` の API は、`access: 'system_admin'` にする |
-| T-17 | ロールの割り当て画面は 5 章の API を使う。一覧か詳細の API で、今のロールと `version` を返す。無効化は 2.3 による。再有効化も同じ関数を使う。**「無効化とロールの変更」「無効化どうし」を同時に行っても管理者が残るテストを必ず書く**（lock を待たせる部品は `test/support/user-change-lock.ts`）。`lockUserChange` を呼び忘れても、lint では見つからないためである |
+| T-17 | 一覧、詳細、無効化、再有効化の API は実装済み（[ユーザー管理](user-admin.md)）。ロールの割り当て画面は 5 章の API を使い、一覧か詳細の API の `roles` と `version` を渡す |
 | T-20 など | 5.2 の権限名を使う。通知とポータルは `signed_in` とし、理由の一覧に足す |
